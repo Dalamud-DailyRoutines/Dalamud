@@ -15,10 +15,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
-          node-version: '22'
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install --quiet boto3
 
       - name: Determine release tag
         id: tag
@@ -44,56 +49,11 @@ jobs:
             --dir ./assets
           ls -la ./assets/
 
-      - name: Upload to R2
+      - name: Upload to R2 and purge cache
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          retry() { local n=0; until "$@"; do n=$((n+1)); [ $n -ge 3 ] && return 1; echo "Retry $n/3..."; sleep 3; done; }
-
-          # RELEASE — immutable, purged on each deploy
-          echo -n "${{ steps.tag.outputs.tag }}" > RELEASE
-          retry npx wrangler r2 object put dalamud-distribute/RELEASE \
-            --remote --file RELEASE --cache-control 'public, max-age=31536000, immutable'
-
-          # hashes.json — immutable, tag-fixed content never changes
-          retry npx wrangler r2 object put "dalamud-distribute/${{ steps.tag.outputs.tag }}/hashes.json" \
-            --remote --file ./assets/hashes.json --cache-control 'public, max-age=31536000, immutable'
-
-          # latest.7z
-          retry npx wrangler r2 object put "dalamud-distribute/${{ steps.tag.outputs.tag }}/latest.7z" \
-            --remote --file ./assets/latest.7z --cache-control 'public, max-age=31536000, immutable'
-
-      - name: Purge CF cache for mutable URLs
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
-        run: |
-          curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/purge_cache" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data '{"files":["https://dalamud-dis.atmoomen.top/RELEASE"]}' | jq .
-          echo "Purged: /RELEASE"
-
-      - name: Cleanup old versions (keep latest 5)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          retry() { local n=0; until "$@"; do n=$((n+1)); [ $n -ge 3 ] && return 1; echo "Retry $n/3..."; sleep 3; done; }
-
-          KEYS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/dalamud-distribute/objects?limit=1000" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | jq -r '.result[].key')
-
-          TAGS=$(echo "$KEYS" | grep -oE '^[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{2}/' | sed 's|/||' | sort -u)
-          KEEP=$(echo "$TAGS" | tail -5)
-
-          for tag in $TAGS; do
-            if ! echo "$KEEP" | grep -qx "$tag"; then
-              echo "Deleting old version: $tag"
-              echo "$KEYS" | grep "^$tag/" | while IFS= read -r key; do
-                retry npx wrangler r2 object delete "dalamud-distribute/$key" --remote
-              done
-            fi
-          done
-          echo "Cleanup done, kept versions:"; echo "$KEEP"
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+          CF_PURGE_API_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}
+        run: python tools/r2_upload.py --tag "${{ steps.tag.outputs.tag }}" --assets-dir ./assets
