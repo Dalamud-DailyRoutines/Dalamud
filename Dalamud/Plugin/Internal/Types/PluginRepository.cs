@@ -35,17 +35,24 @@ internal class PluginRepository
     [
         with(StringComparer.OrdinalIgnoreCase),
         // AtmoOmen
-        "https://raw.githubusercontent.com/AtmoOmen/DalamudPlugins/main/pluginmaster.json",
+        "https://plugins.atmoomen.top/pluginmaster.json",
         // Nyy
         "https://gp.xuolu.com/love.json",
         // Siren
         "https://raw.githubusercontent.com/extrant/DalamudPlugins/main/pluginmaster.json",
         // MeowZWR
         "https://plogon.meowrs.com/cn",
+        "https://plogon.meowrs.com/pants",
         // 大刺猬
         "https://raw.githubusercontent.com/RedAsteroid/DalamudPlugins/main/pluginmaster.json",
         // 逆光喵
-        "https://raw.githubusercontent.com/NiGuangOwO/DalamudPlugins/main/pluginmaster.json"
+        "https://raw.githubusercontent.com/NiGuangOwO/DalamudPlugins/main/pluginmaster.json",
+        // Karlin
+        "https://raw.githubusercontent.com/Karlin-Z/DalamudPlugins/refs/heads/main/pluginmaster.json",
+        // 小戴
+        "https://raw.githubusercontent.com/BlackCleaverLoli/MissFisher/refs/heads/main/MissFisher.json",
+        // Nukoooo
+        "https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"
     ];
     
     private const int HttpRequestTimeoutSeconds = 20;
