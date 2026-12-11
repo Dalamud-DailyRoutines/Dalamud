@@ -7,15 +7,15 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-
+using Windows.Win32;
 using CheapLoc;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game;
 using Dalamud.Game.ClientState;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.ClientState.Keys;
+using Dalamud.Game.Player;
 using Dalamud.Hooking;
 using Dalamud.Hooking.Internal;
 using Dalamud.Hooking.WndProcHook;
@@ -38,16 +38,12 @@ using Dalamud.Memory;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using Dalamud.Utility.Timing;
-
 using JetBrains.Annotations;
-
+using Microsoft.Win32;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
-
 using static TerraFX.Interop.Windows.Windows;
-
 using CSFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
-
 using DWMWINDOWATTRIBUTE = Windows.Win32.Graphics.Dwm.DWMWINDOWATTRIBUTE;
 
 // general dev notes, here because it's easiest
@@ -65,26 +61,27 @@ using DWMWINDOWATTRIBUTE = Windows.Win32.Graphics.Dwm.DWMWINDOWATTRIBUTE;
 namespace Dalamud.Interface.Internal;
 
 /// <summary>
-/// This class manages interaction with the ImGui interface.
+///     This class manages interaction with the ImGui interface.
 /// </summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 [ServiceManager.EarlyLoadedService]
 [InherentDependency<WindowSystemPersistence>] // Used by window system windows to restore state from the configuration
 internal partial class InterfaceManager : IInternalDisposableService
 {
     /// <summary>
-    /// The default font size, in points.
+    ///     The default font size, in points.
     /// </summary>
     public const float DefaultFontSizePt = 12.0f;
 
     /// <summary>
-    /// The default font size, in pixels.
+    ///     The default font size, in pixels.
     /// </summary>
-    public const float DefaultFontSizePx = (DefaultFontSizePt * 4.0f) / 3.0f;
+    public const float DefaultFontSizePx = DefaultFontSizePt * 4.0f / 3.0f;
 
     private static readonly ModuleLog Log = ModuleLog.Create<InterfaceManager>();
 
-    private readonly ConcurrentBag<IDeferredDisposable> deferredDisposeTextures = [];
-    private readonly ConcurrentBag<IDisposable> deferredDisposeDisposables = [];
+    private readonly ConcurrentBag<IDeferredDisposable> deferredDisposeTextures    = [];
+    private readonly ConcurrentBag<IDisposable>         deferredDisposeDisposables = [];
 
     [ServiceManager.ServiceDependency]
     private readonly DalamudConfiguration dalamudConfiguration = Service<DalamudConfiguration>.Get();
@@ -104,21 +101,21 @@ internal partial class InterfaceManager : IInternalDisposableService
     private readonly WndProcHookManager wndProcHookManager = Service<WndProcHookManager>.Get();
 
     private readonly ConcurrentQueue<Action> runBeforeImGuiRender = new();
-    private readonly ConcurrentQueue<Action> runAfterImGuiRender = new();
+    private readonly ConcurrentQueue<Action> runAfterImGuiRender  = new();
 
-    private readonly AssertHandler assertHandler = new();
+    private readonly AssertHandler   assertHandler   = new();
     private readonly GamepadAutoExit gamepadAutoExit = new();
 
     private IWin32Backend? backend;
 
-    private Hook<SetCursorDelegate>? setCursorHook;
-    private Hook<ReShadeDxgiSwapChainPresentDelegate>? reShadeDxgiSwapChainPresentHook;
-    private Hook<DxgiSwapChainPresentDelegate>? dxgiSwapChainPresentHook;
-    private Hook<ResizeBuffersDelegate>? dxgiSwapChainResizeBuffersHook;
+    private Hook<SetCursorDelegate>?                                 setCursorHook;
+    private Hook<ReShadeDxgiSwapChainPresentDelegate>?               reShadeDxgiSwapChainPresentHook;
+    private Hook<DxgiSwapChainPresentDelegate>?                      dxgiSwapChainPresentHook;
+    private Hook<ResizeBuffersDelegate>?                             dxgiSwapChainResizeBuffersHook;
     private ObjectVTableHook<IDXGISwapChain4.Vtbl<IDXGISwapChain4>>? dxgiSwapChainHook;
-    private ReShadeAddonInterface? reShadeAddonInterface;
+    private ReShadeAddonInterface?                                   reShadeAddonInterface;
 
-    private IFontAtlas? dalamudAtlas;
+    private IFontAtlas?    dalamudAtlas;
     private ILockedImFont? defaultFontResourceLock;
 
     // can't access imgui IO before first present call
@@ -129,186 +126,195 @@ internal partial class InterfaceManager : IInternalDisposableService
     [ServiceManager.ServiceConstructor]
     private InterfaceManager()
     {
-        this.framework.Update += this.FrameworkOnUpdate;
-        this.clientState.Login += this.OnLogin;
+        framework.Update  += FrameworkOnUpdate;
+        clientState.Login += OnLogin;
     }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate nint SetCursorDelegate(nint hCursor);
 
     /// <summary>
-    /// This event gets called each frame to facilitate ImGui drawing.
+    ///     This event gets called each frame to facilitate ImGui drawing.
     /// </summary>
     public event ImGuiBuildUiDelegate? Draw;
 
     /// <summary>
-    /// This event gets called when ResizeBuffers is called.
+    ///     This event gets called when ResizeBuffers is called.
     /// </summary>
     public event Action? ResizeBuffers;
 
     /// <summary>
-    /// Gets or sets an action that is executed right after fonts are rebuilt.
+    ///     Gets or sets an action that is executed right after fonts are rebuilt.
     /// </summary>
     public event Action? AfterBuildFonts;
 
     /// <summary>
-    /// Invoked when the default global scale used by ImGui has been changed through Dalamud.
+    ///     Invoked when the default global scale used by ImGui has been changed through Dalamud.
     /// </summary>
-    /// <remarks> Fonts will generally not have finished rebuilding when this is invoked, so if you need to access the font you should subscribe to <seealso cref="DefaultFontHandle"/>.ImFontChanged instead.</remarks>
+    /// <remarks>
+    ///     Fonts will generally not have finished rebuilding when this is invoked, so if you need to access the font you
+    ///     should subscribe to <seealso cref="DefaultFontHandle" />.ImFontChanged instead.
+    /// </remarks>
     public event Action? DefaultGlobalScaleChanged;
 
     /// <summary>
-    /// Invoked when the default font used by ImGui has been changed through Dalamud.
+    ///     Invoked when the default font used by ImGui has been changed through Dalamud.
     /// </summary>
-    /// <remarks> Fonts will generally not have finished rebuilding when this is invoked, so if you need to access the font you should subscribe to <seealso cref="DefaultFontHandle"/>.ImFontChanged instead.</remarks>
+    /// <remarks>
+    ///     Fonts will generally not have finished rebuilding when this is invoked, so if you need to access the font you
+    ///     should subscribe to <seealso cref="DefaultFontHandle" />.ImFontChanged instead.
+    /// </remarks>
     public event Action? DefaultFontChanged;
 
     /// <summary>
-    /// Invoked when either the currently chosen style in Dalamud or a style or color variable within the currently chosen style has been changed through Dalamud.
+    ///     Invoked when either the currently chosen style in Dalamud or a style or color variable within the currently chosen
+    ///     style has been changed through Dalamud.
     /// </summary>
     public event Action? DefaultStyleChanged;
 
     /// <summary>
-    /// Gets the default ImGui font.<br />
-    /// <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
+    ///     Gets the default ImGui font.<br />
+    ///     <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
     /// </summary>
     public static ImFontPtr DefaultFont =>
         WhenFontsReady().DefaultFontHandle!.LockUntilPostFrame().OrElse(ImGui.GetIO().FontDefault);
 
     /// <summary>
-    /// Gets an included FontAwesome icon font.<br />
-    /// <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
+    ///     Gets an included FontAwesome icon font.<br />
+    ///     <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
     /// </summary>
     public static ImFontPtr IconFont =>
         WhenFontsReady().IconFontHandle!.LockUntilPostFrame().OrElse(ImGui.GetIO().FontDefault);
 
     /// <summary>
-    /// Gets an included FontAwesome icon font with fixed width.
-    /// <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
+    ///     Gets an included FontAwesome icon font with fixed width.
+    ///     <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
     /// </summary>
     public static ImFontPtr IconFontFixedWidth =>
         WhenFontsReady().IconFontFixedWidthHandle!.LockUntilPostFrame().OrElse(ImGui.GetIO().FontDefault);
 
     /// <summary>
-    /// Gets an included monospaced font.<br />
-    /// <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
+    ///     Gets an included monospaced font.<br />
+    ///     <strong>Accessing this static property outside of the main thread is dangerous and not supported.</strong>
     /// </summary>
     public static ImFontPtr MonoFont =>
         WhenFontsReady().MonoFontHandle!.LockUntilPostFrame().OrElse(ImGui.GetIO().FontDefault);
 
     /// <summary>
-    /// Gets the default font handle.
+    ///     Gets the default font handle.
     /// </summary>
     public FontHandle? DefaultFontHandle { get; private set; }
 
     /// <summary>
-    /// Gets the icon font handle.
+    ///     Gets the icon font handle.
     /// </summary>
     public FontHandle? IconFontHandle { get; private set; }
 
     /// <summary>
-    /// Gets the icon font handle with fixed width.
+    ///     Gets the icon font handle with fixed width.
     /// </summary>
     public FontHandle? IconFontFixedWidthHandle { get; private set; }
 
     /// <summary>
-    /// Gets the mono font handle.
+    ///     Gets the mono font handle.
     /// </summary>
     public FontHandle? MonoFontHandle { get; private set; }
 
     /// <summary>
-    /// Gets or sets the pointer to ImGui.IO(), when it was last used.
+    ///     Gets or sets the pointer to ImGui.IO(), when it was last used.
     /// </summary>
     public ImGuiIOPtr LastImGuiIoPtr { get; set; }
 
     /// <summary>
-    /// Gets the DX11 scene.
+    ///     Gets the DX11 scene.
     /// </summary>
-    public IImGuiBackend? Backend => this.backend;
+    public IImGuiBackend? Backend => backend;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the game's cursor should be overridden with the ImGui cursor.
+    ///     Gets or sets a value indicating whether the game's cursor should be overridden with the ImGui cursor.
     /// </summary>
     public bool OverrideGameCursor
     {
-        get => this.backend?.UpdateCursor ?? this.isOverrideGameCursor;
+        get => backend?.UpdateCursor ?? isOverrideGameCursor;
         set
         {
-            this.isOverrideGameCursor = value;
-            if (this.backend != null)
-                this.backend.UpdateCursor = value;
+            isOverrideGameCursor = value;
+            if (backend != null)
+                backend.UpdateCursor = value;
         }
     }
 
     /// <summary>
-    /// Gets a value indicating whether the Dalamud interface ready to use.
+    ///     Gets a value indicating whether the Dalamud interface ready to use.
     /// </summary>
-    public bool IsReady => this.backend != null;
+    public bool IsReady => backend != null;
 
     /// <summary>
-    /// Gets or sets a value indicating whether Draw events should be dispatched.
+    ///     Gets or sets a value indicating whether Draw events should be dispatched.
     /// </summary>
     public bool IsDispatchingEvents { get; set; } = true;
 
-    /// <summary>Gets a value indicating whether the main thread is executing <see cref="DxgiSwapChainPresentDetour"/>.</summary>
+    /// <summary>Gets a value indicating whether the main thread is executing <see cref="DxgiSwapChainPresentDetour" />.</summary>
     /// <remarks>This still will be <c>true</c> even when queried off the main thread.</remarks>
     public bool IsMainThreadInPresent { get; private set; }
 
     /// <summary>
-    /// Gets a value indicating the native handle of the game main window.
+    ///     Gets a value indicating the native handle of the game main window.
     /// </summary>
     public unsafe HWND GameWindowHandle
     {
         get
         {
-            if (this.gameWindowHandle == 0)
+            if (gameWindowHandle == 0)
             {
                 var gwh = default(HWND);
+
                 fixed (char* pClass = "FFXIVGAME")
                 {
-                    while ((gwh = FindWindowExW(default, gwh, pClass, default)) != default)
+                    while ((gwh = FindWindowExW(default, gwh, pClass, null)) != default)
                     {
                         uint pid;
                         _ = GetWindowThreadProcessId(gwh, &pid);
+
                         if (pid == Environment.ProcessId && IsWindowVisible(gwh))
                         {
-                            this.gameWindowHandle = gwh;
+                            gameWindowHandle = gwh;
                             break;
                         }
                     }
                 }
             }
 
-            return this.gameWindowHandle;
+            return gameWindowHandle;
         }
     }
 
     /// <summary>
-    /// Gets the font build task.
+    ///     Gets the font build task.
     /// </summary>
     public Task FontBuildTask => WhenFontsReady().dalamudAtlas!.BuildTask;
 
-    /// <summary>Gets the number of calls to <see cref="DxgiSwapChainPresentDetour"/> so far.</summary>
+    /// <summary>Gets the number of calls to <see cref="DxgiSwapChainPresentDetour" /> so far.</summary>
     /// <remarks>
-    /// The value increases even when Dalamud is hidden via &quot;/xlui hide&quot;.
-    /// <see cref="DalamudInterface.FrameCount"/> does not.
+    ///     The value increases even when Dalamud is hidden via &quot;/xlui hide&quot;.
+    ///     <see cref="DalamudInterface.FrameCount" /> does not.
     /// </remarks>
     public long CumulativePresentCalls { get; private set; }
 
-    /// <inheritdoc cref="AssertHandler.EnableVerboseLogging"/>
+    /// <inheritdoc cref="AssertHandler.EnableVerboseLogging" />
     public bool EnableVerboseAssertLogging
     {
-        get => this.assertHandler.EnableVerboseLogging;
-        set => this.assertHandler.EnableVerboseLogging = value;
+        get => assertHandler.EnableVerboseLogging;
+        set => assertHandler.EnableVerboseLogging = value;
     }
 
     /// <summary>
-    /// Dispose of managed and unmanaged resources.
+    ///     Dispose of managed and unmanaged resources.
     /// </summary>
     void IInternalDisposableService.DisposeService()
     {
-        this.clientState.Login -= this.OnLogin;
-        this.assertHandler.Dispose();
+        clientState.Login -= OnLogin;
+        assertHandler.Dispose();
 
         // Unload hooks from the framework thread if possible.
         // We're currently off the framework thread, as this function can only be called from
@@ -319,65 +325,61 @@ internal partial class InterfaceManager : IInternalDisposableService
         // Framework.Destroy has never been called and thus Framework.IsFrameworkUnloading cannot be true, and this
         // function will actually run the destroy from the framework thread.
         // Otherwise, as Framework.IsFrameworkUnloading should have been set, this code should run immediately.
-        this.framework.RunOnFrameworkThread(this.ClearHooks).Wait();
+        framework.RunOnFrameworkThread(ClearHooks).Wait();
 
         // Below this point, hooks are guaranteed to be no longer called.
 
         // A font resource lock outlives the parent handle and the owner atlas. It should be disposed.
-        Interlocked.Exchange(ref this.defaultFontResourceLock, null)?.Dispose();
+        Interlocked.Exchange(ref defaultFontResourceLock, null)?.Dispose();
 
         // Font handles become invalid after disposing the atlas, but just to be safe.
-        this.DefaultFontHandle?.Dispose();
-        this.DefaultFontHandle = null;
+        DefaultFontHandle?.Dispose();
+        DefaultFontHandle = null;
 
-        this.MonoFontHandle?.Dispose();
-        this.MonoFontHandle = null;
+        MonoFontHandle?.Dispose();
+        MonoFontHandle = null;
 
-        this.IconFontHandle?.Dispose();
-        this.IconFontHandle = null;
+        IconFontHandle?.Dispose();
+        IconFontHandle = null;
 
-        this.IconFontFixedWidthHandle?.Dispose();
-        this.IconFontFixedWidthHandle = null;
+        IconFontFixedWidthHandle?.Dispose();
+        IconFontFixedWidthHandle = null;
 
-        Interlocked.Exchange(ref this.dalamudAtlas, null)?.Dispose();
-        Interlocked.Exchange(ref this.backend, null)?.Dispose();
+        Interlocked.Exchange(ref dalamudAtlas, null)?.Dispose();
+        Interlocked.Exchange(ref backend,      null)?.Dispose();
     }
 
     /// <summary>
-    /// Sets up a deferred invocation of font rebuilding, before the next render frame.
+    ///     Sets up a deferred invocation of font rebuilding, before the next render frame.
     /// </summary>
     public void RebuildFonts()
     {
         Log.Verbose("[FONT] RebuildFonts() called");
-        this.dalamudAtlas?.BuildFontsAsync();
+        dalamudAtlas?.BuildFontsAsync();
     }
 
     /// <summary>
-    /// Enqueue a texture to be disposed at the end of the frame.
+    ///     Enqueue a texture to be disposed at the end of the frame.
     /// </summary>
     /// <param name="wrap">The texture.</param>
-    public void EnqueueDeferredDispose(IDeferredDisposable wrap)
-    {
-        this.deferredDisposeTextures.Add(wrap);
-    }
+    public void EnqueueDeferredDispose(IDeferredDisposable wrap) =>
+        deferredDisposeTextures.Add(wrap);
 
     /// <summary>
-    /// Enqueue an <see cref="ILockedImFont"/> to be disposed at the end of the frame.
+    ///     Enqueue an <see cref="ILockedImFont" /> to be disposed at the end of the frame.
     /// </summary>
     /// <param name="locked">The disposable.</param>
-    public void EnqueueDeferredDispose(IDisposable locked)
-    {
-        this.deferredDisposeDisposables.Add(locked);
-    }
+    public void EnqueueDeferredDispose(IDisposable locked) =>
+        deferredDisposeDisposables.Add(locked);
 
-    /// <summary>Queues an action to be run before <see cref="ImGui.Render"/> call.</summary>
+    /// <summary>Queues an action to be run before <see cref="ImGui.Render" /> call.</summary>
     /// <param name="action">The action.</param>
-    /// <returns>A <see cref="Task"/> that resolves once <paramref name="action"/> is run.</returns>
+    /// <returns>A <see cref="Task" /> that resolves once <paramref name="action" /> is run.</returns>
     public Task RunBeforeImGuiRender(Action action)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.runBeforeImGuiRender.Enqueue(
-            () =>
+        runBeforeImGuiRender.Enqueue
+        (() =>
             {
                 try
                 {
@@ -388,19 +390,20 @@ internal partial class InterfaceManager : IInternalDisposableService
                 {
                     tcs.SetException(e);
                 }
-            });
+            }
+        );
         return tcs.Task;
     }
 
-    /// <summary>Queues a function to be run before <see cref="ImGui.Render"/> call.</summary>
+    /// <summary>Queues a function to be run before <see cref="ImGui.Render" /> call.</summary>
     /// <typeparam name="T">The type of the return value.</typeparam>
     /// <param name="func">The function.</param>
-    /// <returns>A <see cref="Task"/> that resolves once <paramref name="func"/> is run.</returns>
+    /// <returns>A <see cref="Task" /> that resolves once <paramref name="func" /> is run.</returns>
     public Task<T> RunBeforeImGuiRender<T>(Func<T> func)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.runBeforeImGuiRender.Enqueue(
-            () =>
+        runBeforeImGuiRender.Enqueue
+        (() =>
             {
                 try
                 {
@@ -410,18 +413,19 @@ internal partial class InterfaceManager : IInternalDisposableService
                 {
                     tcs.SetException(e);
                 }
-            });
+            }
+        );
         return tcs.Task;
     }
 
-    /// <summary>Queues an action to be run after <see cref="ImGui.Render"/> call.</summary>
+    /// <summary>Queues an action to be run after <see cref="ImGui.Render" /> call.</summary>
     /// <param name="action">The action.</param>
-    /// <returns>A <see cref="Task"/> that resolves once <paramref name="action"/> is run.</returns>
+    /// <returns>A <see cref="Task" /> that resolves once <paramref name="action" /> is run.</returns>
     public Task RunAfterImGuiRender(Action action)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.runAfterImGuiRender.Enqueue(
-            () =>
+        runAfterImGuiRender.Enqueue
+        (() =>
             {
                 try
                 {
@@ -432,19 +436,20 @@ internal partial class InterfaceManager : IInternalDisposableService
                 {
                     tcs.SetException(e);
                 }
-            });
+            }
+        );
         return tcs.Task;
     }
 
-    /// <summary>Queues a function to be run after <see cref="ImGui.Render"/> call.</summary>
+    /// <summary>Queues a function to be run after <see cref="ImGui.Render" /> call.</summary>
     /// <typeparam name="T">The type of the return value.</typeparam>
     /// <param name="func">The function.</param>
-    /// <returns>A <see cref="Task"/> that resolves once <paramref name="func"/> is run.</returns>
+    /// <returns>A <see cref="Task" /> that resolves once <paramref name="func" /> is run.</returns>
     public Task<T> RunAfterImGuiRender<T>(Func<T> func)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.runAfterImGuiRender.Enqueue(
-            () =>
+        runAfterImGuiRender.Enqueue
+        (() =>
             {
                 try
                 {
@@ -454,24 +459,25 @@ internal partial class InterfaceManager : IInternalDisposableService
                 {
                     tcs.SetException(e);
                 }
-            });
+            }
+        );
         return tcs.Task;
     }
 
     /// <summary>
-    /// Get video memory information.
+    ///     Get video memory information.
     /// </summary>
     /// <returns>The currently used video memory, or null if not available.</returns>
     public unsafe (long Used, long Available)? GetD3dMemoryInfo()
     {
-        if (this.backend?.DeviceHandle is 0 or null)
+        if (backend?.DeviceHandle is 0 or null)
             return null;
 
-        using var device = default(ComPtr<IDXGIDevice>);
-        using var adapter = default(ComPtr<IDXGIAdapter>);
+        using var device   = default(ComPtr<IDXGIDevice>);
+        using var adapter  = default(ComPtr<IDXGIAdapter>);
         using var adapter4 = default(ComPtr<IDXGIAdapter4>);
 
-        if (new ComPtr<IUnknown>((IUnknown*)this.backend.DeviceHandle).As(&device).FAILED)
+        if (new ComPtr<IUnknown>((IUnknown*)backend.DeviceHandle).As(&device).FAILED)
             return null;
 
         if (device.Get()->GetAdapter(adapter.GetAddressOf()).FAILED)
@@ -486,24 +492,26 @@ internal partial class InterfaceManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Applies immersive dark mode to the game window based on the current system theme setting.
+    ///     Applies immersive dark mode to the game window based on the current system theme setting.
     /// </summary>
     internal void SetImmersiveModeFromSystemTheme()
     {
-        bool useDark = this.IsSystemInDarkMode();
-        this.SetImmersiveMode(useDark);
+        var useDark = IsSystemInDarkMode();
+        SetImmersiveMode(useDark);
     }
 
     /// <summary>
-    /// Checks whether the system use dark mode.
+    ///     Checks whether the system use dark mode.
     /// </summary>
     /// <returns>Returns true if dark mode is preferred.</returns>
     internal bool IsSystemInDarkMode()
     {
         try
         {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            using var key = Registry.CurrentUser.OpenSubKey
+            (
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+            );
             var value = key?.GetValue("AppsUseLightTheme") as int?;
             return value != 1;
         }
@@ -514,33 +522,37 @@ internal partial class InterfaceManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Toggle Windows 11 immersive mode on the game window.
+    ///     Toggle Windows 11 immersive mode on the game window.
     /// </summary>
     /// <param name="enabled">Value.</param>
     internal unsafe void SetImmersiveMode(bool enabled)
     {
-        if (this.GameWindowHandle == 0)
+        if (GameWindowHandle == 0)
             throw new InvalidOperationException("Game window is not yet ready.");
 
-        var value = enabled ? 1u : 0u;
-        global::Windows.Win32.PInvoke.DwmSetWindowAttribute(
-            new(new IntPtr(this.GameWindowHandle.Value)),
+        var value = enabled ?
+                        1u :
+                        0u;
+        PInvoke.DwmSetWindowAttribute
+        (
+            new(new IntPtr(GameWindowHandle.Value)),
             DWMWINDOWATTRIBUTE.DWMWA_USE_IMMERSIVE_DARK_MODE,
             &value,
-            sizeof(uint)).ThrowOnFailure();
+            sizeof(uint)
+        ).ThrowOnFailure();
     }
 
-    /// <summary> Safely invoke <seealso cref="DefaultGlobalScaleChanged"/>. </summary>
+    /// <summary> Safely invoke <seealso cref="DefaultGlobalScaleChanged" />. </summary>
     internal void InvokeGlobalScaleChanged()
-        => this.DefaultGlobalScaleChanged.InvokeSafely();
+        => DefaultGlobalScaleChanged.InvokeSafely();
 
-    /// <summary> Safely invoke <seealso cref="DefaultFontChanged"/>. </summary>
+    /// <summary> Safely invoke <seealso cref="DefaultFontChanged" />. </summary>
     internal void InvokeFontChanged()
-        => this.DefaultFontChanged.InvokeSafely();
+        => DefaultFontChanged.InvokeSafely();
 
-    /// <summary> Safely invoke <seealso cref="DefaultStyleChanged"/>. </summary>
+    /// <summary> Safely invoke <seealso cref="DefaultStyleChanged" />. </summary>
     internal void InvokeStyleChanged()
-        => this.DefaultStyleChanged.InvokeSafely();
+        => DefaultStyleChanged.InvokeSafely();
 
     private static InterfaceManager WhenFontsReady()
     {
@@ -555,7 +567,7 @@ internal partial class InterfaceManager : IInternalDisposableService
 
     private void OnLogin()
     {
-        var player = Service<Game.Player.PlayerState>.GetNullable();
+        var player = Service<PlayerState>.GetNullable();
         if (player == null)
             return;
 
@@ -563,12 +575,13 @@ internal partial class InterfaceManager : IInternalDisposableService
         if (contentId == 0)
             return;
 
-        var assignment = this.dalamudConfiguration.CharacterStyleAssignments
-                             .FirstOrDefault(x => x.ContentId == contentId);
+        var assignment = dalamudConfiguration.CharacterStyleAssignments
+                                             .FirstOrDefault(x => x.ContentId == contentId);
         if (assignment?.StyleName is not { Length: > 0 } styleName)
             return;
 
-        var style = this.dalamudConfiguration.SavedStyles?.FirstOrDefault(x => x.Name == styleName);
+        var style = dalamudConfiguration.SavedStyles?.FirstOrDefault(x => x.Name == styleName);
+
         if (style == null)
         {
             Log.Warning("Character style assignment references unknown style {StyleName}, ignoring", styleName);
@@ -577,9 +590,9 @@ internal partial class InterfaceManager : IInternalDisposableService
 
         Log.Verbose("Applying character style assignment: {StyleName} for ContentId {ContentId}", styleName, contentId);
         style.Apply();
-        this.dalamudConfiguration.ChosenStyle = styleName;
-        this.InvokeStyleChanged();
-        this.dalamudConfiguration.QueueSave();
+        dalamudConfiguration.ChosenStyle = styleName;
+        InvokeStyleChanged();
+        dalamudConfiguration.QueueSave();
     }
 
     private unsafe void FrameworkOnUpdate(IFramework framework1)
@@ -593,11 +606,11 @@ internal partial class InterfaceManager : IInternalDisposableService
         if (CSFramework.Instance()->GetNetworkModuleProxy() == null)
             return;
 
-        this.framework.Update -= this.FrameworkOnUpdate;
+        framework.Update -= FrameworkOnUpdate;
 
         try
         {
-            this.SetupHooks(Service<FontAtlasFactory>.Get());
+            SetupHooks(Service<FontAtlasFactory>.Get());
         }
         catch (Exception ex)
         {
@@ -607,27 +620,31 @@ internal partial class InterfaceManager : IInternalDisposableService
             Service<InterfaceManagerWithScene>.ProvideException(ex);
 
             // Make sure we don't get any calls from hooks, since we might have been setup half way
-            this.ClearHooks();
+            ClearHooks();
         }
     }
 
     private void ClearHooks()
     {
-        this.wndProcHookManager.PreWndProc -= this.WndProcHookManagerOnPreWndProc;
-        Interlocked.Exchange(ref this.setCursorHook, null)?.Dispose();
-        Interlocked.Exchange(ref this.dxgiSwapChainPresentHook, null)?.Dispose();
-        Interlocked.Exchange(ref this.reShadeDxgiSwapChainPresentHook, null)?.Dispose();
-        Interlocked.Exchange(ref this.dxgiSwapChainResizeBuffersHook, null)?.Dispose();
-        Interlocked.Exchange(ref this.dxgiSwapChainHook, null)?.Dispose();
-        Interlocked.Exchange(ref this.reShadeAddonInterface, null)?.Dispose();
+        wndProcHookManager.PreWndProc -= WndProcHookManagerOnPreWndProc;
+        Interlocked.Exchange(ref setCursorHook,                   null)?.Dispose();
+        Interlocked.Exchange(ref dxgiSwapChainPresentHook,        null)?.Dispose();
+        Interlocked.Exchange(ref reShadeDxgiSwapChainPresentHook, null)?.Dispose();
+        Interlocked.Exchange(ref dxgiSwapChainResizeBuffersHook,  null)?.Dispose();
+        Interlocked.Exchange(ref dxgiSwapChainHook,               null)?.Dispose();
+        Interlocked.Exchange(ref reShadeAddonInterface,           null)?.Dispose();
     }
 
-    /// <summary>Checks if the provided swap chain is the target that Dalamud should draw its interface onto,
-    /// and initializes ImGui for drawing.</summary>
+    /// <summary>
+    ///     Checks if the provided swap chain is the target that Dalamud should draw its interface onto,
+    ///     and initializes ImGui for drawing.
+    /// </summary>
     /// <param name="swapChain">The swap chain to test and initialize ImGui with if conditions are met.</param>
-    /// <param name="flags">Flags passed to <see cref="IDXGISwapChain.Present"/>.</param>
-    /// <returns>An initialized instance of <see cref="IDXGISwapChain"/>, or <c>null</c> if <paramref name="swapChain"/>
-    /// is not the main swap chain.</returns>
+    /// <param name="flags">Flags passed to <see cref="IDXGISwapChain.Present" />.</param>
+    /// <returns>
+    ///     An initialized instance of <see cref="IDXGISwapChain" />, or <c>null</c> if <paramref name="swapChain" />
+    ///     is not the main swap chain.
+    /// </returns>
     private unsafe IImGuiBackend? RenderDalamudCheckAndInitialize(IDXGISwapChain* swapChain, uint flags)
     {
         // Quoting ReShade dxgi_swapchain.cpp DXGISwapChain::on_present:
@@ -639,16 +656,16 @@ internal partial class InterfaceManager : IInternalDisposableService
         if (!SwapChainHelper.IsGameDeviceSwapChain(swapChain))
             return null;
 
-        Debug.Assert(this.dalamudAtlas is not null, "dalamudAtlas should have been set already");
+        Debug.Assert(dalamudAtlas is not null, "dalamudAtlas should have been set already");
 
-        var activeBackend = this.backend ?? this.InitBackend(swapChain);
+        var activeBackend = backend ?? InitBackend(swapChain);
 
-        if (!this.dalamudAtlas!.HasBuiltAtlas)
+        if (!dalamudAtlas!.HasBuiltAtlas)
         {
-            if (this.dalamudAtlas.BuildTask.Exception != null)
+            if (dalamudAtlas.BuildTask.Exception != null)
             {
                 // TODO: Can we do something more user-friendly here? Unload instead?
-                Log.Error(this.dalamudAtlas.BuildTask.Exception, "Failed to initialize Dalamud base fonts");
+                Log.Error(dalamudAtlas.BuildTask.Exception, "Failed to initialize Dalamud base fonts");
                 Util.Fatal("Failed to initialize Dalamud base fonts.\nPlease report this error.", "Dalamud");
             }
 
@@ -662,17 +679,15 @@ internal partial class InterfaceManager : IInternalDisposableService
     /// <param name="activeBackend">The scene to draw to.</param>
     private void RenderDalamudDraw(IImGuiBackend activeBackend)
     {
-        this.CumulativePresentCalls++;
-        this.IsMainThreadInPresent = true;
+        CumulativePresentCalls++;
+        IsMainThreadInPresent = true;
 
-        while (this.runBeforeImGuiRender.TryDequeue(out var action))
+        while (runBeforeImGuiRender.TryDequeue(out var action))
             action.InvokeSafely();
 
         // Enable viewports if there are no issues.
-        var viewportsEnable = this.dalamudConfiguration.IsDisableViewport ||
-                              activeBackend.IsMainViewportFullScreen() ||
-                              ImGui.GetPlatformIO().Monitors.Size == 1;
-        if (viewportsEnable)
+        var viewportsDisable = dalamudConfiguration.IsDisableViewport || ImGui.GetPlatformIO().Monitors.Size == 1 || activeBackend.IsMainViewportFullScreen();
+        if (viewportsDisable)
             ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.ViewportsEnable;
         else
             ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.ViewportsEnable;
@@ -680,19 +695,20 @@ internal partial class InterfaceManager : IInternalDisposableService
         // Call drawing functions, which in turn will call Draw event.
         activeBackend.Render();
 
-        this.PostImGuiRender();
-        this.IsMainThreadInPresent = false;
+        PostImGuiRender();
+        IsMainThreadInPresent = false;
     }
 
     private unsafe IImGuiBackend InitBackend(IDXGISwapChain* swapChain)
     {
         IWin32Backend newBackend;
+
         using (Timings.Start("IM Scene Init"))
         {
             try
             {
                 newBackend = new Dx11Win32Backend(swapChain);
-                this.assertHandler.Setup();
+                assertHandler.Setup();
             }
             catch (DllNotFoundException ex)
             {
@@ -705,21 +721,27 @@ internal partial class InterfaceManager : IInternalDisposableService
                 throw new InvalidOperationException();
             }
 
-            var startInfo = Service<Dalamud>.Get().StartInfo;
+            var startInfo     = Service<Dalamud>.Get().StartInfo;
             var configuration = Service<DalamudConfiguration>.Get();
 
-            var iniFileInfo = new FileInfo(
-                Path.Combine(Path.GetDirectoryName(startInfo.ConfigurationPath)!, "dalamudUI.ini"));
+            var iniFileInfo = new FileInfo
+            (
+                Path.Combine(Path.GetDirectoryName(startInfo.ConfigurationPath)!, "dalamudUI.ini")
+            );
 
             try
             {
                 if (iniFileInfo.Length > 1200000)
                 {
                     Log.Warning("dalamudUI.ini was over 1mb, deleting");
-                    iniFileInfo.CopyTo(
-                        Path.Combine(
+                    iniFileInfo.CopyTo
+                    (
+                        Path.Combine
+                        (
                             iniFileInfo.DirectoryName!,
-                            $"dalamudUI-{DateTimeOffset.Now.ToUnixTimeSeconds()}.ini"));
+                            $"dalamudUI-{DateTimeOffset.Now.ToUnixTimeSeconds()}.ini"
+                        )
+                    );
                     iniFileInfo.Delete();
                 }
             }
@@ -732,14 +754,15 @@ internal partial class InterfaceManager : IInternalDisposableService
                 Log.Error(ex, "Could not delete dalamudUI.ini");
             }
 
-            newBackend.UpdateCursor = this.isOverrideGameCursor;
-            newBackend.IniPath = iniFileInfo.FullName;
-            newBackend.BuildUi += this.Display;
-            newBackend.NewInputFrame += this.OnNewInputFrame;
+            newBackend.UpdateCursor  =  isOverrideGameCursor;
+            newBackend.IniPath       =  iniFileInfo.FullName;
+            newBackend.BuildUi       += Display;
+            newBackend.NewInputFrame += OnNewInputFrame;
 
             StyleModel.TransferOldModels();
 
             List<StyleModel> builtInStyles = [StyleModelV1.DalamudStandard, StyleModelV1.DalamudClassic, StyleModelV1.DalamudHazy];
+
             if (configuration.SavedStyles == null)
             {
                 configuration.SavedStyles = [StyleModelV1.DalamudStandard, StyleModelV1.DalamudClassic, StyleModelV1.DalamudHazy];
@@ -748,18 +771,17 @@ internal partial class InterfaceManager : IInternalDisposableService
 
             // Ensure built-in styles are pinned to the start of the list
             for (var i = 0; i < builtInStyles.Count; i++)
-            {
                 if (configuration.SavedStyles.Count <= i || configuration.SavedStyles[i].Name != builtInStyles[i].Name)
                     configuration.SavedStyles.Insert(i, builtInStyles[i]);
                 else
                     configuration.SavedStyles[i] = builtInStyles[i];
-            }
 
             // Use standard if the chosen style isn't there anymore
             var style = configuration.SavedStyles.FirstOrDefault(x => x.Name == configuration.ChosenStyle);
+
             if (style == null)
             {
-                style = StyleModelV1.DalamudStandard;
+                style                     = StyleModelV1.DalamudStandard;
                 configuration.ChosenStyle = style.Name;
                 configuration.QueueSave();
             }
@@ -769,24 +791,20 @@ internal partial class InterfaceManager : IInternalDisposableService
             ImGui.GetIO().FontGlobalScale = configuration.GlobalUiScale;
 
             if (!configuration.IsDocking)
-            {
                 ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.DockingEnable;
-            }
             else
-            {
                 ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
-            }
 
             // NOTE (Chiv) Toggle gamepad navigation via setting
             if (!configuration.IsGamepadNavigationEnabled)
             {
                 ImGui.GetIO().BackendFlags &= ~ImGuiBackendFlags.HasGamepad;
-                ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.NavEnableSetMousePos;
+                ImGui.GetIO().ConfigFlags  &= ~ImGuiConfigFlags.NavEnableSetMousePos;
             }
             else
             {
                 ImGui.GetIO().BackendFlags |= ImGuiBackendFlags.HasGamepad;
-                ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableSetMousePos;
+                ImGui.GetIO().ConfigFlags  |= ImGuiConfigFlags.NavEnableSetMousePos;
             }
 
             // NOTE (Chiv) Explicitly deactivate on dalamud boot
@@ -797,10 +815,10 @@ internal partial class InterfaceManager : IInternalDisposableService
             Log.Information("[IM] Scene & ImGui setup OK!");
         }
 
-        this.backend = newBackend;
+        backend = newBackend;
         Service<InterfaceManagerWithScene>.Provide(new(this));
 
-        this.wndProcHookManager.PreWndProc += this.WndProcHookManagerOnPreWndProc;
+        wndProcHookManager.PreWndProc += WndProcHookManagerOnPreWndProc;
         return newBackend;
     }
 
@@ -808,30 +826,29 @@ internal partial class InterfaceManager : IInternalDisposableService
     {
         if (args.Message == WM.WM_SETTINGCHANGE)
         {
-            if (this.dalamudConfiguration.WindowIsImmersive)
+            if (dalamudConfiguration.WindowIsImmersive)
             {
-                if (MemoryHelper.EqualsZeroTerminatedWideString("ImmersiveColorSet", args.LParam) ||
+                if (MemoryHelper.EqualsZeroTerminatedWideString("ImmersiveColorSet",  args.LParam) ||
                     MemoryHelper.EqualsZeroTerminatedWideString("VisualStyleChanged", args.LParam))
-                {
-                    this.SetImmersiveModeFromSystemTheme();
-                }
+                    SetImmersiveModeFromSystemTheme();
             }
         }
 
-        var r = this.backend?.ProcessWndProcW(args.Hwnd, args.Message, args.WParam, args.LParam);
+        var r = backend?.ProcessWndProcW(args.Hwnd, args.Message, args.WParam, args.LParam);
         if (r is not null)
             args.SuppressWithValue(r.Value);
     }
 
     private void PostImGuiRender()
     {
-        while (this.runAfterImGuiRender.TryDequeue(out var action))
+        while (runAfterImGuiRender.TryDequeue(out var action))
             action.InvokeSafely();
 
-        if (!this.deferredDisposeTextures.IsEmpty)
+        if (!deferredDisposeTextures.IsEmpty)
         {
             var count = 0;
-            while (this.deferredDisposeTextures.TryTake(out var d))
+
+            while (deferredDisposeTextures.TryTake(out var d))
             {
                 count++;
                 d.RealDispose();
@@ -840,147 +857,178 @@ internal partial class InterfaceManager : IInternalDisposableService
             Log.Verbose("[IM] Disposing {Count} textures", count);
         }
 
-        if (!this.deferredDisposeDisposables.IsEmpty)
+        if (!deferredDisposeDisposables.IsEmpty)
         {
             // Not logging; the main purpose of this is to keep resources used for rendering the frame to be kept
             // referenced until the resources are actually done being used, and it is expected that this will be
             // frequent.
-            while (this.deferredDisposeDisposables.TryTake(out var d))
+            while (deferredDisposeDisposables.TryTake(out var d))
                 d.Dispose();
         }
     }
 
-    private unsafe void SetupHooks(
-        FontAtlasFactory fontAtlasFactory)
+    private unsafe void SetupHooks
+    (
+        FontAtlasFactory fontAtlasFactory
+    )
     {
-        this.dalamudAtlas = fontAtlasFactory
+        dalamudAtlas = fontAtlasFactory
             .CreateFontAtlas(nameof(InterfaceManager), FontAtlasAutoRebuildMode.Disable);
-        using (this.dalamudAtlas.SuppressAutoRebuild())
+
+        using (dalamudAtlas.SuppressAutoRebuild())
         {
-            this.DefaultFontHandle = (FontHandle)this.dalamudAtlas.NewDelegateFontHandle(
-                e => e.OnPreBuild(tk => tk.AddDalamudDefaultFont(-1)));
-            this.IconFontHandle = (FontHandle)this.dalamudAtlas.NewDelegateFontHandle(
-                e => e.OnPreBuild(
-                    tk => tk.AddFontAwesomeIconFont(
-                        new()
-                        {
-                            SizePx = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx,
-                            GlyphMinAdvanceX = DefaultFontSizePx,
-                            GlyphMaxAdvanceX = DefaultFontSizePx,
-                        })));
-            this.IconFontFixedWidthHandle = (FontHandle)this.dalamudAtlas.NewDelegateFontHandle(
-                e => e.OnPreBuild(tk => tk.AddDalamudAssetFont(
-                    DalamudAsset.FontAwesomeFreeSolid,
-                    new()
-                    {
-                        SizePx = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx,
-                        GlyphRanges = [0x20, 0x20, 0x00],
-                    })));
-            this.MonoFontHandle = (FontHandle)this.dalamudAtlas.NewDelegateFontHandle(
-                e => e.OnPreBuild(
-                    tk => tk.AddDalamudAssetFont(
-                        DalamudAsset.InconsolataRegular,
-                        new()
-                        {
-                            SizePx = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx,
-                        })));
-            this.dalamudAtlas.BuildStepChange += e => e.OnPostBuild(
-                tk =>
+            DefaultFontHandle = (FontHandle)dalamudAtlas.NewDelegateFontHandle(e => e.OnPreBuild(tk => tk.AddDalamudDefaultFont(-1)));
+            IconFontHandle = (FontHandle)dalamudAtlas.NewDelegateFontHandle
+            (e => e.OnPreBuild
+             (tk => tk.AddFontAwesomeIconFont
+              (
+                  new()
+                  {
+                      SizePx           = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx,
+                      GlyphMinAdvanceX = DefaultFontSizePx,
+                      GlyphMaxAdvanceX = DefaultFontSizePx
+                  }
+              )
+             )
+            );
+            IconFontFixedWidthHandle = (FontHandle)dalamudAtlas.NewDelegateFontHandle
+            (e => e.OnPreBuild
+             (tk => tk.AddDalamudAssetFont
+              (
+                  DalamudAsset.FontAwesomeFreeSolid,
+                  new()
+                  {
+                      SizePx      = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx,
+                      GlyphRanges = [0x20, 0x20, 0x00]
+                  }
+              )
+             )
+            );
+            MonoFontHandle = (FontHandle)dalamudAtlas.NewDelegateFontHandle
+            (e => e.OnPreBuild
+             (tk => tk.AddDalamudAssetFont
+              (
+                  DalamudAsset.InconsolataRegular,
+                  new()
+                  {
+                      SizePx = Service<FontAtlasFactory>.Get().DefaultFontSpec.SizePx
+                  }
+              )
+             )
+            );
+            dalamudAtlas.BuildStepChange += e => e.OnPostBuild
+            (tk =>
                 {
                     // Fill missing glyphs in MonoFont from DefaultFont.
-                    tk.CopyGlyphsAcrossFonts(
-                        tk.GetFont(this.DefaultFontHandle),
-                        tk.GetFont(this.MonoFontHandle),
-                        missingOnly: true);
+                    tk.CopyGlyphsAcrossFonts
+                    (
+                        tk.GetFont(DefaultFontHandle),
+                        tk.GetFont(MonoFontHandle),
+                        true
+                    );
 
                     // Fill missing glyphs in IconFontFixedWidth with IconFont and fit ratio
-                    tk.CopyGlyphsAcrossFonts(
-                        tk.GetFont(this.IconFontHandle),
-                        tk.GetFont(this.IconFontFixedWidthHandle),
-                        missingOnly: true);
-                    tk.FitRatio(tk.GetFont(this.IconFontFixedWidthHandle));
-                });
-            this.DefaultFontHandle.ImFontChanged += (_, font) =>
+                    tk.CopyGlyphsAcrossFonts
+                    (
+                        tk.GetFont(IconFontHandle),
+                        tk.GetFont(IconFontFixedWidthHandle),
+                        true
+                    );
+                    tk.FitRatio(tk.GetFont(IconFontFixedWidthHandle));
+                }
+            );
+            DefaultFontHandle.ImFontChanged += (_, font) =>
             {
                 var fontLocked = font.NewRef();
-                this.framework.RunOnFrameworkThread(
-                    () =>
+                framework.RunOnFrameworkThread
+                (() =>
                     {
                         // Update the ImGui default font.
                         ImGui.GetIO().Handle->FontDefault = fontLocked.ImFont;
 
                         // Update the reference to the resources of the default font.
-                        this.defaultFontResourceLock?.Dispose();
-                        this.defaultFontResourceLock = fontLocked;
+                        defaultFontResourceLock?.Dispose();
+                        defaultFontResourceLock = fontLocked;
 
                         // Broadcast to auto-rebuilding instances.
-                        this.AfterBuildFonts.InvokeSafely();
-                    });
+                        AfterBuildFonts.InvokeSafely();
+                    }
+                );
             };
         }
 
         // This will wait for scene on its own. We just wait for this.dalamudAtlas.BuildTask in this.InitScene.
-        _ = this.dalamudAtlas.BuildFontsAsync();
+        _ = dalamudAtlas.BuildFontsAsync();
 
         SwapChainHelper.BusyWaitForGameDeviceSwapChain();
         var swapChainDesc = default(DXGI_SWAP_CHAIN_DESC);
         if (SwapChainHelper.GameDeviceSwapChain->GetDesc(&swapChainDesc).SUCCEEDED)
-            this.gameWindowHandle = swapChainDesc.OutputWindow;
+            gameWindowHandle = swapChainDesc.OutputWindow;
 
         try
         {
             // Requires that game window to be there, which will be the case once game swap chain is initialized.
             if (Service<DalamudConfiguration>.Get().WindowIsImmersive)
-                this.SetImmersiveModeFromSystemTheme();
+                SetImmersiveModeFromSystemTheme();
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Could not enable immersive mode");
         }
 
-        this.setCursorHook = Hook<SetCursorDelegate>.FromImport(
+        setCursorHook = Hook<SetCursorDelegate>.FromImport
+        (
             null,
             "user32.dll",
             "SetCursor",
             0,
-            this.SetCursorDetour);
+            SetCursorDetour
+        );
 
         if (ReShadeAddonInterface.ReShadeIsSignedByReShade &&
-            this.dalamudConfiguration.ReShadeHandlingMode is ReShadeHandlingMode.ReShadeAddonPresent or ReShadeHandlingMode.ReShadeAddonReShadeOverlay)
+            dalamudConfiguration.ReShadeHandlingMode is ReShadeHandlingMode.ReShadeAddonPresent or ReShadeHandlingMode.ReShadeAddonReShadeOverlay)
         {
             Log.Warning("Signed ReShade binary detected");
             Service<NotificationManager>
                 .GetAsync()
-                .ContinueWith(
-                    nmt => nmt.Result.AddNotification(
-                        new()
-                        {
-                            MinimizedText = Loc.Localize(
-                                "ReShadeNoAddonSupportNotificationMinimizedText",
-                                "Wrong ReShade installation"),
-                            Content = Loc.Localize(
-                                "ReShadeNoAddonSupportNotificationContent",
-                                "Your installation of ReShade does not have full addon support, and may not work with Dalamud and/or the game.\n" +
-                                "Download and install ReShade with full addon-support."),
-                            Type = NotificationType.Warning,
-                            InitialDuration = TimeSpan.MaxValue,
-                            ShowIndeterminateIfNoExpiry = false,
-                        })).ContinueWith(
-                    t =>
+                .ContinueWith
+                (nmt => nmt.Result.AddNotification
+                 (
+                     new()
+                     {
+                         MinimizedText = Loc.Localize
+                         (
+                             "ReShadeNoAddonSupportNotificationMinimizedText",
+                             "Wrong ReShade installation"
+                         ),
+                         Content = Loc.Localize
+                         (
+                             "ReShadeNoAddonSupportNotificationContent",
+                             "Your installation of ReShade does not have full addon support, and may not work with Dalamud and/or the game.\n" +
+                             "Download and install ReShade with full addon-support."
+                         ),
+                         Type                        = NotificationType.Warning,
+                         InitialDuration             = TimeSpan.MaxValue,
+                         ShowIndeterminateIfNoExpiry = false
+                     }
+                 )
+                ).ContinueWith
+                (t =>
                     {
                         t.Result.DrawActions += _ =>
                         {
                             ImGuiHelpers.ScaledDummy(2);
+
                             if (DalamudComponents.PrimaryButton(Loc.Localize("LearnMore", "Learn more...")))
-                            {
                                 Util.OpenLink("https://dalamud.dev/news/2024/07/23/reshade/");
-                            }
                         };
-                    });
+                    }
+                );
         }
 
         Log.Information("===== S W A P C H A I N =====");
         var sb = new StringBuilder();
+
         foreach (var m in ReShadeAddonInterface.AllReShadeModules)
         {
             sb.Clear();
@@ -1000,11 +1048,12 @@ internal partial class InterfaceManager : IInternalDisposableService
         if (ReShadeAddonInterface.AllReShadeModules.Length > 1)
             Log.Warning("Multiple ReShade dlls are detected.");
 
-        ResizeBuffersDelegate dxgiSwapChainResizeBuffersDelegate;
+        ResizeBuffersDelegate                dxgiSwapChainResizeBuffersDelegate;
         ReShadeDxgiSwapChainPresentDelegate? reShadeDxgiSwapChainPresentDelegate = null;
-        DxgiSwapChainPresentDelegate? dxgiSwapChainPresentDelegate = null;
-        nint pfnReShadeDxgiSwapChainPresent = 0;
-        switch (this.dalamudConfiguration.ReShadeHandlingMode)
+        DxgiSwapChainPresentDelegate?        dxgiSwapChainPresentDelegate        = null;
+        nint                                 pfnReShadeDxgiSwapChainPresent      = 0;
+
+        switch (dalamudConfiguration.ReShadeHandlingMode)
         {
             // If ReShade is not found, do no special handling.
             case var _ when ReShadeAddonInterface.ReShadeModule is null:
@@ -1022,23 +1071,23 @@ internal partial class InterfaceManager : IInternalDisposableService
             // Do no special ReShade handling.
             // If SwapChainHookMode is set to VTable, do no special handling.
             case ReShadeHandlingMode.None:
-            case var _ when this.dalamudConfiguration.SwapChainHookMode == SwapChainHelper.HookMode.VTable:
+            case var _ when dalamudConfiguration.SwapChainHookMode == SwapChainHelper.HookMode.VTable:
             default:
-                dxgiSwapChainResizeBuffersDelegate = this.AsHookDxgiSwapChainResizeBuffersDetour;
-                dxgiSwapChainPresentDelegate = this.DxgiSwapChainPresentDetour;
+                dxgiSwapChainResizeBuffersDelegate = AsHookDxgiSwapChainResizeBuffersDetour;
+                dxgiSwapChainPresentDelegate       = DxgiSwapChainPresentDetour;
                 break;
 
             // Register Dalamud as a ReShade addon.
             case ReShadeHandlingMode.ReShadeAddonPresent:
             case ReShadeHandlingMode.ReShadeAddonReShadeOverlay:
-                if (!ReShadeAddonInterface.TryRegisterAddon(out this.reShadeAddonInterface))
+                if (!ReShadeAddonInterface.TryRegisterAddon(out reShadeAddonInterface))
                 {
                     Log.Warning("Could not register as ReShade addon");
                     goto default;
                 }
 
                 Log.Information("Registered as a ReShade addon");
-                dxgiSwapChainResizeBuffersDelegate = this.AsReShadeAddonDxgiSwapChainResizeBuffersDetour;
+                dxgiSwapChainResizeBuffersDelegate = AsReShadeAddonDxgiSwapChainResizeBuffersDetour;
                 break;
 
             // Hook ReShade's DXGISwapChain::on_present. This is the legacy and the default option.
@@ -1051,45 +1100,59 @@ internal partial class InterfaceManager : IInternalDisposableService
                     goto default;
                 }
 
-                Log.Information(
+                Log.Information
+                (
                     "Found ReShade::DXGISwapChain::on_present at {addr}",
-                    Util.DescribeAddress(pfnReShadeDxgiSwapChainPresent));
-                reShadeDxgiSwapChainPresentDelegate = this.ReShadeDxgiSwapChainOnPresentDetour;
-                dxgiSwapChainResizeBuffersDelegate = this.AsHookDxgiSwapChainResizeBuffersDetour;
+                    Util.DescribeAddress(pfnReShadeDxgiSwapChainPresent)
+                );
+                reShadeDxgiSwapChainPresentDelegate = ReShadeDxgiSwapChainOnPresentDetour;
+                dxgiSwapChainResizeBuffersDelegate  = AsHookDxgiSwapChainResizeBuffersDetour;
                 break;
         }
 
-        switch (this.dalamudConfiguration.SwapChainHookMode)
+        switch (dalamudConfiguration.SwapChainHookMode)
         {
             case SwapChainHelper.HookMode.ByteCode:
             default:
             {
                 Log.Information("Hooking using bytecode...");
-                this.dxgiSwapChainResizeBuffersHook = Hook<ResizeBuffersDelegate>.FromAddress(
+                dxgiSwapChainResizeBuffersHook = Hook<ResizeBuffersDelegate>.FromAddress
+                (
                     (nint)SwapChainHelper.GameDeviceSwapChainVtbl->ResizeBuffers,
-                    dxgiSwapChainResizeBuffersDelegate);
-                Log.Information(
+                    dxgiSwapChainResizeBuffersDelegate
+                );
+                Log.Information
+                (
                     "Hooked IDXGISwapChain::ResizeBuffers using bytecode: {addr}",
-                    Util.DescribeAddress(this.dxgiSwapChainResizeBuffersHook.Address));
+                    Util.DescribeAddress(dxgiSwapChainResizeBuffersHook.Address)
+                );
 
                 if (dxgiSwapChainPresentDelegate is not null)
                 {
-                    this.dxgiSwapChainPresentHook = Hook<DxgiSwapChainPresentDelegate>.FromAddress(
+                    dxgiSwapChainPresentHook = Hook<DxgiSwapChainPresentDelegate>.FromAddress
+                    (
                         (nint)SwapChainHelper.GameDeviceSwapChainVtbl->Present,
-                        dxgiSwapChainPresentDelegate);
-                    Log.Information(
+                        dxgiSwapChainPresentDelegate
+                    );
+                    Log.Information
+                    (
                         "Hooked IDXGISwapChain::Present using bytecode: {addr}",
-                        Util.DescribeAddress(this.dxgiSwapChainPresentHook.Address));
+                        Util.DescribeAddress(dxgiSwapChainPresentHook.Address)
+                    );
                 }
 
                 if (reShadeDxgiSwapChainPresentDelegate is not null && pfnReShadeDxgiSwapChainPresent != 0)
                 {
-                    this.reShadeDxgiSwapChainPresentHook = Hook<ReShadeDxgiSwapChainPresentDelegate>.FromAddress(
+                    reShadeDxgiSwapChainPresentHook = Hook<ReShadeDxgiSwapChainPresentDelegate>.FromAddress
+                    (
                         pfnReShadeDxgiSwapChainPresent,
-                        reShadeDxgiSwapChainPresentDelegate);
-                    Log.Information(
+                        reShadeDxgiSwapChainPresentDelegate
+                    );
+                    Log.Information
+                    (
                         "Hooked ReShade::DXGISwapChain::on_present using bytecode: {addr}",
-                        Util.DescribeAddress(this.reShadeDxgiSwapChainPresentHook.Address));
+                        Util.DescribeAddress(reShadeDxgiSwapChainPresentHook.Address)
+                    );
                 }
 
                 break;
@@ -1098,73 +1161,78 @@ internal partial class InterfaceManager : IInternalDisposableService
             case SwapChainHelper.HookMode.VTable:
             {
                 Log.Information("Hooking using VTable...");
-                this.dxgiSwapChainHook = new(SwapChainHelper.GameDeviceSwapChain);
-                this.dxgiSwapChainResizeBuffersHook = this.dxgiSwapChainHook.CreateHook(
+                dxgiSwapChainHook = new(SwapChainHelper.GameDeviceSwapChain);
+                dxgiSwapChainResizeBuffersHook = dxgiSwapChainHook.CreateHook
+                (
                     nameof(IDXGISwapChain.ResizeBuffers),
-                    dxgiSwapChainResizeBuffersDelegate);
-                Log.Information(
+                    dxgiSwapChainResizeBuffersDelegate
+                );
+                Log.Information
+                (
                     "Hooked IDXGISwapChain::ResizeBuffers using VTable: {addr}",
-                    Util.DescribeAddress(this.dxgiSwapChainResizeBuffersHook.Address));
+                    Util.DescribeAddress(dxgiSwapChainResizeBuffersHook.Address)
+                );
 
                 if (dxgiSwapChainPresentDelegate is not null)
                 {
-                    this.dxgiSwapChainPresentHook = this.dxgiSwapChainHook.CreateHook(
+                    dxgiSwapChainPresentHook = dxgiSwapChainHook.CreateHook
+                    (
                         nameof(IDXGISwapChain.Present),
-                        dxgiSwapChainPresentDelegate);
-                    Log.Information(
+                        dxgiSwapChainPresentDelegate
+                    );
+                    Log.Information
+                    (
                         "Hooked IDXGISwapChain::Present using VTable: {addr}",
-                        Util.DescribeAddress(this.dxgiSwapChainPresentHook.Address));
+                        Util.DescribeAddress(dxgiSwapChainPresentHook.Address)
+                    );
                 }
 
-                Log.Information(
+                Log.Information
+                (
                     "Detouring vtable at {addr}: {prev} to {new}",
-                    Util.DescribeAddress(this.dxgiSwapChainHook.Address),
-                    Util.DescribeAddress(this.dxgiSwapChainHook.OriginalVTableAddress),
-                    Util.DescribeAddress(this.dxgiSwapChainHook.OverridenVTableAddress));
+                    Util.DescribeAddress(dxgiSwapChainHook.Address),
+                    Util.DescribeAddress(dxgiSwapChainHook.OriginalVTableAddress),
+                    Util.DescribeAddress(dxgiSwapChainHook.OverridenVTableAddress)
+                );
                 break;
             }
         }
 
-        this.setCursorHook.Enable();
-        this.reShadeDxgiSwapChainPresentHook?.Enable();
-        this.dxgiSwapChainResizeBuffersHook.Enable();
-        this.dxgiSwapChainPresentHook?.Enable();
-        this.dxgiSwapChainHook?.Enable();
+        setCursorHook.Enable();
+        reShadeDxgiSwapChainPresentHook?.Enable();
+        dxgiSwapChainResizeBuffersHook.Enable();
+        dxgiSwapChainPresentHook?.Enable();
+        dxgiSwapChainHook?.Enable();
 
         // Set up ReShade callbacks after we are sure we are set
-        if (this.reShadeAddonInterface is null)
-        {
+        if (reShadeAddonInterface is null)
             return;
-        }
 
-        this.reShadeAddonInterface.InitSwapChain += this.ReShadeAddonInterfaceOnInitSwapChain;
-        this.reShadeAddonInterface.DestroySwapChain += this.ReShadeAddonInterfaceOnDestroySwapChain;
-        if (this.dalamudConfiguration.ReShadeHandlingMode == ReShadeHandlingMode.ReShadeAddonPresent)
-        {
-            this.reShadeAddonInterface.Present += this.ReShadeAddonInterfaceOnPresent;
-        }
+        reShadeAddonInterface.InitSwapChain    += ReShadeAddonInterfaceOnInitSwapChain;
+        reShadeAddonInterface.DestroySwapChain += ReShadeAddonInterfaceOnDestroySwapChain;
+
+        if (dalamudConfiguration.ReShadeHandlingMode == ReShadeHandlingMode.ReShadeAddonPresent)
+            reShadeAddonInterface.Present += ReShadeAddonInterfaceOnPresent;
         else
-        {
-            this.reShadeAddonInterface.ReShadeOverlay += this.ReShadeAddonInterfaceOnReShadeOverlay;
-        }
+            reShadeAddonInterface.ReShadeOverlay += ReShadeAddonInterfaceOnReShadeOverlay;
     }
 
     private nint SetCursorDetour(nint hCursor)
     {
-        if (this.lastWantCapture && (!this.backend?.IsImGuiCursor(hCursor) ?? false) && this.OverrideGameCursor)
+        if (lastWantCapture && (!backend?.IsImGuiCursor(hCursor) ?? false) && OverrideGameCursor)
             return default;
 
-        return this.setCursorHook?.IsDisposed is not false
-                   ? SetCursor((HCURSOR)hCursor)
-                   : this.setCursorHook.Original(hCursor);
+        return setCursorHook?.IsDisposed is not false ?
+                   SetCursor((HCURSOR)hCursor) :
+                   setCursorHook.Original(hCursor);
     }
 
     private void OnNewInputFrame()
     {
-        var io = ImGui.GetIO();
+        var io               = ImGui.GetIO();
         var dalamudInterface = Service<DalamudInterface>.GetNullable();
-        var gamepadState = Service<GamepadState>.GetNullable();
-        var keyState = Service<KeyState>.GetNullable();
+        var gamepadState     = Service<GamepadState>.GetNullable();
+        var keyState         = Service<KeyState>.GetNullable();
 
         if (dalamudInterface == null || gamepadState == null || keyState == null)
             return;
@@ -1177,9 +1245,7 @@ internal partial class InterfaceManager : IInternalDisposableService
         // so the game would think the key remained pressed continuously until you left
         // imgui and pressed and released the key again
         if (io.WantTextInput)
-        {
             keyState.ClearAll();
-        }
 
         // TODO: mouse state?
 
@@ -1190,55 +1256,55 @@ internal partial class InterfaceManager : IInternalDisposableService
 
         // NOTE (Chiv) Activate ImGui navigation  via L1+L3 press
         // (mimicking how mouse navigation is activated via L1+R3 press in game).
-        if (gamepadEnabled
-            && gamepadState.Raw(GamepadButtons.L1) > 0
-            && gamepadState.Pressed(GamepadButtons.L3) > 0)
-        {
+        if (gamepadEnabled && gamepadState.Raw(GamepadButtons.L1) > 0 && gamepadState.Pressed(GamepadButtons.L3) > 0)
             gamepadState.EnableGamepadNav ^= true;
-        }
 
-        if (!gamepadState.EnableGamepadNav || !this.dalamudConfiguration.AutoExitGamepadNavigation)
-        {
-            this.gamepadAutoExit.Reset();
-        }
-        else if (this.gamepadAutoExit.ShouldExit())
-        {
+        if (!gamepadState.EnableGamepadNav || !dalamudConfiguration.AutoExitGamepadNavigation)
+            gamepadAutoExit.Reset();
+        else if (gamepadAutoExit.ShouldExit())
             gamepadState.EnableGamepadNav = false;
-        }
 
         if (gamepadEnabled && (io.ConfigFlags & ImGuiConfigFlags.NavEnableGamepad) > 0)
         {
-            var northButton = gamepadState.Raw(GamepadButtons.North) != 0;
-            var eastButton = gamepadState.Raw(GamepadButtons.East) != 0;
-            var southButton = gamepadState.Raw(GamepadButtons.South) != 0;
-            var westButton = gamepadState.Raw(GamepadButtons.West) != 0;
-            var dPadUp = gamepadState.Raw(GamepadButtons.DpadUp) != 0;
-            var dPadRight = gamepadState.Raw(GamepadButtons.DpadRight) != 0;
-            var dPadDown = gamepadState.Raw(GamepadButtons.DpadDown) != 0;
-            var dPadLeft = gamepadState.Raw(GamepadButtons.DpadLeft) != 0;
-            var leftStickUp = gamepadState.LeftStick.Y > 0 ? gamepadState.LeftStick.Y / 100f : 0;
-            var leftStickRight = gamepadState.LeftStick.X > 0 ? gamepadState.LeftStick.X / 100f : 0;
-            var leftStickDown = gamepadState.LeftStick.Y < 0 ? -gamepadState.LeftStick.Y / 100f : 0;
-            var leftStickLeft = gamepadState.LeftStick.X < 0 ? -gamepadState.LeftStick.X / 100f : 0;
+            var northButton = gamepadState.Raw(GamepadButtons.North)     != 0;
+            var eastButton  = gamepadState.Raw(GamepadButtons.East)      != 0;
+            var southButton = gamepadState.Raw(GamepadButtons.South)     != 0;
+            var westButton  = gamepadState.Raw(GamepadButtons.West)      != 0;
+            var dPadUp      = gamepadState.Raw(GamepadButtons.DpadUp)    != 0;
+            var dPadRight   = gamepadState.Raw(GamepadButtons.DpadRight) != 0;
+            var dPadDown    = gamepadState.Raw(GamepadButtons.DpadDown)  != 0;
+            var dPadLeft    = gamepadState.Raw(GamepadButtons.DpadLeft)  != 0;
+            var leftStickUp = gamepadState.LeftStick.Y > 0 ?
+                                  gamepadState.LeftStick.Y / 100f :
+                                  0;
+            var leftStickRight = gamepadState.LeftStick.X > 0 ?
+                                     gamepadState.LeftStick.X / 100f :
+                                     0;
+            var leftStickDown = gamepadState.LeftStick.Y < 0 ?
+                                    -gamepadState.LeftStick.Y / 100f :
+                                    0;
+            var leftStickLeft = gamepadState.LeftStick.X < 0 ?
+                                    -gamepadState.LeftStick.X / 100f :
+                                    0;
             var l1Button = gamepadState.Raw(GamepadButtons.L1) != 0;
             var l2Button = gamepadState.Raw(GamepadButtons.L2) != 0;
             var r1Button = gamepadState.Raw(GamepadButtons.R1) != 0;
             var r2Button = gamepadState.Raw(GamepadButtons.R2) != 0;
 
-            io.AddKeyEvent(ImGuiKey.GamepadFaceUp, northButton);
+            io.AddKeyEvent(ImGuiKey.GamepadFaceUp,    northButton);
             io.AddKeyEvent(ImGuiKey.GamepadFaceRight, eastButton);
-            io.AddKeyEvent(ImGuiKey.GamepadFaceDown, southButton);
-            io.AddKeyEvent(ImGuiKey.GamepadFaceLeft, westButton);
+            io.AddKeyEvent(ImGuiKey.GamepadFaceDown,  southButton);
+            io.AddKeyEvent(ImGuiKey.GamepadFaceLeft,  westButton);
 
-            io.AddKeyEvent(ImGuiKey.GamepadDpadUp, dPadUp);
+            io.AddKeyEvent(ImGuiKey.GamepadDpadUp,    dPadUp);
             io.AddKeyEvent(ImGuiKey.GamepadDpadRight, dPadRight);
-            io.AddKeyEvent(ImGuiKey.GamepadDpadDown, dPadDown);
-            io.AddKeyEvent(ImGuiKey.GamepadDpadLeft, dPadLeft);
+            io.AddKeyEvent(ImGuiKey.GamepadDpadDown,  dPadDown);
+            io.AddKeyEvent(ImGuiKey.GamepadDpadLeft,  dPadLeft);
 
-            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickUp, leftStickUp != 0, leftStickUp);
+            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickUp,    leftStickUp    != 0, leftStickUp);
             io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickRight, leftStickRight != 0, leftStickRight);
-            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickDown, leftStickDown != 0, leftStickDown);
-            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickLeft, leftStickLeft != 0, leftStickLeft);
+            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickDown,  leftStickDown  != 0, leftStickDown);
+            io.AddKeyAnalogEvent(ImGuiKey.GamepadLStickLeft,  leftStickLeft  != 0, leftStickLeft);
 
             io.AddKeyEvent(ImGuiKey.GamepadL1, l1Button);
             io.AddKeyEvent(ImGuiKey.GamepadL2, l2Button);
@@ -1255,7 +1321,7 @@ internal partial class InterfaceManager : IInternalDisposableService
 
     private void Display()
     {
-        if (this.framework.IsFrameworkUnloading)
+        if (framework.IsFrameworkUnloading)
             return;
 
         // this is more or less part of what reshade/etc do to avoid having to manually
@@ -1266,19 +1332,19 @@ internal partial class InterfaceManager : IInternalDisposableService
         // they will see both cursors.
         // Doing this here because it's somewhat application-specific behavior
         // ImGui.GetIO().MouseDrawCursor = ImGui.GetIO().WantCaptureMouse;
-        this.LastImGuiIoPtr = ImGui.GetIO();
-        this.lastWantCapture = this.LastImGuiIoPtr.WantCaptureMouse;
+        LastImGuiIoPtr  = ImGui.GetIO();
+        lastWantCapture = LastImGuiIoPtr.WantCaptureMouse;
 
-        WindowSystem.HasAnyWindowSystemFocus = false;
+        WindowSystem.HasAnyWindowSystemFocus      = false;
         WindowSystem.FocusedWindowSystemNamespace = string.Empty;
-        WindowSystem.ShouldInhibitAtkCloseEvents = false;
-        WindowSystem.ShouldInhibitAtkCollisions = false;
+        WindowSystem.ShouldInhibitAtkCloseEvents  = false;
+        WindowSystem.ShouldInhibitAtkCollisions   = false;
 
-        if (this.IsDispatchingEvents)
+        if (IsDispatchingEvents)
         {
             try
             {
-                this.Draw?.Invoke();
+                Draw?.Invoke();
             }
             catch (Exception ex)
             {
@@ -1293,22 +1359,20 @@ internal partial class InterfaceManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Represents an instance of InstanceManager with scene ready for use.
+    ///     Represents an instance of InstanceManager with scene ready for use.
     /// </summary>
     [ServiceManager.ProvidedService]
     public class InterfaceManagerWithScene : IServiceType
     {
         /// <summary>
-        /// Initializes a new instance of the <see cref="InterfaceManagerWithScene"/> class.
+        ///     Initializes a new instance of the <see cref="InterfaceManagerWithScene" /> class.
         /// </summary>
-        /// <param name="interfaceManager">An instance of <see cref="InterfaceManager"/>.</param>
-        internal InterfaceManagerWithScene(InterfaceManager interfaceManager)
-        {
-            this.Manager = interfaceManager;
-        }
+        /// <param name="interfaceManager">An instance of <see cref="InterfaceManager" />.</param>
+        internal InterfaceManagerWithScene(InterfaceManager interfaceManager) =>
+            Manager = interfaceManager;
 
         /// <summary>
-        /// Gets the associated InterfaceManager.
+        ///     Gets the associated InterfaceManager.
         /// </summary>
         public InterfaceManager Manager { get; init; }
     }

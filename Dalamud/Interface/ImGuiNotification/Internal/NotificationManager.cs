@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Gui;
@@ -17,6 +16,7 @@ using Dalamud.Plugin.Services;
 namespace Dalamud.Interface.ImGuiNotification.Internal;
 
 /// <summary>Class handling notifications/toasts in ImGui.</summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 [ServiceManager.EarlyLoadedService]
 internal class NotificationManager : INotificationManager, IInternalDisposableService
 {
@@ -26,7 +26,7 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
     [ServiceManager.ServiceDependency]
     private readonly DalamudConfiguration configuration = Service<DalamudConfiguration>.Get();
 
-    private readonly List<ActiveNotification> notifications = [];
+    private readonly List<ActiveNotification>          notifications        = [];
     private readonly ConcurrentBag<ActiveNotification> pendingNotifications = [];
 
     private NotificationPositionChooser? positionChooser;
@@ -34,15 +34,15 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
     [ServiceManager.ServiceConstructor]
     private NotificationManager(FontAtlasFactory fontAtlasFactory)
     {
-        this.PrivateAtlas = fontAtlasFactory.CreateFontAtlas(
+        PrivateAtlas = fontAtlasFactory.CreateFontAtlas
+        (
             nameof(NotificationManager),
-            FontAtlasAutoRebuildMode.Async);
-        this.IconAxisFontHandle =
-            this.PrivateAtlas.NewGameFontHandle(new(GameFontFamily.Axis, NotificationConstants.IconSize));
-        this.IconFontAwesomeFontHandle =
-            this.PrivateAtlas.NewDelegateFontHandle(
-                e => e.OnPreBuild(
-                    tk => tk.AddFontAwesomeIconFont(new() { SizePx = NotificationConstants.IconSize })));
+            FontAtlasAutoRebuildMode.Async
+        );
+        IconAxisFontHandle =
+            PrivateAtlas.NewGameFontHandle(new(GameFontFamily.Axis, NotificationConstants.IconSize));
+        IconFontAwesomeFontHandle =
+            PrivateAtlas.NewDelegateFontHandle(e => e.OnPreBuild(tk => tk.AddFontAwesomeIconFont(new() { SizePx = NotificationConstants.IconSize })));
     }
 
     /// <summary>Gets the handle to AXIS fonts, sized for use as an icon.</summary>
@@ -55,30 +55,28 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
     private IFontAtlas PrivateAtlas { get; }
 
     /// <summary>
-    /// Calculate the width to be used to draw notifications.
+    ///     Calculate the width to be used to draw notifications.
     /// </summary>
     /// <returns>The width.</returns>
     public static float CalculateNotificationWidth()
     {
         var viewportSize = ImGuiHelpers.MainViewport.WorkSize;
-        var width = ImGui.CalcTextSize(NotificationConstants.NotificationWidthMeasurementString).X;
+        var width        = ImGui.CalcTextSize(NotificationConstants.NotificationWidthMeasurementString).X;
         width += NotificationConstants.ScaledWindowPadding * 3;
         width += NotificationConstants.ScaledIconSize;
         return Math.Min(width, viewportSize.X * NotificationConstants.MaxNotificationWindowWidthWrtMainViewportWidth);
     }
 
     /// <summary>
-    /// Check if notifications should scroll downwards on the screen, based on the anchor position.
+    ///     Check if notifications should scroll downwards on the screen, based on the anchor position.
     /// </summary>
     /// <param name="anchorPosition">Where notifications are anchored to.</param>
     /// <returns>A value indicating wether notifications should scroll downwards.</returns>
-    public static bool ShouldScrollDownwards(Vector2 anchorPosition)
-    {
-        return anchorPosition.Y < 0.5f;
-    }
+    public static bool ShouldScrollDownwards(Vector2 anchorPosition) =>
+        anchorPosition.Y < 0.5f;
 
     /// <summary>
-    /// Choose the snap position for a notification based on the anchor position.
+    ///     Choose the snap position for a notification based on the anchor position.
     /// </summary>
     /// <param name="anchorPosition">Where notifications are anchored to.</param>
     /// <returns>The snap position.</returns>
@@ -96,23 +94,23 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
         return NotificationSnapDirection.Right;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void DisposeService()
     {
-        this.PrivateAtlas.Dispose();
-        foreach (var n in this.pendingNotifications)
+        PrivateAtlas.Dispose();
+        foreach (var n in pendingNotifications)
             n.DisposeInternal();
-        foreach (var n in this.notifications)
+        foreach (var n in notifications)
             n.DisposeInternal();
-        this.pendingNotifications.Clear();
-        this.notifications.Clear();
+        pendingNotifications.Clear();
+        notifications.Clear();
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public IActiveNotification AddNotification(Notification notification)
     {
         var an = new ActiveNotification(notification, null);
-        this.pendingNotifications.Add(an);
+        pendingNotifications.Add(an);
         return an;
     }
 
@@ -123,7 +121,7 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
     public IActiveNotification AddNotification(Notification notification, LocalPlugin plugin)
     {
         var an = new ActiveNotification(notification, plugin);
-        this.pendingNotifications.Add(an);
+        pendingNotifications.Add(an);
         return an;
     }
 
@@ -131,57 +129,69 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
     /// <param name="content">The content of the notification.</param>
     /// <param name="title">The title of the notification.</param>
     /// <param name="type">The type of the notification.</param>
-    public void AddNotification(
-        string content,
-        string? title = null,
-        NotificationType type = NotificationType.None) =>
-        this.AddNotification(
+    public void AddNotification
+    (
+        string           content,
+        string?          title = null,
+        NotificationType type  = NotificationType.None
+    ) =>
+        AddNotification
+        (
             new()
             {
                 Content = content,
-                Title = title,
-                Type = type,
-            });
+                Title   = title,
+                Type    = type
+            }
+        );
 
     /// <summary>Draw all currently queued notifications.</summary>
     public void Draw()
     {
-        var height = 0f;
-        var uiHidden = this.gameGui.GameUiHidden;
+        var height   = 0f;
+        var uiHidden = gameGui.GameUiHidden;
 
-        while (this.pendingNotifications.TryTake(out var newNotification))
-            this.notifications.Add(newNotification);
+        while (pendingNotifications.TryTake(out var newNotification))
+            notifications.Add(newNotification);
+
+        if (notifications.Count == 0)
+        {
+            positionChooser?.Draw();
+            return;
+        }
 
         var width = CalculateNotificationWidth();
 
-        this.notifications.RemoveAll(static x => x.UpdateOrDisposeInternal());
+        notifications.RemoveAll(static x => x.UpdateOrDisposeInternal());
 
-        var scrollsDownwards = ShouldScrollDownwards(this.configuration.NotificationAnchorPosition);
-        var snapDirection = ChooseSnapDirection(this.configuration.NotificationAnchorPosition);
+        var scrollsDownwards = ShouldScrollDownwards(configuration.NotificationAnchorPosition);
+        var snapDirection    = ChooseSnapDirection(configuration.NotificationAnchorPosition);
 
-        foreach (var tn in this.notifications)
+        foreach (var tn in notifications)
         {
             if (uiHidden && tn.RespectUiHidden)
                 continue;
 
-            height += tn.Draw(width, height, this.configuration.NotificationAnchorPosition, snapDirection);
-            height += scrollsDownwards ? -NotificationConstants.ScaledWindowGap : NotificationConstants.ScaledWindowGap;
+            height += tn.Draw(width, height, configuration.NotificationAnchorPosition, snapDirection);
+            height += scrollsDownwards ?
+                          -NotificationConstants.ScaledWindowGap :
+                          NotificationConstants.ScaledWindowGap;
         }
 
-        this.positionChooser?.Draw();
+        positionChooser?.Draw();
     }
 
     /// <summary>
-    /// Starts the position chooser for notifications. Will block the UI until the user makes a selection.
+    ///     Starts the position chooser for notifications. Will block the UI until the user makes a selection.
     /// </summary>
     public void StartPositionChooser()
     {
-        this.positionChooser = new NotificationPositionChooser(this.configuration);
-        this.positionChooser.SelectionMade += () => { this.positionChooser = null; };
+        positionChooser               =  new NotificationPositionChooser(configuration);
+        positionChooser.SelectionMade += () => { positionChooser = null; };
     }
 }
 
-/// <summary>Plugin-scoped version of a <see cref="NotificationManager"/> service.</summary>
+/// <summary>Plugin-scoped version of a <see cref="NotificationManager" /> service.</summary>
 [PluginInterface]
 [ServiceManager.ScopedService]
 #pragma warning disable SA1015
@@ -189,7 +199,7 @@ internal class NotificationManager : INotificationManager, IInternalDisposableSe
 #pragma warning restore SA1015
 internal class NotificationManagerPluginScoped : INotificationManager, IInternalDisposableService
 {
-    private readonly LocalPlugin localPlugin;
+    private readonly LocalPlugin                                    localPlugin;
     private readonly ConcurrentDictionary<IActiveNotification, int> notifications = new();
 
     [ServiceManager.ServiceDependency]
@@ -199,23 +209,23 @@ internal class NotificationManagerPluginScoped : INotificationManager, IInternal
     private NotificationManagerPluginScoped(LocalPlugin localPlugin) =>
         this.localPlugin = localPlugin;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public IActiveNotification AddNotification(Notification notification)
     {
-        var an = this.notificationManagerService.AddNotification(notification, this.localPlugin);
-        _ = this.notifications.TryAdd(an, 0);
-        an.Dismiss += a => this.notifications.TryRemove(a.Notification, out _);
+        var an = notificationManagerService.AddNotification(notification, localPlugin);
+        _          =  notifications.TryAdd(an, 0);
+        an.Dismiss += a => notifications.TryRemove(a.Notification, out _);
         return an;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void DisposeService()
     {
-        while (!this.notifications.IsEmpty)
+        while (!notifications.IsEmpty)
         {
-            foreach (var n in this.notifications.Keys)
+            foreach (var n in notifications.Keys)
             {
-                this.notifications.TryRemove(n, out _);
+                notifications.TryRemove(n, out _);
                 ((ActiveNotification)n).RemoveNonDalamudInvocations();
             }
         }

@@ -5,9 +5,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-
 using CheapLoc;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Bindings.ImPlot;
 using Dalamud.Configuration.Internal;
@@ -18,7 +16,6 @@ using Dalamud.Game.Agent;
 using Dalamud.Game.ClientState;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
-using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.Gui;
 using Dalamud.Hooking;
 using Dalamud.Interface.Animation.EasingFunctions;
@@ -44,99 +41,112 @@ using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.SelfTest.Internal;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
-
+using FFXIVClientStructs;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-
 using Serilog.Events;
-
 using CSFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 
 namespace Dalamud.Interface.Internal;
 
 /// <summary>
-/// This plugin implements all the Dalamud interface separately, to allow for reloading of the interface and rapid prototyping.
+///     This plugin implements all the Dalamud interface separately, to allow for reloading of the interface and rapid
+///     prototyping.
 /// </summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 [ServiceManager.EarlyLoadedService]
 internal class DalamudInterface : IInternalDisposableService
 {
     private const float CreditsDarkeningMaxAlpha = 0.8f;
 
-    private static readonly ModuleLog Log = ModuleLog.Create<DalamudInterface>();
+    private static readonly ModuleLog Log                             = ModuleLog.Create<DalamudInterface>();
+    private static readonly long      DevBarStatsRefreshIntervalTicks = Stopwatch.Frequency / 4;
+    private static readonly string    DevBarBranchText                = $"分支：{Versioning.GetGitBranch() ?? "???"}";
+    private static readonly string    DevBarVersionText               = $"版本：{Versioning.GetScmVersion()}";
 
-    private readonly Dalamud dalamud;
+    private readonly Dalamud              dalamud;
     private readonly DalamudConfiguration configuration;
-    private readonly InterfaceManager interfaceManager;
+    private readonly InterfaceManager     interfaceManager;
+    private readonly GameGui              gameGui;
 
-    private readonly ColorDemoWindow colorDemoWindow;
-    private readonly ComponentDemoWindow componentDemoWindow;
-    private readonly DataWindow dataWindow;
-    private readonly GamepadModeNotifier gamepadModeNotifier;
-    private readonly ConsoleWindow consoleWindow;
-    private readonly PluginStatWindow pluginStatWindow;
+    private readonly ColorDemoWindow       colorDemoWindow;
+    private readonly ComponentDemoWindow   componentDemoWindow;
+    private readonly DataWindow            dataWindow;
+    private readonly GamepadModeNotifier   gamepadModeNotifier;
+    private readonly ConsoleWindow         consoleWindow;
+    private readonly PluginStatWindow      pluginStatWindow;
     private readonly PluginInstallerWindow pluginWindow;
-    private readonly SettingsWindow settingsWindow;
-    private readonly SelfTestWindow selfTestWindow;
-    private readonly StyleEditorWindow styleEditorWindow;
+    private readonly SettingsWindow        settingsWindow;
+    private readonly SelfTestWindow        selfTestWindow;
+    private readonly StyleEditorWindow     styleEditorWindow;
     private readonly TitleScreenMenuWindow titleScreenMenuWindow;
-    private readonly ProfilerWindow profilerWindow;
-    private readonly HitchSettingsWindow hitchSettingsWindow;
+    private readonly ProfilerWindow        profilerWindow;
+    private readonly HitchSettingsWindow   hitchSettingsWindow;
 
     private readonly OutCubic creditsDarkeningAnimation = new(TimeSpan.FromSeconds(10));
-    private bool isCreditsDarkening = false;
+    private          bool     isCreditsDarkening;
 
-    private bool hasDrawError = false;
-    private Exception? lastDrawError = null;
-    private bool isDrawSuppressed = false;
+    private bool       hasDrawError;
+    private Exception? lastDrawError;
+    private bool       isDrawSuppressed;
 
 #if DEBUG
     private bool isImGuiDrawDevMenu = true;
 #else
-    private bool isImGuiDrawDevMenu = false;
+    private bool isImGuiDrawDevMenu;
 #endif
 
 #if BOOT_AGING
         private bool signaledBoot = false;
 #endif
 
-    private bool isImGuiDrawDemoWindow = false;
-    private bool isImPlotDrawDemoWindow = false;
-    private bool isImGuiTestWindowsInMonospace = false;
-    private bool isImGuiDrawMetricsWindow = false;
+    private bool isImGuiDrawDemoWindow;
+    private bool isImPlotDrawDemoWindow;
+    private bool isImGuiTestWindowsInMonospace;
+    private bool isImGuiDrawMetricsWindow;
+
+    private long   lastDevBarStatsTimestamp;
+    private string devBarFramerateText   = "000";
+    private string devBarMemoryText      = "内存：???";
+    private string devBarVideoMemoryText = "显存：???";
 
     [ServiceManager.ServiceConstructor]
-    private DalamudInterface(
-        Dalamud dalamud,
+    private DalamudInterface
+    (
+        Dalamud              dalamud,
         DalamudConfiguration configuration,
-        FontAtlasFactory fontAtlasFactory,
-        InterfaceManager interfaceManager,
-        PluginImageCache pluginImageCache,
-        DalamudAssetManager dalamudAssetManager,
-        Framework framework,
-        ClientState clientState,
-        TitleScreenMenu titleScreenMenu,
-        GameGui gameGui,
-        ConsoleManager consoleManager,
-        AddonLifecycle addonLifecycle,
-        SelfTestRegistry selfTestRegistry)
+        FontAtlasFactory     fontAtlasFactory,
+        InterfaceManager     interfaceManager,
+        PluginImageCache     pluginImageCache,
+        DalamudAssetManager  dalamudAssetManager,
+        Framework            framework,
+        ClientState          clientState,
+        TitleScreenMenu      titleScreenMenu,
+        GameGui              gameGui,
+        ConsoleManager       consoleManager,
+        AddonLifecycle       addonLifecycle,
+        SelfTestRegistry     selfTestRegistry
+    )
     {
-        this.dalamud = dalamud;
-        this.configuration = configuration;
+        this.dalamud          = dalamud;
+        this.configuration    = configuration;
         this.interfaceManager = interfaceManager;
+        this.gameGui          = gameGui;
 
-        this.WindowSystem = new WindowSystem("DalamudCore");
+        WindowSystem = new WindowSystem("DalamudCore");
 
-        this.colorDemoWindow = new ColorDemoWindow { IsOpen = false };
-        this.componentDemoWindow = new ComponentDemoWindow { IsOpen = false };
-        this.dataWindow = new DataWindow(this.WindowSystem) { IsOpen = false };
-        this.gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
-        this.consoleWindow = new ConsoleWindow(configuration) { IsOpen = configuration.LogOpenAtStartup };
-        this.pluginStatWindow = new PluginStatWindow { IsOpen = false };
-        this.pluginWindow = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
-        this.settingsWindow = new SettingsWindow { IsOpen = false };
-        this.selfTestWindow = new SelfTestWindow(selfTestRegistry) { IsOpen = false };
-        this.styleEditorWindow = new StyleEditorWindow { IsOpen = false };
-        this.titleScreenMenuWindow = new TitleScreenMenuWindow(
+        colorDemoWindow     = new ColorDemoWindow { IsOpen          = false };
+        componentDemoWindow = new ComponentDemoWindow { IsOpen      = false };
+        dataWindow          = new DataWindow(WindowSystem) { IsOpen = false };
+        gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
+        consoleWindow       = new ConsoleWindow(configuration) { IsOpen                           = configuration.LogOpenAtStartup };
+        pluginStatWindow    = new PluginStatWindow { IsOpen                                       = false };
+        pluginWindow        = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
+        settingsWindow      = new SettingsWindow { IsOpen                                         = false };
+        selfTestWindow      = new SelfTestWindow(selfTestRegistry) { IsOpen                       = false };
+        styleEditorWindow   = new StyleEditorWindow { IsOpen                                      = false };
+        titleScreenMenuWindow = new TitleScreenMenuWindow
+        (
             clientState,
             configuration,
             dalamudAssetManager,
@@ -145,54 +155,63 @@ internal class DalamudInterface : IInternalDisposableService
             gameGui,
             titleScreenMenu,
             consoleManager,
-            addonLifecycle)
+            addonLifecycle
+        )
         {
-            IsOpen = false,
+            IsOpen = false
         };
-        
-        this.profilerWindow = new ProfilerWindow() { IsOpen = false };
-        this.hitchSettingsWindow = new HitchSettingsWindow() { IsOpen = false };
 
-        this.WindowSystem.AddWindow(this.colorDemoWindow);
-        this.WindowSystem.AddWindow(this.componentDemoWindow);
-        this.WindowSystem.AddWindow(this.dataWindow);
-        this.WindowSystem.AddWindow(this.consoleWindow);
-        this.WindowSystem.AddWindow(this.pluginStatWindow);
-        this.WindowSystem.AddWindow(this.pluginWindow);
-        this.WindowSystem.AddWindow(this.settingsWindow);
-        this.WindowSystem.AddWindow(this.selfTestWindow);
-        this.WindowSystem.AddWindow(this.styleEditorWindow);
-        this.WindowSystem.AddWindow(this.titleScreenMenuWindow);
-        this.WindowSystem.AddWindow(this.profilerWindow);
-        this.WindowSystem.AddWindow(this.hitchSettingsWindow);
+        profilerWindow      = new ProfilerWindow { IsOpen      = false };
+        hitchSettingsWindow = new HitchSettingsWindow { IsOpen = false };
 
-        this.isImGuiDrawDevMenu = this.isImGuiDrawDevMenu || configuration.DevBarOpenAtStartup;
+        WindowSystem.AddWindow(colorDemoWindow);
+        WindowSystem.AddWindow(componentDemoWindow);
+        WindowSystem.AddWindow(dataWindow);
+        WindowSystem.AddWindow(consoleWindow);
+        WindowSystem.AddWindow(pluginStatWindow);
+        WindowSystem.AddWindow(pluginWindow);
+        WindowSystem.AddWindow(settingsWindow);
+        WindowSystem.AddWindow(selfTestWindow);
+        WindowSystem.AddWindow(styleEditorWindow);
+        WindowSystem.AddWindow(titleScreenMenuWindow);
+        WindowSystem.AddWindow(profilerWindow);
+        WindowSystem.AddWindow(hitchSettingsWindow);
 
-        this.interfaceManager.Draw += this.OnDraw;
+        isImGuiDrawDevMenu = isImGuiDrawDevMenu || configuration.DevBarOpenAtStartup;
 
-        Service<InterfaceManager.InterfaceManagerWithScene>.GetAsync().ContinueWith(
-            _ =>
+        this.interfaceManager.Draw += OnDraw;
+
+        Service<InterfaceManager.InterfaceManagerWithScene>.GetAsync().ContinueWith
+        (_ =>
             {
-                titleScreenMenu.AddEntryCore(
+                titleScreenMenu.AddEntryCore
+                (
                     Loc.Localize("TSMDalamudPlugins", "Plugin Installer"),
                     new ForwardingSharedImmediateTexture(dalamudAssetManager.GetDalamudTextureWrap(DalamudAsset.LogoSmall)),
-                    this.OpenPluginInstaller);
-                titleScreenMenu.AddEntryCore(
+                    OpenPluginInstaller
+                );
+                titleScreenMenu.AddEntryCore
+                (
                     Loc.Localize("TSMDalamudSettings", "Dalamud Settings"),
                     new ForwardingSharedImmediateTexture(dalamudAssetManager.GetDalamudTextureWrap(DalamudAsset.LogoSmall)),
-                    this.OpenSettings);
+                    OpenSettings
+                );
 
-                titleScreenMenu.AddEntryCore(
+                titleScreenMenu.AddEntryCore
+                (
                     Loc.Localize("TSMDalamudDevMenu", "Developer Menu"),
                     new ForwardingSharedImmediateTexture(dalamudAssetManager.GetDalamudTextureWrap(DalamudAsset.LogoSmall)),
-                    () => this.isImGuiDrawDevMenu ^= true);
-            });
+                    () => isImGuiDrawDevMenu ^= true
+                );
+            }
+        );
 
-        this.creditsDarkeningAnimation.Point1 = Vector2.Zero;
-        this.creditsDarkeningAnimation.Point2 = new Vector2(CreditsDarkeningMaxAlpha);
+        creditsDarkeningAnimation.Point1 = Vector2.Zero;
+        creditsDarkeningAnimation.Point2 = new Vector2(CreditsDarkeningMaxAlpha);
 
         // This is temporary, until we know the repercussions of vtable hooking mode
-        consoleManager.AddCommand(
+        consoleManager.AddCommand
+        (
             "dalamud.interface.swapchain_mode",
             "Set swapchain hooking mode",
             (string mode) =>
@@ -212,179 +231,177 @@ internal class DalamudInterface : IInternalDisposableService
 
                 this.configuration.QueueSave();
                 return true;
-            });
+            }
+        );
     }
 
     private delegate nint CrashDebugDelegate(nint self);
 
     /// <summary>
-    /// Gets the number of frames since Dalamud has loaded.
+    ///     Gets the number of frames since Dalamud has loaded.
     /// </summary>
     public ulong FrameCount { get; private set; }
 
     /// <summary>
-    /// Gets the <see cref="WindowSystem"/> controlling all Dalamud-internal windows.
+    ///     Gets the <see cref="WindowSystem" /> controlling all Dalamud-internal windows.
     /// </summary>
     public WindowSystem WindowSystem { get; init; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the /xldev menu is open.
+    ///     Gets or sets a value indicating whether the /xldev menu is open.
     /// </summary>
     public bool IsDevMenuOpen
     {
-        get => this.isImGuiDrawDevMenu;
-        set => this.isImGuiDrawDevMenu = value;
+        get => isImGuiDrawDevMenu;
+        set => isImGuiDrawDevMenu = value;
     }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the plugin installer is open.
+    ///     Gets or sets a value indicating whether the plugin installer is open.
     /// </summary>
     public bool IsPluginInstallerOpen
     {
-        get => this.pluginWindow.IsOpen;
-        set => this.pluginWindow.IsOpen = value;
+        get => pluginWindow.IsOpen;
+        set => pluginWindow.IsOpen = value;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     void IInternalDisposableService.DisposeService()
     {
-        this.interfaceManager.Draw -= this.OnDraw;
+        interfaceManager.Draw -= OnDraw;
 
-        this.WindowSystem.Windows.OfType<IDisposable>().AggregateToDisposable().Dispose();
-        this.WindowSystem.RemoveAllWindows();
+        WindowSystem.Windows.OfType<IDisposable>().AggregateToDisposable().Dispose();
+        WindowSystem.RemoveAllWindows();
 
-        this.consoleWindow.Dispose();
-        this.gamepadModeNotifier.Dispose();
-        this.pluginWindow.Dispose();
-        this.titleScreenMenuWindow.Dispose();
+        consoleWindow.Dispose();
+        gamepadModeNotifier.Dispose();
+        pluginWindow.Dispose();
+        titleScreenMenuWindow.Dispose();
     }
 
     #region Open
 
     /// <summary>
-    /// Opens the <see cref="ColorDemoWindow"/>.
+    ///     Opens the <see cref="ColorDemoWindow" />.
     /// </summary>
-    public void OpenColorsDemoWindow() => this.colorDemoWindow.IsOpen = true;
+    public void OpenColorsDemoWindow() => colorDemoWindow.IsOpen = true;
 
     /// <summary>
-    /// Opens the <see cref="ComponentDemoWindow"/>.
+    ///     Opens the <see cref="ComponentDemoWindow" />.
     /// </summary>
-    public void OpenComponentDemoWindow() => this.componentDemoWindow.IsOpen = true;
+    public void OpenComponentDemoWindow() => componentDemoWindow.IsOpen = true;
 
     /// <summary>
-    /// Opens the <see cref="DataWindow"/>.
+    ///     Opens the <see cref="DataWindow" />.
     /// </summary>
     /// <param name="dataKind">The data kind to switch to after opening.</param>
     public void OpenDataWindow(string? dataKind = null)
     {
-        this.dataWindow.IsOpen = true;
-        if (dataKind != null && this.dataWindow.IsOpen)
-        {
-            this.dataWindow.SetDataKind(dataKind);
-        }
+        dataWindow.IsOpen = true;
+
+        if (dataKind != null && dataWindow.IsOpen)
+            dataWindow.SetDataKind(dataKind);
     }
 
     /// <summary>
-    /// Opens the dev menu bar.
+    ///     Opens the dev menu bar.
     /// </summary>
-    public void OpenDevMenu() => this.isImGuiDrawDevMenu = true;
+    public void OpenDevMenu() => isImGuiDrawDevMenu = true;
 
     /// <summary>
-    /// Opens the <see cref="ConsoleWindow"/>.
+    ///     Opens the <see cref="ConsoleWindow" />.
     /// </summary>
     /// <param name="textFilter">The filter to set, if not null.</param>
     public void OpenLogWindow(string? textFilter = "")
     {
         if (textFilter != null)
-        {
-            this.consoleWindow.TextFilter = textFilter;
-        }
+            consoleWindow.TextFilter = textFilter;
 
-        this.consoleWindow.IsOpen = true;
-        this.consoleWindow.BringToFront();
+        consoleWindow.IsOpen = true;
+        consoleWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="PluginStatWindow"/>.
+    ///     Opens the <see cref="PluginStatWindow" />.
     /// </summary>
     public void OpenPluginStats()
     {
-        this.pluginStatWindow.IsOpen = true;
-        this.pluginStatWindow.BringToFront();
+        pluginStatWindow.IsOpen = true;
+        pluginStatWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="PluginInstallerWindow"/> on the plugin installed.
+    ///     Opens the <see cref="PluginInstallerWindow" /> on the plugin installed.
     /// </summary>
     public void OpenPluginInstaller()
     {
-        this.pluginWindow.OpenTo(this.configuration.PluginInstallerOpen);
-        this.pluginWindow.BringToFront();
+        pluginWindow.OpenTo(configuration.PluginInstallerOpen);
+        pluginWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="PluginInstallerWindow"/> on the specified page.
+    ///     Opens the <see cref="PluginInstallerWindow" /> on the specified page.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
     public void OpenPluginInstallerTo(PluginInstallerOpenKind kind)
     {
-        this.pluginWindow.OpenTo(kind);
-        this.pluginWindow.BringToFront();
+        pluginWindow.OpenTo(kind);
+        pluginWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="SettingsWindow"/>.
+    ///     Opens the <see cref="SettingsWindow" />.
     /// </summary>
     public void OpenSettings()
     {
-        this.settingsWindow.IsOpen = true;
-        this.settingsWindow.BringToFront();
+        settingsWindow.IsOpen = true;
+        settingsWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="SettingsWindow"/> on the specified tab.
+    ///     Opens the <see cref="SettingsWindow" /> on the specified tab.
     /// </summary>
     /// <param name="kind">The tab of the settings to open.</param>
     public void OpenSettingsTo(SettingsOpenKind kind)
     {
-        this.settingsWindow.OpenTo(kind);
-        this.settingsWindow.BringToFront();
+        settingsWindow.OpenTo(kind);
+        settingsWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="SelfTestWindow"/>.
+    ///     Opens the <see cref="SelfTestWindow" />.
     /// </summary>
     public void OpenSelfTest()
     {
-        this.selfTestWindow.IsOpen = true;
-        this.selfTestWindow.BringToFront();
+        selfTestWindow.IsOpen = true;
+        selfTestWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="StyleEditorWindow"/>.
+    ///     Opens the <see cref="StyleEditorWindow" />.
     /// </summary>
     public void OpenStyleEditor()
     {
-        this.styleEditorWindow.IsOpen = true;
-        this.styleEditorWindow.BringToFront();
+        styleEditorWindow.IsOpen = true;
+        styleEditorWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="ProfilerWindow"/>.
+    ///     Opens the <see cref="ProfilerWindow" />.
     /// </summary>
     public void OpenProfiler()
     {
-        this.profilerWindow.IsOpen = true;
-        this.profilerWindow.BringToFront();
+        profilerWindow.IsOpen = true;
+        profilerWindow.BringToFront();
     }
 
     /// <summary>
-    /// Opens the <see cref="HitchSettingsWindow"/>.
+    ///     Opens the <see cref="HitchSettingsWindow" />.
     /// </summary>
     public void OpenHitchSettings()
     {
-        this.hitchSettingsWindow.IsOpen = true;
-        this.hitchSettingsWindow.BringToFront();
+        hitchSettingsWindow.IsOpen = true;
+        hitchSettingsWindow.BringToFront();
     }
 
     #endregion
@@ -392,130 +409,127 @@ internal class DalamudInterface : IInternalDisposableService
     #region Toggle
 
     /// <summary>
-    /// Toggles the <see cref="ColorDemoWindow"/>.
+    ///     Toggles the <see cref="ColorDemoWindow" />.
     /// </summary>
-    public void ToggleColorsDemoWindow() => this.colorDemoWindow.Toggle();
+    public void ToggleColorsDemoWindow() => colorDemoWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="ComponentDemoWindow"/>.
+    ///     Toggles the <see cref="ComponentDemoWindow" />.
     /// </summary>
-    public void ToggleComponentDemoWindow() => this.componentDemoWindow.Toggle();
+    public void ToggleComponentDemoWindow() => componentDemoWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="DataWindow"/>.
+    ///     Toggles the <see cref="DataWindow" />.
     /// </summary>
     /// <param name="dataKind">The data kind to switch to after opening.</param>
     public void ToggleDataWindow(string? dataKind = null)
     {
-        this.dataWindow.Toggle();
-        if (dataKind != null && this.dataWindow.IsOpen)
-        {
-            this.dataWindow.SetDataKind(dataKind);
-        }
+        dataWindow.Toggle();
+
+        if (dataKind != null && dataWindow.IsOpen)
+            dataWindow.SetDataKind(dataKind);
     }
 
     /// <summary>
-    /// Toggles the dev menu bar.
+    ///     Toggles the dev menu bar.
     /// </summary>
-    public void ToggleDevMenu() => this.isImGuiDrawDevMenu ^= true;
+    public void ToggleDevMenu() => isImGuiDrawDevMenu ^= true;
 
     /// <summary>
-    /// Toggles the <see cref="ConsoleWindow"/>.
+    ///     Toggles the <see cref="ConsoleWindow" />.
     /// </summary>
-    public void ToggleLogWindow() => this.consoleWindow.Toggle();
+    public void ToggleLogWindow() => consoleWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="PluginStatWindow"/>.
+    ///     Toggles the <see cref="PluginStatWindow" />.
     /// </summary>
-    public void TogglePluginStatsWindow() => this.pluginStatWindow.Toggle();
+    public void TogglePluginStatsWindow() => pluginStatWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="PluginInstallerWindow"/>.
+    ///     Toggles the <see cref="PluginInstallerWindow" />.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
-    public void TogglePluginInstallerWindowTo(PluginInstallerOpenKind kind) => this.pluginWindow.ToggleTo(kind);
+    public void TogglePluginInstallerWindowTo(PluginInstallerOpenKind kind) => pluginWindow.ToggleTo(kind);
 
     /// <summary>
-    /// Toggles the <see cref="SettingsWindow"/>.
+    ///     Toggles the <see cref="SettingsWindow" />.
     /// </summary>
-    public void ToggleSettingsWindow() => this.settingsWindow.Toggle();
+    public void ToggleSettingsWindow() => settingsWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="SelfTestWindow"/>.
+    ///     Toggles the <see cref="SelfTestWindow" />.
     /// </summary>
-    public void ToggleSelfTestWindow() => this.selfTestWindow.Toggle();
+    public void ToggleSelfTestWindow() => selfTestWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="StyleEditorWindow"/>.
+    ///     Toggles the <see cref="StyleEditorWindow" />.
     /// </summary>
-    public void ToggleStyleEditorWindow() => this.styleEditorWindow.Toggle();
+    public void ToggleStyleEditorWindow() => styleEditorWindow.Toggle();
 
     /// <summary>
-    /// Toggles the <see cref="ProfilerWindow"/>.
+    ///     Toggles the <see cref="ProfilerWindow" />.
     /// </summary>
-    public void ToggleProfilerWindow() => this.profilerWindow.Toggle();
+    public void ToggleProfilerWindow() => profilerWindow.Toggle();
 
     #endregion
 
     /// <summary>
-    /// Sets the current search text for the plugin installer.
+    ///     Sets the current search text for the plugin installer.
     /// </summary>
     /// <param name="text">The search term.</param>
-    public void SetPluginInstallerSearchText(string text)
-    {
-        this.pluginWindow.SetSearchText(text);
-    }
+    public void SetPluginInstallerSearchText(string text) =>
+        pluginWindow.SetSearchText(text);
 
     /// <summary>
-    /// Sets the current search text for the settings window.
+    ///     Sets the current search text for the settings window.
     /// </summary>
     /// <param name="text">The search term.</param>
-    public void SetSettingsSearchText(string text)
-    {
-        this.settingsWindow.SetSearchText(text);
-    }
+    public void SetSettingsSearchText(string text) =>
+        settingsWindow.SetSearchText(text);
 
     /// <summary>
-    /// Toggle the screen darkening effect used for the credits.
+    ///     Toggle the screen darkening effect used for the credits.
     /// </summary>
     /// <param name="status">Whether to turn the effect on.</param>
     public void SetCreditsDarkeningAnimation(bool status)
     {
-        this.isCreditsDarkening = status;
+        isCreditsDarkening = status;
 
         if (status)
-            this.creditsDarkeningAnimation.Restart();
+            creditsDarkeningAnimation.Restart();
     }
 
-    /// <inheritdoc cref="DataWindow.GetWidget{T}"/>
-    public T GetDataWindowWidget<T>() where T : IDataWindowWidget => this.dataWindow.GetWidget<T>();
+    /// <inheritdoc cref="DataWindow.GetWidget{T}" />
+    public T GetDataWindowWidget<T>() where T : IDataWindowWidget => dataWindow.GetWidget<T>();
 
     /// <summary>Sets the data window current widget.</summary>
     /// <param name="widget">Widget to set current.</param>
-    public void SetDataWindowWidget(IDataWindowWidget widget) => this.dataWindow.CurrentWidget = widget;
+    public void SetDataWindowWidget(IDataWindowWidget widget) => dataWindow.CurrentWidget = widget;
 
     /// <summary>
-    /// Play an animation when a badge has been unlocked.
+    ///     Play an animation when a badge has been unlocked.
     /// </summary>
     /// <param name="badge">The badge that has been unlocked.</param>
     public void StartBadgeUnlockAnimation(BadgeInfo badge)
     {
         var badgeTexture = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
-        var uvs = badge.GetIconUv(badgeTexture.Width, badgeTexture.Height);
+        var uvs          = badge.GetIconUv(badgeTexture.Width, badgeTexture.Height);
 
         // TODO: Make it more fancy?
-        Service<NotificationManager>.Get().AddNotification(
+        Service<NotificationManager>.Get().AddNotification
+        (
             new Notification
             {
-                Title = "Badge unlocked!",
+                Title   = "Badge unlocked!",
                 Content = $"You unlocked the badge '{badge.Name()}'",
-                Type = NotificationType.Success,
-            });
+                Type    = NotificationType.Success
+            }
+        );
     }
 
     private void OnDraw()
     {
-        this.FrameCount++;
+        FrameCount++;
 
 #if BOOT_AGING
             if (this.frameCount > 500 && !this.signaledBoot)
@@ -530,65 +544,64 @@ internal class DalamudInterface : IInternalDisposableService
             }
 #endif
 
-        this.DrawGamepadNotifier();
+        DrawGamepadNotifier();
 
-        if (!this.hasDrawError && !this.isDrawSuppressed)
+        if (!hasDrawError && !isDrawSuppressed)
         {
             try
             {
-                this.DrawHiddenDevMenuOpener();
-                this.DrawDevMenu();
-                this.DrawTitleScreenBadges();
+                DrawHiddenDevMenuOpener();
+                DrawDevMenu();
+                DrawTitleScreenBadges();
 
-                if (Service<GameGui>.Get().GameUiHidden)
+                if (gameGui.GameUiHidden)
                     return;
 
-                this.WindowSystem.Draw();
+                WindowSystem.Draw();
 
-                if (this.isImGuiTestWindowsInMonospace)
+                if (isImGuiTestWindowsInMonospace)
                     ImGui.PushFont(InterfaceManager.MonoFont);
 
-                if (this.isImGuiDrawDemoWindow)
-                    ImGui.ShowDemoWindow(ref this.isImGuiDrawDemoWindow);
+                if (isImGuiDrawDemoWindow)
+                    ImGui.ShowDemoWindow(ref isImGuiDrawDemoWindow);
 
-                if (this.isImPlotDrawDemoWindow)
-                    ImPlot.ShowDemoWindow(ref this.isImPlotDrawDemoWindow);
+                if (isImPlotDrawDemoWindow)
+                    ImPlot.ShowDemoWindow(ref isImPlotDrawDemoWindow);
 
-                if (this.isImGuiDrawMetricsWindow)
-                    ImGui.ShowMetricsWindow(ref this.isImGuiDrawMetricsWindow);
+                if (isImGuiDrawMetricsWindow)
+                    ImGui.ShowMetricsWindow(ref isImGuiDrawMetricsWindow);
 
-                if (this.isImGuiTestWindowsInMonospace)
+                if (isImGuiTestWindowsInMonospace)
                     ImGui.PopFont();
 
-                if (this.isCreditsDarkening)
-                    this.DrawCreditsDarkeningAnimation();
+                if (isCreditsDarkening)
+                    DrawCreditsDarkeningAnimation();
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Error during OnDraw");
-                this.hasDrawError = true;
-                this.lastDrawError = ex;
+                hasDrawError  = true;
+                lastDrawError = ex;
             }
         }
 
-        if (this.hasDrawError)
-            this.DrawInternalErrorWindow();
+        if (hasDrawError)
+            DrawInternalErrorWindow();
     }
 
     /// <summary>
-    /// Draws the gamepad mode notifier while inputs are caught.
+    ///     Draws the gamepad mode notifier while inputs are caught.
     /// </summary>
     private void DrawGamepadNotifier()
     {
         var gamepadState = Service<GamepadState>.GetNullable();
+
         if (gamepadState?.EnableGamepadNav != true)
-        {
             return;
-        }
 
         try
         {
-            this.gamepadModeNotifier.Draw();
+            gamepadModeNotifier.Draw();
         }
         catch (Exception ex)
         {
@@ -602,42 +615,51 @@ internal class DalamudInterface : IInternalDisposableService
         ImGui.SetNextWindowPos(ImGuiHelpers.MainViewport.GetCenter(), ImGuiCond.Appearing, new Vector2(0.5f));
         ImGui.SetNextWindowSizeConstraints(new Vector2(800 * ImGuiHelpers.GlobalScale, 0), new Vector2(float.MaxValue));
         ImGuiHelpers.ForceNextWindowMainViewport();
-        if (!ImGui.Begin(
+
+        if (!ImGui.Begin
+            (
                 Loc.Localize("DalamudInternalDrawErrorTitle", "Dalamud Error"),
-                ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize))
+                ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.AlwaysAutoResize
+            ))
         {
             ImGui.End();
             return;
         }
 
-        DalamudComponents.DrawErrorDisplay(
-            Loc.Localize("DalamudInternalDrawError", "An error occurred while rendering the Dalamud interface. Some features may be unavailable, you may need to restart your game to continue using plugins.\nPlease contact us via Discord or GitHub."),
-            this.lastDrawError,
+        DalamudComponents.DrawErrorDisplay
+        (
+            Loc.Localize
+            (
+                "DalamudInternalDrawError",
+                "An error occurred while rendering the Dalamud interface. Some features may be unavailable, you may need to restart your game to continue using plugins.\nPlease contact us via Discord or GitHub."
+            ),
+            lastDrawError,
             [
                 (Loc.Localize("DalamudInternalDrawErrorRecoverButton", "Attempt to retry"), () =>
                     {
-                        this.hasDrawError = false;
-                        this.lastDrawError = null;
-                        this.isDrawSuppressed = false;
+                        hasDrawError     = false;
+                        lastDrawError    = null;
+                        isDrawSuppressed = false;
                     }),
                 (Loc.Localize("DalamudInternalDrawErrorIgnoreButton", "Ignore and disable Dalamud UI"), () =>
-                {
-                    this.hasDrawError = false;
-                    this.lastDrawError = null;
-                    this.isDrawSuppressed = true;
-                })
-            ]);
+                    {
+                        hasDrawError     = false;
+                        lastDrawError    = null;
+                        isDrawSuppressed = true;
+                    })
+            ]
+        );
 
         ImGui.End();
     }
 
     private void DrawTitleScreenBadges()
     {
-        if (!this.titleScreenMenuWindow.IsOpen)
+        if (!titleScreenMenuWindow.IsOpen)
             return;
 
         var badgeManager = Service<BadgeManager>.Get();
-        if (!this.configuration.ShowBadgesOnTitleScreen || !badgeManager.UnlockedBadges.Any())
+        if (!configuration.ShowBadgesOnTitleScreen || !badgeManager.UnlockedBadges.Any())
             return;
 
         var vp = ImGui.GetMainViewport();
@@ -646,17 +668,24 @@ internal class DalamudInterface : IInternalDisposableService
         ImGuiHelpers.ForceNextWindowMainViewport();
         ImGui.SetNextWindowBgAlpha(0f);
 
-        ImGui.Begin(
+        ImGui.Begin
+        (
             "###TitleScreenBadgeWindow"u8,
-            ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoMove |
-            ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav);
+            ImGuiWindowFlags.NoInputs              |
+            ImGuiWindowFlags.NoDocking             |
+            ImGuiWindowFlags.NoTitleBar            |
+            ImGuiWindowFlags.NoMove                |
+            ImGuiWindowFlags.NoResize              |
+            ImGuiWindowFlags.NoFocusOnAppearing    |
+            ImGuiWindowFlags.NoBringToFrontOnFocus |
+            ImGuiWindowFlags.NoNav
+        );
 
-        var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
-        var badgeSize = ImGuiHelpers.GlobalScale * 80;
-        var spacing = ImGuiHelpers.GlobalScale * 10;
-        const float margin = 60f;
-        var startPos = vp.Pos + new Vector2(vp.Size.X - margin, margin);
+        var         badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
+        var         badgeSize  = ImGuiHelpers.GlobalScale * 80;
+        var         spacing    = ImGuiHelpers.GlobalScale * 10;
+        const float margin     = 60f;
+        var         startPos   = vp.Pos + new Vector2(vp.Size.X - margin, margin);
 
         // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
         // don't work with this full-viewport overlay window setup.
@@ -695,22 +724,29 @@ internal class DalamudInterface : IInternalDisposableService
 
     private void DrawCreditsDarkeningAnimation()
     {
-        using var style1 = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding, 0f);
+        using var style1 = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding,   0f);
         using var style2 = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
-        using var color = ImRaii.PushColor(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 0));
+        using var color  = ImRaii.PushColor(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 0));
 
         ImGui.SetNextWindowPos(ImGuiHelpers.MainViewport.Pos);
         ImGui.SetNextWindowSize(ImGuiHelpers.MainViewport.Size);
         ImGuiHelpers.ForceNextWindowMainViewport();
 
-        this.creditsDarkeningAnimation.Update();
-        ImGui.SetNextWindowBgAlpha(Math.Min(this.creditsDarkeningAnimation.EasedPoint.X, CreditsDarkeningMaxAlpha));
+        creditsDarkeningAnimation.Update();
+        ImGui.SetNextWindowBgAlpha(Math.Min(creditsDarkeningAnimation.EasedPoint.X, CreditsDarkeningMaxAlpha));
 
-        ImGui.Begin(
+        ImGui.Begin
+        (
             "###CreditsDarkenWindow"u8,
-            ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoMove |
-            ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav);
+            ImGuiWindowFlags.NoInputs              |
+            ImGuiWindowFlags.NoDocking             |
+            ImGuiWindowFlags.NoTitleBar            |
+            ImGuiWindowFlags.NoMove                |
+            ImGuiWindowFlags.NoResize              |
+            ImGuiWindowFlags.NoFocusOnAppearing    |
+            ImGuiWindowFlags.NoBringToFrontOnFocus |
+            ImGuiWindowFlags.NoNav
+        );
         ImGui.End();
     }
 
@@ -722,26 +758,36 @@ internal class DalamudInterface : IInternalDisposableService
 
         using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         style.Push(ImGuiStyleVar.WindowBorderSize, 0);
-        style.Push(ImGuiStyleVar.FrameBorderSize, 0);
+        style.Push(ImGuiStyleVar.FrameBorderSize,  0);
 
-        if (!this.isImGuiDrawDevMenu && !condition.Any())
+        if (!isImGuiDrawDevMenu && !condition.Any())
         {
             using var color = ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero);
-            color.Push(ImGuiCol.ButtonActive, Vector4.Zero);
-            color.Push(ImGuiCol.ButtonHovered, Vector4.Zero);
+            color.Push(ImGuiCol.ButtonActive,   Vector4.Zero);
+            color.Push(ImGuiCol.ButtonHovered,  Vector4.Zero);
             color.Push(ImGuiCol.TextSelectedBg, new Vector4(0, 0, 0, 1));
-            color.Push(ImGuiCol.Border, new Vector4(0, 0, 0, 1));
-            color.Push(ImGuiCol.BorderShadow, new Vector4(0, 0, 0, 1));
-            color.Push(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 1));
+            color.Push(ImGuiCol.Border,         new Vector4(0, 0, 0, 1));
+            color.Push(ImGuiCol.BorderShadow,   new Vector4(0, 0, 0, 1));
+            color.Push(ImGuiCol.WindowBg,       new Vector4(0, 0, 0, 1));
 
             ImGui.SetNextWindowPos(windowPos, ImGuiCond.Always);
             ImGui.SetNextWindowBgAlpha(1);
 
-            if (ImGui.Begin("DevMenu Opener"u8, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings))
+            if (ImGui.Begin
+                (
+                    "DevMenu Opener"u8,
+                    ImGuiWindowFlags.AlwaysAutoResize |
+                    ImGuiWindowFlags.NoBackground     |
+                    ImGuiWindowFlags.NoDecoration     |
+                    ImGuiWindowFlags.NoMove           |
+                    ImGuiWindowFlags.NoScrollbar      |
+                    ImGuiWindowFlags.NoResize         |
+                    ImGuiWindowFlags.NoSavedSettings
+                ))
             {
                 ImGui.SetNextItemWidth(40);
                 if (ImGui.Button("###devMenuOpener"u8, new Vector2(20, 20)))
-                    this.isImGuiDrawDevMenu = true;
+                    isImGuiDrawDevMenu = true;
             }
 
             ImGui.End();
@@ -751,12 +797,18 @@ internal class DalamudInterface : IInternalDisposableService
                 ImGui.SetNextWindowPos(windowPos, ImGuiCond.Always);
                 ImGui.SetNextWindowBgAlpha(1);
 
-                if (ImGui.Begin(
+                if (ImGui.Begin
+                    (
                         "Disclaimer"u8,
-                        ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoBackground |
-                        ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove |
-                        ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoMouseInputs |
-                        ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings))
+                        ImGuiWindowFlags.AlwaysAutoResize |
+                        ImGuiWindowFlags.NoBackground     |
+                        ImGuiWindowFlags.NoDecoration     |
+                        ImGuiWindowFlags.NoMove           |
+                        ImGuiWindowFlags.NoScrollbar      |
+                        ImGuiWindowFlags.NoMouseInputs    |
+                        ImGuiWindowFlags.NoResize         |
+                        ImGuiWindowFlags.NoSavedSettings
+                    ))
                 {
                     if (EnvironmentConfiguration.DalamudUseSafetyHook)
                         ImGui.TextColoredWrapped(ImGuiColors.AttentionForeground, "sh!"u8);
@@ -772,32 +824,31 @@ internal class DalamudInterface : IInternalDisposableService
 
     private unsafe void DrawDevMenu()
     {
-        if (this.isImGuiDrawDevMenu)
+        if (isImGuiDrawDevMenu)
         {
             using var barColor = ImRaii.PushColor(ImGuiCol.WindowBg, new Vector4(0.060f, 0.060f, 0.060f, 0.773f));
-            barColor.Push(ImGuiCol.MenuBarBg, Vector4.Zero);
-            barColor.Push(ImGuiCol.Border, Vector4.Zero);
+            barColor.Push(ImGuiCol.MenuBarBg,    Vector4.Zero);
+            barColor.Push(ImGuiCol.Border,       Vector4.Zero);
             barColor.Push(ImGuiCol.BorderShadow, Vector4.Zero);
+
             if (ImGui.BeginMainMenuBar())
             {
                 var pluginManager = Service<PluginManager>.Get();
 
                 if (ImGui.BeginMenu("Dalamud"))
                 {
-                    ImGui.MenuItem("显示开发菜单栏", (byte*)null, ref this.isImGuiDrawDevMenu);
+                    ImGui.MenuItem("显示开发菜单栏", (byte*)null, ref isImGuiDrawDevMenu);
 
-                    if (ImGui.MenuItem("在游戏启动时显示开发菜单栏"u8, (byte*)null, this.configuration.DevBarOpenAtStartup))
+                    if (ImGui.MenuItem("在游戏启动时显示开发菜单栏"u8, (byte*)null, configuration.DevBarOpenAtStartup))
                     {
-                        this.configuration.DevBarOpenAtStartup ^= true;
-                        this.configuration.QueueSave();
+                        configuration.DevBarOpenAtStartup ^= true;
+                        configuration.QueueSave();
                     }
 
                     ImGui.Separator();
 
                     if (ImGui.MenuItem("日志"))
-                    {
-                        this.OpenLogWindow();
-                    }
+                        OpenLogWindow();
 
                     if (ImGui.BeginMenu("设置日志播报等级"))
                     {
@@ -806,84 +857,64 @@ internal class DalamudInterface : IInternalDisposableService
                             if (ImGui.MenuItem(logLevel + "##logLevelSwitch", (byte*)null, EntryPoint.LogLevelSwitch.MinimumLevel == logLevel))
                             {
                                 EntryPoint.LogLevelSwitch.MinimumLevel = logLevel;
-                                this.configuration.LogLevel = logLevel;
-                                this.configuration.QueueSave();
+                                configuration.LogLevel                 = logLevel;
+                                configuration.QueueSave();
                             }
                         }
 
                         ImGui.EndMenu();
                     }
-                    
-                    if (ImGui.MenuItem("以同步方式输出日志"u8, (byte*)null, this.configuration.LogSynchronously))
-                    {
-                        this.configuration.LogSynchronously ^= true;
-                        this.configuration.QueueSave();
 
-                        EntryPoint.InitLogging(
-                            this.dalamud.StartInfo.LogPath!,
-                            this.dalamud.StartInfo.BootShowConsole,
-                            this.configuration.LogSynchronously,
-                            this.dalamud.StartInfo.LogName);
+                    if (ImGui.MenuItem("以同步方式输出日志"u8, (byte*)null, configuration.LogSynchronously))
+                    {
+                        configuration.LogSynchronously ^= true;
+                        configuration.QueueSave();
+
+                        EntryPoint.InitLogging
+                        (
+                            dalamud.StartInfo.LogPath!,
+                            dalamud.StartInfo.BootShowConsole,
+                            configuration.LogSynchronously,
+                            dalamud.StartInfo.LogName
+                        );
                     }
 
                     ImGui.Separator();
 
                     if (ImGui.MenuItem("数据"))
-                    {
-                        this.OpenDataWindow();
-                    }
+                        OpenDataWindow();
 
                     if (ImGui.MenuItem("设置"))
-                    {
-                        this.OpenSettings();
-                    }
+                        OpenSettings();
 
                     if (ImGui.MenuItem("预设 ImGui 组件"))
-                    {
-                        this.OpenComponentDemoWindow();
-                    }
+                        OpenComponentDemoWindow();
 
                     if (ImGui.MenuItem("预设颜色预览"))
-                    {
-                        this.OpenColorsDemoWindow();
-                    }
+                        OpenColorsDemoWindow();
 
                     if (ImGui.MenuItem("自检"))
-                    {
-                        this.OpenSelfTest();
-                    }
+                        OpenSelfTest();
 
                     if (ImGui.MenuItem("样式编辑器"))
-                    {
-                        this.OpenStyleEditor();
-                    }
+                        OpenStyleEditor();
 
                     if (ImGui.MenuItem("性能分析器"))
-                    {
-                        this.OpenProfiler();
-                    }
+                        OpenProfiler();
 
                     if (ImGui.MenuItem("Hitch 设置"))
-                    {
-                        this.OpenHitchSettings();
-                    }
-                    
+                        OpenHitchSettings();
+
                     ImGui.Separator();
 
                     if (ImGui.MenuItem("卸载 Dalamud"))
-                    {
                         Service<Framework>.Get().UnloadDalamud();
-                    }
 
                     if (ImGui.MenuItem("重启游戏"))
-                    {
                         Dalamud.RestartGame();
-                    }
 
                     if (ImGui.MenuItem("关闭游戏"))
-                    {
                         Process.GetCurrentProcess().Kill();
-                    }
 
                     ImGui.Separator();
 
@@ -893,25 +924,17 @@ internal class DalamudInterface : IInternalDisposableService
                     if (ImGui.MenuItem("启用 Addon Lifecycle", (byte*)null, addonLifecycle.IsEnabled))
                     {
                         if (addonLifecycle.IsEnabled)
-                        {
                             addonLifecycle.UnloadAddonLifecycle();
-                        }
                         else
-                        {
                             addonLifecycle.InitializeAddonLifecycle();
-                        }
                     }
 
                     if (ImGui.MenuItem("启用 Agent Lifecycle", (byte*)null, agentLifecycle.IsEnabled))
                     {
                         if (agentLifecycle.IsEnabled)
-                        {
                             agentLifecycle.UnloadAgentLifecycle();
-                        }
                         else
-                        {
                             agentLifecycle.InitializeAgentLifecycle();
-                        }
                     }
 
                     ImGui.Separator();
@@ -919,9 +942,7 @@ internal class DalamudInterface : IInternalDisposableService
                     if (ImGui.BeginMenu("崩溃游戏"u8))
                     {
                         if (ImGui.MenuItem("非法访问"))
-                        {
                             Marshal.ReadByte(IntPtr.Zero);
-                        }
 
                         if (ImGui.MenuItem("设置 UIModule 为 NULL"))
                         {
@@ -937,13 +958,15 @@ internal class DalamudInterface : IInternalDisposableService
 
                         if (ImGui.MenuItem("为 Hook 传入空引用"))
                         {
-                            var hook = Hook<CrashDebugDelegate>.FromAddress(
+                            var hook = Hook<CrashDebugDelegate>.FromAddress
+                            (
                                 (nint)UIModule.StaticVirtualTablePointer->GetUIInputData,
                                 self =>
                                 {
                                     _ = *(byte*)0;
                                     return (nint)UIModule.Instance()->GetUIInputData();
-                                });
+                                }
+                            );
                             hook.Enable();
                         }
 
@@ -956,7 +979,7 @@ internal class DalamudInterface : IInternalDisposableService
                                 texture.TextureType = TextureType.Crest;
                             }
 
-                            Service<Game.Framework>.Get().RunOnTick(CauseFastFail);
+                            Service<Framework>.Get().RunOnTick(CauseFastFail);
                         }
 
                         if (ImGui.MenuItem("触发 ImGui 断言"))
@@ -966,16 +989,19 @@ internal class DalamudInterface : IInternalDisposableService
                         }
 
                         if (ImGui.MenuItem("通过 boot 触发外部事件"))
-                        {
                             ErrorHandling.CrashWithContext("Tést");
-                        }
 
                         ImGui.EndMenu();
                     }
 
-                    ImGui.MenuItem(this.dalamud.StartInfo.GameVersion?.ToString() ?? "未知版本", false, false);
-                    ImGui.MenuItem($"Dalamud: {Versioning.GetScmVersion()}", false, false);
-                    ImGui.MenuItem($"FFXIVClientStructs: {typeof(FFXIVClientStructs.ThisAssembly).Assembly.GetName().Version!}[{FFXIVClientStructs.ThisAssembly.Git.Commit}]", false, false);
+                    ImGui.MenuItem(dalamud.StartInfo.GameVersion?.ToString() ?? "未知版本", false, false);
+                    ImGui.MenuItem($"Dalamud: {Versioning.GetScmVersion()}",            false, false);
+                    ImGui.MenuItem
+                    (
+                        $"FFXIVClientStructs: {typeof(ThisAssembly).Assembly.GetName().Version!}[{ThisAssembly.Git.Commit}]",
+                        false,
+                        false
+                    );
                     ImGui.MenuItem($"运行时: {Environment.Version}", false, false);
 
                     ImGui.EndMenu();
@@ -983,22 +1009,20 @@ internal class DalamudInterface : IInternalDisposableService
 
                 if (ImGui.BeginMenu("绘制"u8))
                 {
-                    ImGui.MenuItem("为之后的窗口应用 Monospace 字体", string.Empty, ref this.isImGuiTestWindowsInMonospace);
-                    ImGui.MenuItem("显示 ImGui Demo", string.Empty, ref this.isImGuiDrawDemoWindow);
-                    ImGui.MenuItem("显示 ImPlot Demo", string.Empty, ref this.isImPlotDrawDemoWindow);
-                    ImGui.MenuItem("显示绘制数据", string.Empty, ref this.isImGuiDrawMetricsWindow);
+                    ImGui.MenuItem("为之后的窗口应用 Monospace 字体", string.Empty, ref isImGuiTestWindowsInMonospace);
+                    ImGui.MenuItem("显示 ImGui Demo",         string.Empty, ref isImGuiDrawDemoWindow);
+                    ImGui.MenuItem("显示 ImPlot Demo",        string.Empty, ref isImPlotDrawDemoWindow);
+                    ImGui.MenuItem("显示绘制数据",                string.Empty, ref isImGuiDrawMetricsWindow);
 
                     ImGui.Separator();
-                    
+
                     if (ImGui.MenuItem("清除窗口焦点"))
-                    {
                         ImGui.SetWindowFocus((byte*)null);
-                    }
 
                     if (ImGui.MenuItem("导出绘制样式"u8))
                     {
-                        var info = string.Empty;
-                        var style = StyleModelV1.Get();
+                        var info      = string.Empty;
+                        var style     = StyleModelV1.Get();
                         var enCulture = new CultureInfo("en-US");
 
                         foreach (var propertyInfo in typeof(StyleModel).GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -1009,9 +1033,7 @@ internal class DalamudInterface : IInternalDisposableService
                                 info += $"{propertyInfo.Name} = new Vector2({vec2.X.ToString(enCulture)}f, {vec2.Y.ToString(enCulture)}f),\n";
                             }
                             else
-                            {
                                 info += $"{propertyInfo.Name} = {propertyInfo.GetValue(style)},\n";
-                            }
                         }
 
                         info += "Colors = new Dictionary<string, Vector4>()\n";
@@ -1028,10 +1050,8 @@ internal class DalamudInterface : IInternalDisposableService
                         Log.Information(info);
                     }
 
-                    if (ImGui.MenuItem("显示调试信息"u8, (byte*)null, this.configuration.ShowDevBarInfo))
-                    {
-                        this.configuration.ShowDevBarInfo ^= true;
-                    }
+                    if (ImGui.MenuItem("显示调试信息"u8, (byte*)null, configuration.ShowDevBarInfo))
+                        configuration.ShowDevBarInfo ^= true;
 
                     ImGui.EndMenu();
                 }
@@ -1039,19 +1059,13 @@ internal class DalamudInterface : IInternalDisposableService
                 if (ImGui.BeginMenu("游戏"u8))
                 {
                     if (ImGui.MenuItem("使用游戏默认的异常处理器"))
-                    {
-                        this.dalamud.UseDefaultExceptionHandler();
-                    }
+                        dalamud.UseDefaultExceptionHandler();
 
                     if (ImGui.MenuItem("使用游戏调试用异常处理器"))
-                    {
-                        this.dalamud.UseDebugExceptionHandler();
-                    }
+                        dalamud.UseDebugExceptionHandler();
 
                     if (ImGui.MenuItem("禁用游戏内置的异常处理器"))
-                    {
-                        this.dalamud.UseNoExceptionHandler();
-                    }
+                        dalamud.UseNoExceptionHandler();
 
                     ImGui.EndMenu();
                 }
@@ -1059,50 +1073,36 @@ internal class DalamudInterface : IInternalDisposableService
                 if (ImGui.BeginMenu("插件"u8))
                 {
                     if (ImGui.MenuItem("插件安装器"))
-                    {
-                        this.OpenPluginInstaller();
-                    }
+                        OpenPluginInstaller();
 
                     if (ImGui.MenuItem("清除图片/图标缓存"))
-                    {
-                        this.pluginWindow?.ClearIconCache();
-                    }
+                        pluginWindow?.ClearIconCache();
 
                     ImGui.Separator();
 
                     if (ImGui.MenuItem("插件统计数据"))
-                    {
-                        this.OpenPluginStats();
-                    }
+                        OpenPluginStats();
 
                     if (ImGui.MenuItem("打印插件信息"))
                     {
                         foreach (var plugin in pluginManager.InstalledPlugins)
-                        {
                             // TODO: some more here, state maybe?
                             Log.Information($"{plugin.Name}");
-                        }
                     }
 
                     if (ImGui.MenuItem("扫描开发版插件"))
-                    {
                         _ = pluginManager.ScanDevPluginsAsync();
-                    }
 
                     ImGui.Separator();
 
                     if (ImGui.MenuItem("加载黑名单插件"u8, (byte*)null, pluginManager.LoadBannedPlugins))
-                    {
                         pluginManager.LoadBannedPlugins ^= true;
-                    }
 
                     if (pluginManager.SafeMode && ImGui.MenuItem("禁用安全模式"))
-                    {
                         pluginManager.SafeMode = false;
-                    }
 
                     ImGui.Separator();
-                    ImGui.MenuItem("API 等级:" + PluginManager.DalamudApiLevel, false, false);
+                    ImGui.MenuItem("API 等级:" + PluginManager.DalamudApiLevel,          false, false);
                     ImGui.MenuItem("已加载插件数:" + pluginManager.InstalledPlugins.Count(), false, false);
                     ImGui.EndMenu();
                 }
@@ -1112,28 +1112,20 @@ internal class DalamudInterface : IInternalDisposableService
                     var localization = Service<Localization>.Get();
 
                     if (ImGui.MenuItem("导出本地化用文本"))
-                    {
                         localization.ExportLocalizable(true);
-                    }
 
                     if (ImGui.BeginMenu("加载语言..."))
                     {
                         if (ImGui.MenuItem("备用"))
-                        {
                             localization.SetupWithFallbacks();
-                        }
 
                         if (ImGui.MenuItem("UI 语言"))
-                        {
                             localization.SetupWithUiCulture();
-                        }
 
                         foreach (var applicableLangCode in Localization.ApplicableLangCodes)
                         {
                             if (ImGui.MenuItem($"应用: {applicableLangCode}"))
-                            {
                                 localization.SetupWithLangCode(applicableLangCode);
-                            }
                         }
 
                         ImGui.EndMenu();
@@ -1142,23 +1134,33 @@ internal class DalamudInterface : IInternalDisposableService
                     ImGui.EndMenu();
                 }
 
-                if (Service<GameGui>.Get().GameUiHidden)
+                if (gameGui.GameUiHidden)
                     ImGui.BeginMenu("UI 隐藏中...", false);
 
-                if (this.configuration.ShowDevBarInfo)
+                if (configuration.ShowDevBarInfo)
                 {
+                    var now = Stopwatch.GetTimestamp();
+
+                    if (lastDevBarStatsTimestamp == 0 || now - lastDevBarStatsTimestamp >= DevBarStatsRefreshIntervalTicks)
+                    {
+                        lastDevBarStatsTimestamp = now;
+                        devBarFramerateText      = ImGui.GetIO().Framerate.ToString("000", CultureInfo.InvariantCulture);
+                        devBarMemoryText         = $"内存：{Util.FormatBytes(GC.GetTotalMemory(false))}";
+
+                        var videoMem = interfaceManager.GetD3dMemoryInfo();
+                        devBarVideoMemoryText = !videoMem.HasValue ?
+                                                    "显存：???" :
+                                                    $"显存：{Util.FormatBytes(videoMem.Value.Used)}";
+                    }
+
                     ImGui.PushFont(InterfaceManager.MonoFont);
 
-                    ImGui.BeginMenu($"分支：{Versioning.GetGitBranch() ?? "???"}", false);
-                    ImGui.BeginMenu($"版本：{Versioning.GetScmVersion()}", false);
-                    ImGui.BeginMenu(this.FrameCount.ToString("000000", CultureInfo.InvariantCulture), false);
-                    ImGui.BeginMenu(ImGui.GetIO().Framerate.ToString("000", CultureInfo.InvariantCulture), false);
-                    ImGui.BeginMenu($"内存：{Util.FormatBytes(GC.GetTotalMemory(false))}", false);
-
-                    var videoMem = this.interfaceManager.GetD3dMemoryInfo();
-                    ImGui.BeginMenu(
-                        !videoMem.HasValue ? "显存：???" : $"显存：{Util.FormatBytes(videoMem.Value.Used)}",
-                        false);
+                    ImGui.BeginMenu(DevBarBranchText,                                            false);
+                    ImGui.BeginMenu(DevBarVersionText,                                           false);
+                    ImGui.BeginMenu(FrameCount.ToString("000000", CultureInfo.InvariantCulture), false);
+                    ImGui.BeginMenu(devBarFramerateText,                                         false);
+                    ImGui.BeginMenu(devBarMemoryText,                                            false);
+                    ImGui.BeginMenu(devBarVideoMemoryText,                                       false);
 
                     ImGui.PopFont();
                 }

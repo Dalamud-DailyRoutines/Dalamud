@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Bindings.ImGuizmo;
 using Dalamud.Bindings.ImPlot;
@@ -8,51 +7,55 @@ using Dalamud.Interface.ImGuiBackend.Helpers;
 using Dalamud.Interface.ImGuiBackend.InputHandler;
 using Dalamud.Interface.ImGuiBackend.Renderers;
 using Dalamud.Utility;
-
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
 namespace Dalamud.Interface.ImGuiBackend;
 
 /// <summary>
-/// Backend for ImGui, using <see cref="Dx11Renderer"/> and <see cref="Win32InputHandler"/>.
+///     Backend for ImGui, using <see cref="Dx11Renderer" /> and <see cref="Win32InputHandler" />.
 /// </summary>
-[SuppressMessage(
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
+[SuppressMessage
+(
     "StyleCop.CSharp.LayoutRules",
     "SA1519:Braces should not be omitted from multi-line child statement",
-    Justification = "Multiple fixed/using scopes")]
+    Justification = "Multiple fixed/using scopes"
+)]
 internal sealed unsafe class Dx11Win32Backend : IWin32Backend
 {
-    private readonly Dx11Renderer imguiRenderer;
+    private readonly Dx11Renderer      imguiRenderer;
     private readonly Win32InputHandler imguiInput;
 
-    private ComPtr<IDXGISwapChain> swapChainPossiblyWrapped;
-    private ComPtr<IDXGISwapChain> swapChain;
-    private ComPtr<ID3D11Device> device;
+    private ComPtr<IDXGISwapChain>      swapChainPossiblyWrapped;
+    private ComPtr<IDXGISwapChain>      swapChain;
+    private ComPtr<ID3D11Device>        device;
     private ComPtr<ID3D11DeviceContext> deviceContext;
 
-    private int targetWidth;
-    private int targetHeight;
+    private int  targetWidth;
+    private int  targetHeight;
+    private bool isFullScreenCached;
+    private bool hasCachedFullScreenState;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Dx11Win32Backend"/> class.
+    ///     Initializes a new instance of the <see cref="Dx11Win32Backend" /> class.
     /// </summary>
-    /// <param name="swapChain">The pointer to an instance of <see cref="IDXGISwapChain"/>. The reference is copied.</param>
+    /// <param name="swapChain">The pointer to an instance of <see cref="IDXGISwapChain" />. The reference is copied.</param>
     public Dx11Win32Backend(IDXGISwapChain* swapChain)
     {
         try
         {
-            this.swapChainPossiblyWrapped = new(swapChain);
-            this.swapChain = new(swapChain);
+            swapChainPossiblyWrapped = new(swapChain);
+            this.swapChain           = new(swapChain);
             fixed (ComPtr<IDXGISwapChain>* ppSwapChain = &this.swapChain)
                 ReShadePeeler.PeelSwapChain(ppSwapChain);
 
             fixed (Guid* guid = &IID.IID_ID3D11Device)
-            fixed (ID3D11Device** pp = &this.device.GetPinnableReference())
+            fixed (ID3D11Device** pp = &device.GetPinnableReference())
                 this.swapChain.Get()->GetDevice(guid, (void**)pp).ThrowOnError();
 
-            fixed (ID3D11DeviceContext** pp = &this.deviceContext.GetPinnableReference())
-                this.device.Get()->GetImmediateContext(pp);
+            fixed (ID3D11DeviceContext** pp = &deviceContext.GetPinnableReference())
+                device.Get()->GetImmediateContext(pp);
 
             using var buffer = default(ComPtr<ID3D11Resource>);
             fixed (Guid* guid = &IID.IID_ID3D11Resource)
@@ -60,9 +63,9 @@ internal sealed unsafe class Dx11Win32Backend : IWin32Backend
 
             var desc = default(DXGI_SWAP_CHAIN_DESC);
             this.swapChain.Get()->GetDesc(&desc).ThrowOnError();
-            this.targetWidth = (int)desc.BufferDesc.Width;
-            this.targetHeight = (int)desc.BufferDesc.Height;
-            this.WindowHandle = desc.OutputWindow;
+            targetWidth  = (int)desc.BufferDesc.Width;
+            targetHeight = (int)desc.BufferDesc.Height;
+            WindowHandle = desc.OutputWindow;
 
             var ctx = ImGui.CreateContext();
             ImGuizmo.SetImGuiContext(ctx);
@@ -71,135 +74,147 @@ internal sealed unsafe class Dx11Win32Backend : IWin32Backend
 
             ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable | ImGuiConfigFlags.ViewportsEnable;
 
-            this.imguiRenderer = new(this.SwapChain, this.Device, this.DeviceContext);
-            this.imguiInput = new(this.WindowHandle);
+            imguiRenderer = new(SwapChain, Device, DeviceContext);
+            imguiInput    = new(WindowHandle);
         }
         catch
         {
-            this.Dispose();
+            Dispose();
             throw;
         }
     }
 
     /// <summary>
-    /// Finalizes an instance of the <see cref="Dx11Win32Backend"/> class.
+    ///     Finalizes an instance of the <see cref="Dx11Win32Backend" /> class.
     /// </summary>
-    ~Dx11Win32Backend() => this.ReleaseUnmanagedResources();
+    ~Dx11Win32Backend() => ReleaseUnmanagedResources();
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public event ImGuiBuildUiDelegate? BuildUi;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public event ImGuiNewInputFrameDelegate? NewInputFrame;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public event ImGuiNewRenderFrameDelegate? NewRenderFrame;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public bool UpdateCursor
     {
-        get => this.imguiInput.UpdateCursor;
-        set => this.imguiInput.UpdateCursor = value;
+        get => imguiInput.UpdateCursor;
+        set => imguiInput.UpdateCursor = value;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public string? IniPath
     {
-        get => this.imguiInput.IniPath;
-        set => this.imguiInput.IniPath = value;
+        get => imguiInput.IniPath;
+        set => imguiInput.IniPath = value;
     }
 
-    /// <inheritdoc/>
-    public IImGuiInputHandler InputHandler => this.imguiInput;
+    /// <inheritdoc />
+    public IImGuiInputHandler InputHandler => imguiInput;
 
-    /// <inheritdoc/>
-    public IImGuiRenderer Renderer => this.imguiRenderer;
+    /// <inheritdoc />
+    public IImGuiRenderer Renderer => imguiRenderer;
 
     /// <summary>
-    /// Gets the pointer to an instance of <see cref="IDXGISwapChain"/>.
+    ///     Gets the pointer to an instance of <see cref="IDXGISwapChain" />.
     /// </summary>
-    public IDXGISwapChain* SwapChain => this.swapChain;
+    public IDXGISwapChain* SwapChain => swapChain;
 
     /// <summary>
-    /// Gets the pointer to an instance of <see cref="ID3D11Device"/>.
+    ///     Gets the pointer to an instance of <see cref="ID3D11Device" />.
     /// </summary>
-    public ID3D11Device* Device => this.device;
+    public ID3D11Device* Device => device;
 
     /// <summary>
-    /// Gets the pointer to an instance of <see cref="ID3D11Device"/>, in <see cref="nint"/>.
+    ///     Gets the pointer to an instance of <see cref="ID3D11Device" />, in <see cref="nint" />.
     /// </summary>
-    public nint DeviceHandle => (nint)this.device.Get();
+    public nint DeviceHandle => (nint)device.Get();
 
     /// <summary>
-    /// Gets the pointer to an instance of <see cref="ID3D11DeviceContext"/>.
+    ///     Gets the pointer to an instance of <see cref="ID3D11DeviceContext" />.
     /// </summary>
-    public ID3D11DeviceContext* DeviceContext => this.deviceContext;
+    public ID3D11DeviceContext* DeviceContext => deviceContext;
 
     /// <summary>
-    /// Gets the window handle.
+    ///     Gets the window handle.
     /// </summary>
     public HWND WindowHandle { get; }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Dispose()
     {
-        this.ReleaseUnmanagedResources();
+        ReleaseUnmanagedResources();
         GC.SuppressFinalize(this);
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public nint? ProcessWndProcW(HWND hWnd, uint msg, WPARAM wParam, LPARAM lParam) =>
-        this.imguiInput.ProcessWndProcW(hWnd, msg, wParam, lParam);
+        imguiInput.ProcessWndProcW(hWnd, msg, wParam, lParam);
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Render()
     {
-        this.imguiRenderer.OnNewFrame();
-        this.NewRenderFrame?.Invoke();
-        this.imguiInput.NewFrame(this.targetWidth, this.targetHeight);
-        this.NewInputFrame?.Invoke();
+        imguiRenderer.OnNewFrame();
+        NewRenderFrame?.Invoke();
+        imguiInput.NewFrame(targetWidth, targetHeight);
+        NewInputFrame?.Invoke();
 
         ImGui.NewFrame();
         ImGuizmo.BeginFrame();
 
-        this.BuildUi?.Invoke();
+        BuildUi?.Invoke();
 
         ImGui.Render();
 
-        this.imguiRenderer.RenderDrawData(ImGui.GetDrawData());
+        imguiRenderer.RenderDrawData(ImGui.GetDrawData());
 
-        ImGui.UpdatePlatformWindows();
-        ImGui.RenderPlatformWindowsDefault();
+        if ((ImGui.GetIO().ConfigFlags & ImGuiConfigFlags.ViewportsEnable) != 0 || ImGui.GetPlatformIO().Viewports.Size > 1)
+        {
+            ImGui.UpdatePlatformWindows();
+            ImGui.RenderPlatformWindowsDefault();
+        }
     }
 
-    /// <inheritdoc/>
-    public void OnPreResize() => this.imguiRenderer.OnPreResize();
+    /// <inheritdoc />
+    public void OnPreResize()
+    {
+        hasCachedFullScreenState = false;
+        imguiRenderer.OnPreResize();
+    }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void OnPostResize(int newWidth, int newHeight)
     {
-        this.imguiRenderer.OnPostResize(newWidth, newHeight);
-        this.targetWidth = newWidth;
-        this.targetHeight = newHeight;
+        hasCachedFullScreenState = false;
+        imguiRenderer.OnPostResize(newWidth, newHeight);
+        targetWidth  = newWidth;
+        targetHeight = newHeight;
     }
 
-    /// <inheritdoc/>
-    public void InvalidateFonts() => this.imguiRenderer.RebuildFontTexture();
+    /// <inheritdoc />
+    public void InvalidateFonts() => imguiRenderer.RebuildFontTexture();
 
-    /// <inheritdoc/>
-    public bool IsImGuiCursor(nint cursorHandle) => this.imguiInput.IsImGuiCursor(cursorHandle);
+    /// <inheritdoc />
+    public bool IsImGuiCursor(nint cursorHandle) => imguiInput.IsImGuiCursor(cursorHandle);
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public bool IsAttachedToPresentationTarget(nint targetHandle) =>
-        AreIUnknownEqual(this.swapChain.Get(), (IUnknown*)targetHandle)
-        || AreIUnknownEqual(this.swapChainPossiblyWrapped.Get(), (IUnknown*)targetHandle);
+        AreIUnknownEqual(swapChain.Get(), (IUnknown*)targetHandle) || AreIUnknownEqual(swapChainPossiblyWrapped.Get(), (IUnknown*)targetHandle);
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public bool IsMainViewportFullScreen()
     {
+        if (hasCachedFullScreenState)
+            return isFullScreenCached;
+
         BOOL fullscreen;
-        this.swapChain.Get()->GetFullscreenState(&fullscreen, null);
-        return fullscreen;
+        swapChain.Get()->GetFullscreenState(&fullscreen, null);
+        isFullScreenCached       = fullscreen;
+        hasCachedFullScreenState = true;
+        return isFullScreenCached;
     }
 
     private static bool AreIUnknownEqual<T1, T2>(T1* punk1, T2* punk2)
@@ -229,18 +244,18 @@ internal sealed unsafe class Dx11Win32Backend : IWin32Backend
 
     private void ReleaseUnmanagedResources()
     {
-        if (this.device.IsEmpty())
+        if (device.IsEmpty())
             return;
 
-        this.imguiRenderer?.Dispose();
-        this.imguiInput?.Dispose();
+        imguiRenderer?.Dispose();
+        imguiInput?.Dispose();
 
         ImPlot.DestroyContext();
         ImGui.DestroyContext();
 
-        this.swapChain.Dispose();
-        this.deviceContext.Dispose();
-        this.device.Dispose();
-        this.swapChainPossiblyWrapped.Dispose();
+        swapChain.Dispose();
+        deviceContext.Dispose();
+        device.Dispose();
+        swapChainPossiblyWrapped.Dispose();
     }
 }
