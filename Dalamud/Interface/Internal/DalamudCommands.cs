@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-
 using CheapLoc;
-
 using Dalamud.Configuration.Internal;
 using Dalamud.Game;
 using Dalamud.Game.Command;
@@ -23,128 +21,222 @@ internal class DalamudCommands : IServiceType
     [ServiceManager.ServiceConstructor]
     private DalamudCommands(CommandManager commandManager)
     {
-        commandManager.AddHandler("/xldclose", new CommandInfo(this.OnUnloadCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudUnloadHelp", "Unloads XIVLauncher in-game addon. For debug use only!"),
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xldclose",
+            new CommandInfo(this.OnUnloadCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudUnloadHelp", "Unloads XIVLauncher in-game addon. For debug use only!"),
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xlkill", new CommandInfo(this.OnKillCommand)
-        {
-            HelpMessage = "Kill the game. For debug use only!",
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xlkill",
+            new CommandInfo(this.OnKillCommand)
+            {
+                HelpMessage = "Kill the game. For debug use only!",
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xlrestart", new CommandInfo(this.OnRestartCommand)
-        {
-            HelpMessage = "Restart the game. For debug use only!",
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xlrestart",
+            new CommandInfo(this.OnRestartCommand)
+            {
+                HelpMessage = "Restart the game. For debug use only!",
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xlhelp", new CommandInfo(this.OnHelpCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudCmdInfoHelp", "Shows list of commands available. If an argument is provided, shows help for that command."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlhelp",
+            new CommandInfo(this.OnHelpCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudCmdInfoHelp", "Shows list of commands available. If an argument is provided, shows help for that command."),
+            }
+        );
 
-        commandManager.AddHandler("/xlmute", new CommandInfo(this.OnBadWordsAddCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudMuteHelp", "Mute a word or sentence from appearing in chat. Usage: /xlmute <word or sentence>"),
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xlmute",
+            new CommandInfo(this.OnBadWordsAddCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudMuteHelp", "Mute a word or sentence from appearing in chat. Usage: /xlmute <word or sentence>"),
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xlmutelist", new CommandInfo(this.OnBadWordsListCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudMuteListHelp", "List muted words or sentences."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlmutelist",
+            new CommandInfo(this.OnBadWordsListCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudMuteListHelp", "List muted words or sentences."),
+            }
+        );
 
-        commandManager.AddHandler("/xlunmute", new CommandInfo(this.OnBadWordsRemoveCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudUnmuteHelp", "Unmute a word or sentence. Usage: /xlunmute <word or sentence>"),
-        });
+        commandManager.AddHandler
+        (
+            "/xlunmute",
+            new CommandInfo(this.OnBadWordsRemoveCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudUnmuteHelp", "Unmute a word or sentence. Usage: /xlunmute <word or sentence>"),
+            }
+        );
 
-        commandManager.AddHandler("/ll", new CommandInfo(this.OnLastLinkCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudLastLinkHelp", "Open the last posted link in your default browser."),
-        });
+        commandManager.AddHandler
+        (
+            "/ll",
+            new CommandInfo(this.OnLastLinkCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudLastLinkHelp", "Open the last posted link in your default browser."),
+            }
+        );
 
-        commandManager.AddHandler("/xlbgmset", new CommandInfo(this.OnBgmSetCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudBgmSetHelp", "Set the Game background music. Usage: /xlbgmset <BGM ID>"),
-        });
+        commandManager.AddHandler
+        (
+            "/xlbgmset",
+            new CommandInfo(this.OnBgmSetCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudBgmSetHelp", "Set the Game background music. Usage: /xlbgmset <BGM ID>"),
+            }
+        );
 
-        commandManager.AddHandler("/xldev", new CommandInfo(this.OnDebugDrawDevMenu)
-        {
-            HelpMessage = Loc.Localize("DalamudDevMenuHelp", "Draw dev menu DEBUG"),
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xldev",
+            new CommandInfo(this.OnDebugDrawDevMenu)
+            {
+                HelpMessage = Loc.Localize("DalamudDevMenuHelp", "Draw dev menu DEBUG"),
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xlstats", new CommandInfo(this.OnTogglePluginStats)
-        {
-            HelpMessage = Loc.Localize("DalamudPluginStats", "Draw plugin statistics window"),
-        });
+        commandManager.AddHandler
+        (
+            "/xlstats",
+            new CommandInfo(this.OnTogglePluginStats)
+            {
+                HelpMessage = Loc.Localize("DalamudPluginStats", "Draw plugin statistics window"),
+            }
+        );
 
-        commandManager.AddHandler("/xldata", new CommandInfo(this.OnDebugDrawDataMenu)
-        {
-            HelpMessage = Loc.Localize("DalamudDevDataMenuHelp", "Draw dev data menu DEBUG. Usage: /xldata [Data Dropdown Type]"),
-            ShowInHelp = false,
-        });
+        commandManager.AddHandler
+        (
+            "/xldata",
+            new CommandInfo(this.OnDebugDrawDataMenu)
+            {
+                HelpMessage = Loc.Localize("DalamudDevDataMenuHelp", "Draw dev data menu DEBUG. Usage: /xldata [Data Dropdown Type]"),
+                ShowInHelp  = false,
+            }
+        );
 
-        commandManager.AddHandler("/xllog", new CommandInfo(this.OnOpenLog)
-        {
-            HelpMessage = Loc.Localize("DalamudDevLogHelp", "Open the plugin log window/console"),
-        });
+        commandManager.AddHandler
+        (
+            "/xllog",
+            new CommandInfo(this.OnOpenLog)
+            {
+                HelpMessage = Loc.Localize("DalamudDevLogHelp", "Open the plugin log window/console"),
+            }
+        );
 
-        commandManager.AddHandler("/xlplugins", new CommandInfo(this.OnOpenInstallerCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudInstallerHelp", "Open the plugin installer"),
-        });
+        commandManager.AddHandler
+        (
+            "/xlplugins",
+            new CommandInfo(this.OnOpenInstallerCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudInstallerHelp", "Open the plugin installer"),
+            }
+        );
 
-        commandManager.AddHandler("/xllanguage", new CommandInfo(this.OnSetLanguageCommand)
-        {
-            HelpMessage =
-                Loc.Localize(
-                    "DalamudLanguageHelp",
-                    "Set the language for Dalamud and plugins that support it. Available languages: ") +
-                Localization.ApplicableLangCodes.Aggregate("en", (current, code) => current + ", " + code),
-        });
+        commandManager.AddHandler
+        (
+            "/xllanguage",
+            new CommandInfo(this.OnSetLanguageCommand)
+            {
+                HelpMessage =
+                    Loc.Localize
+                    (
+                        "DalamudLanguageHelp",
+                        "Set the language for Dalamud and plugins that support it. Available languages: "
+                    ) +
+                    Localization.ApplicableLangCodes.Aggregate("en", (current, code) => current + ", " + code),
+            }
+        );
 
-        commandManager.AddHandler("/xlsettings", new CommandInfo(this.OnOpenSettingsCommand)
-        {
-            HelpMessage = Loc.Localize(
-                "DalamudSettingsHelp",
-                "Change various In-Game-Addon settings like chat channels and the discord bot setup."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlsettings",
+            new CommandInfo(this.OnOpenSettingsCommand)
+            {
+                HelpMessage = Loc.Localize
+                (
+                    "DalamudSettingsHelp",
+                    "Change various In-Game-Addon settings like chat channels and the discord bot setup."
+                ),
+            }
+        );
 
-        commandManager.AddHandler("/xlversion", new CommandInfo(this.OnVersionInfoCommand)
-        {
-            HelpMessage = "Dalamud version info",
-        });
+        commandManager.AddHandler
+        (
+            "/xlversion",
+            new CommandInfo(this.OnVersionInfoCommand)
+            {
+                HelpMessage = "Dalamud version info",
+            }
+        );
 
-        commandManager.AddHandler("/xlui", new CommandInfo(this.OnUiCommand)
-        {
-            HelpMessage = Loc.Localize(
-                "DalamudUiModeHelp",
-                "Toggle Dalamud UI display modes. Native UI modifications may also be affected by this, but that depends on the plugin."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlui",
+            new CommandInfo(this.OnUiCommand)
+            {
+                HelpMessage = Loc.Localize
+                (
+                    "DalamudUiModeHelp",
+                    "Toggle Dalamud UI display modes. Native UI modifications may also be affected by this, but that depends on the plugin."
+                ),
+            }
+        );
 
-        commandManager.AddHandler("/xlprofiler", new CommandInfo(this.OnOpenProfilerCommand)
-        {
-            HelpMessage = Loc.Localize(
-                "DalamudProfilerHelp",
-                "Open Dalamud's startup timing profiler."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlprofiler",
+            new CommandInfo(this.OnOpenProfilerCommand)
+            {
+                HelpMessage = Loc.Localize
+                (
+                    "DalamudProfilerHelp",
+                    "Open Dalamud's startup timing profiler."
+                ),
+            }
+        );
 
-        commandManager.AddHandler("/xlcopylog", new CommandInfo(this.OnCopyLogCommand)
-        {
-            HelpMessage = Loc.Localize(
-                "DalamudCopyLogHelp",
-                "Copy the dalamud.log file to your clipboard."),
-        });
+        commandManager.AddHandler
+        (
+            "/xlcopylog",
+            new CommandInfo(this.OnCopyLogCommand)
+            {
+                HelpMessage = Loc.Localize
+                (
+                    "DalamudCopyLogHelp",
+                    "Copy the dalamud.log file to your clipboard."
+                ),
+            }
+        );
         // Add the new command handler for toggling multi-monitor option
-        commandManager.AddHandler("/xltogglemultimonitor", new CommandInfo(this.OnToggleMultiMonitorCommand)
-        {
-            HelpMessage = Loc.Localize("DalamudToggleMultiMonitorHelp", "Toggle multi-monitor windows."),
-        });
+        commandManager.AddHandler
+        (
+            "/xltogglemultimonitor",
+            new CommandInfo(this.OnToggleMultiMonitorCommand)
+            {
+                HelpMessage = Loc.Localize("DalamudToggleMultiMonitorHelp", "Toggle multi-monitor windows."),
+            }
+        );
     }
 
     private void OnUnloadCommand(string command, string arguments)
@@ -165,12 +257,13 @@ internal class DalamudCommands : IServiceType
 
     private void OnHelpCommand(string command, string arguments)
     {
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui        = Service<ChatGui>.Get();
         var commandManager = Service<CommandManager>.Get();
 
         if (arguments.IsNullOrWhitespace())
         {
             chatGui.Print(Loc.Localize("DalamudCmdHelpAvailable", "Available commands:"));
+
             foreach (var cmd in commandManager.Commands.OrderBy(cInfo => cInfo.Key))
             {
                 if (!cmd.Value.ShowInHelp)
@@ -182,10 +275,15 @@ internal class DalamudCommands : IServiceType
         else
         {
             var trimmedArguments = arguments.Trim();
-            var targetCommandText = trimmedArguments[0] == '/' ? trimmedArguments : $"/{trimmedArguments}";
-            chatGui.Print(commandManager.Commands.TryGetValue(targetCommandText, out var targetCommand)
-                              ? $"{targetCommandText}: {targetCommand.HelpMessage}"
-                              : Loc.Localize("DalamudCmdHelpNotFound", "Command not found."));
+            var targetCommandText = trimmedArguments[0] == '/' ?
+                                        trimmedArguments :
+                                        $"/{trimmedArguments}";
+            chatGui.Print
+            (
+                commandManager.Commands.TryGetValue(targetCommandText, out var targetCommand) ?
+                    $"{targetCommandText}: {targetCommand.HelpMessage}" :
+                    Loc.Localize("DalamudCmdHelpNotFound", "Command not found.")
+            );
         }
     }
 
@@ -193,13 +291,20 @@ internal class DalamudCommands : IServiceType
     {
         var chatGui = Service<ChatGui>.Get();
 
-        chatGui.PrintError(Loc.Localize("DalamudMuteListDeprecation", "The built-in Dalamud bad word list is deprecated and no new words can be added. " +
-                                                                      "Please use a plugin for this functionality."));
+        chatGui.PrintError
+        (
+            Loc.Localize
+            (
+                "DalamudMuteListDeprecation",
+                "The built-in Dalamud bad word list is deprecated and no new words can be added. " +
+                "Please use a plugin for this functionality."
+            )
+        );
     }
 
     private void OnBadWordsListCommand(string command, string arguments)
     {
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui       = Service<ChatGui>.Get();
         var configuration = Service<DalamudConfiguration>.Get();
 
         configuration.BadWords ??= [];
@@ -218,7 +323,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnBadWordsRemoveCommand(string command, string arguments)
     {
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui       = Service<ChatGui>.Get();
         var configuration = Service<DalamudConfiguration>.Get();
 
         configuration.BadWords ??= [];
@@ -233,7 +338,7 @@ internal class DalamudCommands : IServiceType
     private void OnLastLinkCommand(string command, string arguments)
     {
         var chatHandlers = Service<ChatHandlers>.Get();
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui      = Service<ChatGui>.Get();
 
         if (string.IsNullOrEmpty(chatHandlers.LastLink))
         {
@@ -242,10 +347,13 @@ internal class DalamudCommands : IServiceType
         }
 
         chatGui.Print(string.Format(Loc.Localize("DalamudOpeningLink", "Opening {0}"), chatHandlers.LastLink));
-        Process.Start(new ProcessStartInfo(chatHandlers.LastLink)
-        {
-            UseShellExecute = true,
-        });
+        Process.Start
+        (
+            new ProcessStartInfo(chatHandlers.LastLink)
+            {
+                UseShellExecute = true,
+            }
+        );
     }
 
     private void OnBgmSetCommand(string command, string arguments)
@@ -293,15 +401,21 @@ internal class DalamudCommands : IServiceType
     {
         var chatGui = Service<ChatGui>.Get();
 
-        chatGui.Print(new SeStringBuilder()
-                      .AddItalics("Dalamud:")
-                      .AddText($" {Versioning.GetScmVersion()}")
-                      .Build());
+        chatGui.Print
+        (
+            new SeStringBuilder()
+                .AddItalics("Dalamud:")
+                .AddText($" {Versioning.GetScmVersion()}")
+                .Build()
+        );
 
-        chatGui.Print(new SeStringBuilder()
-                      .AddItalics("FFXIVCS:")
-                      .AddText($" {Versioning.GetGitHashClientStructs()}")
-                      .Build());
+        chatGui.Print
+        (
+            new SeStringBuilder()
+                .AddItalics("FFXIVCS:")
+                .AddText($" {Versioning.GetGitHashClientStructs()}")
+                .Build()
+        );
     }
 
     private void OnOpenInstallerCommand(string command, string arguments)
@@ -312,21 +426,19 @@ internal class DalamudCommands : IServiceType
 
     private void OnSetLanguageCommand(string command, string arguments)
     {
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui       = Service<ChatGui>.Get();
         var configuration = Service<DalamudConfiguration>.Get();
-        var localization = Service<Localization>.Get();
+        var localization  = Service<Localization>.Get();
 
-        if (Localization.ApplicableLangCodes.Contains(arguments.ToLowerInvariant()) || arguments.Equals("en", StringComparison.InvariantCultureIgnoreCase))
+        if (Localization.TryNormalizeSupportedLanguageCode(arguments, out var normalizedLangCode))
         {
-            localization.SetupWithLangCode(arguments.ToLowerInvariant());
-            configuration.LanguageOverride = arguments.ToLowerInvariant();
+            localization.ApplyLanguagePreference(configuration, normalizedLangCode);
 
-            chatGui.Print(string.Format(Loc.Localize("DalamudLanguageSetTo", "Language set to {0}"), arguments));
+            chatGui.Print(string.Format(Loc.Localize("DalamudLanguageSetTo", "Language set to {0}"), normalizedLangCode));
         }
         else
         {
-            localization.SetupWithUiCulture();
-            configuration.LanguageOverride = null;
+            localization.ApplyLanguagePreference(configuration, null);
 
             chatGui.Print(string.Format(Loc.Localize("DalamudLanguageSetTo", "Language set to {0}"), "default"));
         }
@@ -347,7 +459,7 @@ internal class DalamudCommands : IServiceType
         {
             "show" => true,
             "hide" => false,
-            _ => !im.IsDispatchingEvents,
+            _      => !im.IsDispatchingEvents,
         };
 
         var pm = Service<PluginManager>.Get();
@@ -373,27 +485,29 @@ internal class DalamudCommands : IServiceType
     private void OnCopyLogCommand(string command, string arguments)
     {
         var chatGui = Service<ChatGui>.Get();
-        var logPath = Path.Join(
+        var logPath = Path.Join
+        (
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "XIVLauncherCN",
-            "dalamud.log");
-        var message = Util.CopyFilesToClipboard([logPath])
-                          ? Loc.Localize("DalamudLogCopySuccess", "Log file copied to clipboard.")
-                          : Loc.Localize("DalamudLogCopyFailure", "Could not copy log file to clipboard.");
+            "dalamud.log"
+        );
+        var message = Util.CopyFilesToClipboard([logPath]) ?
+                          Loc.Localize("DalamudLogCopySuccess", "Log file copied to clipboard.") :
+                          Loc.Localize("DalamudLogCopyFailure", "Could not copy log file to clipboard.");
         chatGui.Print(message);
     }
 
     private void OnToggleMultiMonitorCommand(string command, string arguments)
     {
         var configuration = Service<DalamudConfiguration>.Get();
-        var chatGui = Service<ChatGui>.Get();
+        var chatGui       = Service<ChatGui>.Get();
 
         configuration.IsDisableViewport = !configuration.IsDisableViewport;
         configuration.QueueSave();
 
-        var message = configuration.IsDisableViewport
-            ? Loc.Localize("DalamudMultiMonitorDisabled", "Multi-monitor windows disabled.")
-            : Loc.Localize("DalamudMultiMonitorEnabled", "Multi-monitor windows enabled.");
+        var message = configuration.IsDisableViewport ?
+                          Loc.Localize("DalamudMultiMonitorDisabled", "Multi-monitor windows disabled.") :
+                          Loc.Localize("DalamudMultiMonitorEnabled",  "Multi-monitor windows enabled.");
 
         chatGui.Print(message);
     }
