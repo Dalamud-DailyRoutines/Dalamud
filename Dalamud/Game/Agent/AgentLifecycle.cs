@@ -1,233 +1,269 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Threading;
-
+using System.Runtime.InteropServices;
 using Dalamud.Game.Agent.AgentArgTypes;
 using Dalamud.Hooking;
-using Dalamud.IoC;
-using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Services;
-
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using FFXIVClientStructs.Interop;
 
 namespace Dalamud.Game.Agent;
 
 /// <summary>
-/// This class provides events for in-game agent lifecycles.
+///     This class provides events for in-game agent lifecycles.
 /// </summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 [ServiceManager.EarlyLoadedService]
 internal unsafe class AgentLifecycle : IInternalDisposableService
 {
-    /// <summary>
-    /// Gets a list of all allocated agent virtual tables.
-    /// </summary>
-    public static readonly List<AgentVirtualTable> AllocatedTables = [];
+    private const AgentId WILDCARD_AGENT_ID = (AgentId)uint.MaxValue;
 
-    private static readonly ModuleLog Log = new("AgentLifecycle");
+    private static readonly ModuleLog                              Log                   = new("AgentLifecycle");
+    private static readonly Dictionary<nint, AgentVirtualTable>    TablesByAgent         = [];
+    private static readonly Dictionary<AgentId, AgentVirtualTable> TablesById            = [];
+    private static readonly ConcurrentDictionary<nint, nint>       OriginalVirtualTables = new();
 
     [ServiceManager.ServiceDependency]
     private readonly Framework framework = Service<Framework>.Get();
 
     private Hook<AgentModule.Delegates.Ctor>? onInitializeAgentsHook;
-    private bool isInvokingListeners;
-
-    private bool areVirtualTablesReplaced;
+    private int                               invokingDepth;
+    private bool                              areVirtualTablesReplaced;
 
     [ServiceManager.ServiceConstructor]
-    private AgentLifecycle()
-    {
-        this.InitializeAgentLifecycle();
-    }
+    private AgentLifecycle() => InitializeAgentLifecycle();
 
     /// <summary>
-    /// Gets a value indicating whether AgentLifecycle is Enabled.
+    ///     Gets a value indicating whether AgentLifecycle is Enabled.
     /// </summary>
     internal bool IsEnabled { get; private set; }
 
     /// <summary>
-    /// Gets a list of all AgentLifecycle Event Listeners.
-    /// </summary> <br/>
+    ///     Gets a list of all AgentLifecycle Event Listeners.
+    /// </summary>
+    /// <br />
     /// Mapping is: EventType -> ListenerList
     internal Dictionary<AgentEvent, Dictionary<AgentId, HashSet<AgentLifecycleEventListener>>> EventListeners { get; } = [];
 
-    /// <inheritdoc/>
-    void IInternalDisposableService.DisposeService()
-    {
-        this.UnloadAgentLifecycle();
-    }
+    /// <inheritdoc />
+    void IInternalDisposableService.DisposeService() => UnloadAgentLifecycle();
 
     /// <summary>
-    /// Resolves a virtual table address to the original virtual table address.
+    ///     Resolves a virtual table address to the original virtual table address.
     /// </summary>
     /// <param name="tableAddress">The modified address to resolve.</param>
     /// <returns>The original address.</returns>
     internal static AgentInterface.AgentInterfaceVirtualTable* GetOriginalVirtualTable(AgentInterface.AgentInterfaceVirtualTable* tableAddress)
     {
-        var matchedTable = AllocatedTables.FirstOrDefault(table => table.ModifiedVirtualTable == tableAddress);
-        if (matchedTable == null)
-        {
-            return null;
-        }
+        if (OriginalVirtualTables.TryGetValue((nint)tableAddress, out var originalAddress))
+            return (AgentInterface.AgentInterfaceVirtualTable*)originalAddress;
 
-        return matchedTable.OriginalVirtualTable;
+        return null;
     }
 
+    internal static bool TryGetTable(AgentInterface* agent, [NotNullWhen(true)] out AgentVirtualTable? table)
+        => TablesByAgent.TryGetValue((nint)agent, out table);
+
     /// <summary>
-    /// Replaces all native Agent Virtual Tables with Modified Virtual Tables to intercept agent events.
+    ///     Replaces all native Agent Virtual Tables with Modified Virtual Tables to intercept agent events.
     /// </summary>
     /// <remarks>
-    /// This function will only queue the actual table initialization to be handled appropriately with current game state.
+    ///     This function will only queue the actual table initialization to be handled appropriately with current game state.
     /// </remarks>
     internal void InitializeAgentLifecycle()
     {
-        this.IsEnabled = true;
+        IsEnabled = true;
 
-        // Don't allow loading virtual tables if they are already loaded.
-        if (this.areVirtualTablesReplaced)
-        {
+        if (areVirtualTablesReplaced)
             return;
-        }
 
         var agentModuleInstance = AgentModule.Instance();
 
-        // Hook is only used to determine appropriate timing for replacing Agent Virtual Tables
-        // If the agent module is already initialized, then we can replace the tables safely, else wait for AgentModule ctor.
         if (agentModuleInstance is not null)
-        {
-            // For safety because this might be injected async, we will make sure we are on the main thread first.
-            this.framework.RunOnFrameworkThread(() => this.ReplaceVirtualTables(agentModuleInstance));
-        }
+            framework.RunOnFrameworkThread(() => ReplaceVirtualTables(agentModuleInstance));
         else
         {
-            this.onInitializeAgentsHook ??= Hook<AgentModule.Delegates.Ctor>.FromAddress((nint)AgentModule.MemberFunctionPointers.Ctor, this.OnAgentModuleInitialize);
-            this.onInitializeAgentsHook.Enable();
+            onInitializeAgentsHook ??= Hook<AgentModule.Delegates.Ctor>.FromAddress
+            (
+                (nint)AgentModule.MemberFunctionPointers.Ctor,
+                OnAgentModuleInitialize
+            );
+            onInitializeAgentsHook.Enable();
         }
     }
 
     /// <summary>
-    /// Restores all agents original Virtual Tables.
+    ///     Restores all agents original Virtual Tables.
     /// </summary>
     internal void UnloadAgentLifecycle()
     {
-        this.IsEnabled = false;
+        IsEnabled = false;
 
-        this.onInitializeAgentsHook?.Dispose();
-        this.onInitializeAgentsHook = null;
+        onInitializeAgentsHook?.Dispose();
+        onInitializeAgentsHook = null;
 
-        if (this.areVirtualTablesReplaced)
-        {
-            AllocatedTables.ForEach(entry => entry.Dispose());
-            AllocatedTables.Clear();
-        }
+        framework.RunOnFrameworkThread
+        (() =>
+            {
+                OriginalVirtualTables.Clear();
+                TablesById.Clear();
 
-        this.areVirtualTablesReplaced = false;
+                var tables = new List<AgentVirtualTable>(TablesByAgent.Values);
+                TablesByAgent.Clear();
+
+                foreach (var entry in tables)
+                    entry.Dispose();
+
+                areVirtualTablesReplaced = false;
+            }
+        );
     }
 
     /// <summary>
-    /// Register a listener for the target event and agent.
+    ///     Register a listener for the target event and agent.
     /// </summary>
     /// <param name="listener">The listener to register.</param>
     internal void RegisterListener(AgentLifecycleEventListener listener)
     {
-        if (this.isInvokingListeners)
-        {
-            this.framework.RunOnTick(() => this.RegisterListenerMethod(listener));
-        }
+        if (invokingDepth > 0)
+            framework.RunOnTick(() => RegisterListenerMethod(listener));
         else
-        {
-            this.framework.RunOnFrameworkThread(() => this.RegisterListenerMethod(listener));
-        }
+            framework.RunOnFrameworkThread(() => RegisterListenerMethod(listener));
     }
 
     /// <summary>
-    /// Unregisters the listener from events.
+    ///     Unregisters the listener from events.
     /// </summary>
     /// <param name="listener">The listener to unregister.</param>
     internal void UnregisterListener(AgentLifecycleEventListener listener)
     {
         listener.IsRequestedToClear = true;
 
-        if (this.isInvokingListeners)
-        {
-            this.framework.RunOnTick(() => this.UnregisterListenerMethod(listener));
-        }
+        if (invokingDepth > 0)
+            framework.RunOnTick(() => UnregisterListenerMethod(listener));
         else
-        {
-            this.framework.RunOnFrameworkThread(() => this.UnregisterListenerMethod(listener));
-        }
+            framework.RunOnFrameworkThread(() => UnregisterListenerMethod(listener));
     }
 
     /// <summary>
-    /// Invoke listeners for the specified event type.
+    ///     Invoke listeners for the specified event type.
     /// </summary>
     /// <param name="eventType">Event Type.</param>
-    /// <param name="args">AgentARgs.</param>
+    /// <param name="args">AgentArgs.</param>
     /// <param name="blame">What to blame on errors.</param>
     internal void InvokeListenersSafely(AgentEvent eventType, AgentArgs args, [CallerMemberName] string blame = "")
     {
-        this.isInvokingListeners = true;
+        invokingDepth++;
 
-        // Early return if we don't have any listeners of this type
-        if (!this.EventListeners.TryGetValue(eventType, out var agentListeners)) return;
-
-        // Handle listeners for this event type that don't care which agent is triggering it
-        if (agentListeners.TryGetValue((AgentId)uint.MaxValue, out var globalListeners))
+        try
         {
-            foreach (var listener in globalListeners)
-            {
-                if (listener.IsRequestedToClear) continue;
+            if (!EventListeners.TryGetValue(eventType, out var agentListeners))
+                return;
 
-                try
+            if (agentListeners.TryGetValue(WILDCARD_AGENT_ID, out var globalListeners))
+            {
+                foreach (var listener in globalListeners)
                 {
-                    listener.FunctionDelegate.Invoke(eventType, args);
+                    if (listener.IsRequestedToClear)
+                        continue;
+
+                    try
+                    {
+                        listener.FunctionDelegate.Invoke(eventType, args);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Error(e, "Exception in {Blame} during {EventType} invoke, for global agent event listener", blame, eventType);
+                    }
                 }
-                catch (Exception e)
+            }
+
+            if (agentListeners.TryGetValue(args.AgentId, out var agentListener))
+            {
+                foreach (var listener in agentListener)
                 {
-                    Log.Error(e, $"Exception in {blame} during {eventType} invoke, for global agent event listener.");
+                    if (listener.IsRequestedToClear)
+                        continue;
+
+                    try
+                    {
+                        listener.FunctionDelegate.Invoke(eventType, args);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Error(e, "Exception in {Blame} during {EventType} invoke, for specific agent {AgentId}", blame, eventType, args.AgentId);
+                    }
                 }
             }
         }
-
-        // Handle listeners that are listening for this agent and event type specifically
-        if (agentListeners.TryGetValue(args.AgentId, out var agentListener))
+        finally
         {
-            foreach (var listener in agentListener)
-            {
-                if (listener.IsRequestedToClear) continue;
-
-                try
-                {
-                    listener.FunctionDelegate.Invoke(eventType, args);
-                }
-                catch (Exception e)
-                {
-                    Log.Error(e, $"Exception in {blame} during {eventType} invoke, for specific agent {args.AgentId}.");
-                }
-            }
+            invokingDepth--;
         }
+    }
 
-        this.isInvokingListeners = false;
+    internal bool HasListenersForSlot(AgentVirtualTable.Slot slot, AgentId agentId)
+    {
+        var (preEvent, postEvent) = GetEventsForSlot(slot);
+
+        return HasListenerForEvent(preEvent, agentId) || HasListenerForEvent(postEvent, agentId);
+    }
+
+    private static (AgentEvent PreEvent, AgentEvent PostEvent) GetEventsForSlot(AgentVirtualTable.Slot slot)
+        => slot switch
+        {
+            AgentVirtualTable.Slot.ReceiveEvent           => (AgentEvent.PreReceiveEvent, AgentEvent.PostReceiveEvent),
+            AgentVirtualTable.Slot.ReceiveEventWithResult => (AgentEvent.PreReceiveEventWithResult, AgentEvent.PostReceiveEventWithResult),
+            AgentVirtualTable.Slot.Show                   => (AgentEvent.PreShow, AgentEvent.PostShow),
+            AgentVirtualTable.Slot.Hide                   => (AgentEvent.PreHide, AgentEvent.PostHide),
+            AgentVirtualTable.Slot.Update                 => (AgentEvent.PreUpdate, AgentEvent.PostUpdate),
+            AgentVirtualTable.Slot.OnGameEvent            => (AgentEvent.PreGameEvent, AgentEvent.PostGameEvent),
+            AgentVirtualTable.Slot.OnLevelChange          => (AgentEvent.PreLevelChange, AgentEvent.PostLevelChange),
+            AgentVirtualTable.Slot.OnClassJobChange       => (AgentEvent.PreClassJobChange, AgentEvent.PostClassJobChange),
+            _                                             => throw new ArgumentOutOfRangeException(nameof(slot), slot, null)
+        };
+
+    private static AgentVirtualTable.Slot GetSlotForEvent(AgentEvent eventType)
+        => eventType switch
+        {
+            AgentEvent.PreReceiveEvent or AgentEvent.PostReceiveEvent => AgentVirtualTable.Slot.ReceiveEvent,
+            AgentEvent.PreReceiveEventWithResult or AgentEvent.PostReceiveEventWithResult => AgentVirtualTable.Slot.ReceiveEventWithResult,
+            AgentEvent.PreShow or AgentEvent.PostShow => AgentVirtualTable.Slot.Show,
+            AgentEvent.PreHide or AgentEvent.PostHide => AgentVirtualTable.Slot.Hide,
+            AgentEvent.PreUpdate or AgentEvent.PostUpdate => AgentVirtualTable.Slot.Update,
+            AgentEvent.PreGameEvent or AgentEvent.PostGameEvent => AgentVirtualTable.Slot.OnGameEvent,
+            AgentEvent.PreLevelChange or AgentEvent.PostLevelChange => AgentVirtualTable.Slot.OnLevelChange,
+            AgentEvent.PreClassJobChange or AgentEvent.PostClassJobChange => AgentVirtualTable.Slot.OnClassJobChange,
+            _ => throw new ArgumentOutOfRangeException(nameof(eventType), eventType, null)
+        };
+
+    private bool HasListenerForEvent(AgentEvent eventType, AgentId agentId)
+    {
+        if (!EventListeners.TryGetValue(eventType, out var agentListeners))
+            return false;
+
+        if (agentListeners.TryGetValue(WILDCARD_AGENT_ID, out var globalListeners) && globalListeners.Count > 0)
+            return true;
+
+        return agentListeners.TryGetValue(agentId, out var specificListeners) && specificListeners.Count > 0;
     }
 
     private AgentModule* OnAgentModuleInitialize(AgentModule* thisPtr, UIModule* uiModule)
     {
-        var ret = this.onInitializeAgentsHook!.Original(thisPtr, uiModule);
+        var ret = onInitializeAgentsHook!.Original(thisPtr, uiModule);
 
         try
         {
-            this.ReplaceVirtualTables(thisPtr);
+            ReplaceVirtualTables(thisPtr);
 
-            // We don't need this hook anymore, it did its job!
-            this.onInitializeAgentsHook!.Dispose();
-            this.onInitializeAgentsHook = null;
+            onInitializeAgentsHook.Dispose();
+            onInitializeAgentsHook = null;
         }
         catch (Exception e)
         {
-            Log.Error(e, "Exception in AgentLifecycle during AgentModule Ctor.");
+            Log.Error(e, "Exception in AgentLifecycle during AgentModule Ctor");
         }
 
         return ret;
@@ -235,172 +271,93 @@ internal unsafe class AgentLifecycle : IInternalDisposableService
 
     private void RegisterListenerMethod(AgentLifecycleEventListener listener)
     {
-        if (!this.EventListeners.ContainsKey(listener.EventType))
-        {
-            if (!this.EventListeners.TryAdd(listener.EventType, []))
-            {
-                return;
-            }
-        }
+        ref var agentListeners = ref CollectionsMarshal.GetValueRefOrAddDefault(EventListeners, listener.EventType, out var eventExists);
 
-        // Note: uint.MaxValue is a valid agent id, as that will trigger on any agent for this event type
-        if (!this.EventListeners[listener.EventType].ContainsKey(listener.AgentId))
-        {
-            if (!this.EventListeners[listener.EventType].TryAdd(listener.AgentId, []))
-            {
-                return;
-            }
-        }
+        if (!eventExists || agentListeners is null)
+            agentListeners = [];
 
-        this.EventListeners[listener.EventType][listener.AgentId].Add(listener);
+        ref var listenerSet = ref CollectionsMarshal.GetValueRefOrAddDefault(agentListeners, listener.AgentId, out var agentExists);
+
+        if (!agentExists || listenerSet is null)
+            listenerSet = [];
+
+        listenerSet.Add(listener);
+
+        var slot = GetSlotForEvent(listener.EventType);
+        SyncSlotForAgent(slot, listener.AgentId);
     }
 
     private void UnregisterListenerMethod(AgentLifecycleEventListener listener)
     {
-        if (this.EventListeners.TryGetValue(listener.EventType, out var agentListeners))
+        if (!EventListeners.TryGetValue(listener.EventType, out var agentListeners))
+            return;
+
+        if (!agentListeners.TryGetValue(listener.AgentId, out var listenerSet))
+            return;
+
+        listenerSet.Remove(listener);
+
+        if (listenerSet.Count == 0)
         {
-            if (agentListeners.TryGetValue(listener.AgentId, out var agentListener))
-            {
-                agentListener.Remove(listener);
-            }
+            agentListeners.Remove(listener.AgentId);
+
+            if (agentListeners.Count == 0)
+                EventListeners.Remove(listener.EventType);
         }
+
+        var slot = GetSlotForEvent(listener.EventType);
+        SyncSlotForAgent(slot, listener.AgentId);
+    }
+
+    private void SyncSlotForAgent(AgentVirtualTable.Slot slot, AgentId agentId)
+    {
+        if (agentId == WILDCARD_AGENT_ID)
+        {
+            foreach (var table in TablesByAgent.Values)
+                table.UpdateSlot(slot, HasListenersForSlot(slot, table.AgentId));
+
+            return;
+        }
+
+        if (!TablesById.TryGetValue(agentId, out var agentTable))
+            return;
+
+        agentTable.UpdateSlot(slot, HasListenersForSlot(slot, agentId));
     }
 
     private void ReplaceVirtualTables(AgentModule* agentModule)
     {
-        // Prevent Double Replacement.
-        if (this.areVirtualTablesReplaced)
-        {
+        if (!IsEnabled || areVirtualTablesReplaced)
             return;
-        }
 
-        foreach (var index in Enumerable.Range(0, agentModule->Agents.Length))
-        {
+        for (var index = 0; index < agentModule->Agents.Length; index++)
             try
             {
-                var agentPointer = agentModule->Agents.GetPointer(index);
+                var agent = agentModule->Agents[index].Value;
 
-                if (agentPointer is null)
+                if (agent is null)
                 {
                     Log.Warning("Null Agent Found?");
                     continue;
                 }
 
-                // AgentVirtualTable class handles creating the virtual table, and overriding each of the tracked virtual functions
-                AllocatedTables.Add(new AgentVirtualTable(agentPointer->Value, (AgentId)index, this));
+                if (TablesByAgent.ContainsKey((nint)agent))
+                    continue;
+
+                if (agent->VirtualTable is null || OriginalVirtualTables.ContainsKey((nint)agent->VirtualTable))
+                    continue;
+
+                var agentId = (AgentId)index;
+                var table   = new AgentVirtualTable(agent, agentId, this);
+                TablesByAgent[(nint)agent]                              = table;
+                TablesById[agentId]                                     = table;
+                OriginalVirtualTables[(nint)table.ModifiedVirtualTable] = (nint)table.OriginalVirtualTable;
             }
             catch (Exception e)
             {
-                Log.Error(e, "Exception in AgentLifecycle during ReplaceVirtualTables.");
+                Log.Error(e, "Exception in AgentLifecycle during ReplaceVirtualTables");
             }
-        }
 
-        this.areVirtualTablesReplaced = true;
+        areVirtualTablesReplaced = true;
     }
-}
-
-/// <summary>
-/// Plugin-scoped version of a AgentLifecycle service.
-/// </summary>
-[PluginInterface]
-[ServiceManager.ScopedService]
-#pragma warning disable SA1015
-[ResolveVia<IAgentLifecycle>]
-#pragma warning restore SA1015
-internal class AgentLifecyclePluginScoped : IInternalDisposableService, IAgentLifecycle
-{
-    [ServiceManager.ServiceDependency]
-    private readonly AgentLifecycle agentLifecycleService = Service<AgentLifecycle>.Get();
-
-    private readonly List<AgentLifecycleEventListener> eventListeners = [];
-    private readonly Lock listenerLock = new();
-
-    /// <inheritdoc/>
-    void IInternalDisposableService.DisposeService()
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        foreach (var listener in this.eventListeners)
-        {
-            this.agentLifecycleService.UnregisterListener(listener);
-        }
-    }
-
-    /// <inheritdoc/>
-    public void RegisterListener(AgentEvent eventType, IEnumerable<AgentId> agentIds, IAgentLifecycle.AgentEventDelegate handler)
-    {
-        foreach (var agentId in agentIds)
-        {
-            this.RegisterListener(eventType, agentId, handler);
-        }
-    }
-
-    /// <inheritdoc/>
-    public void RegisterListener(AgentEvent eventType, AgentId agentId, IAgentLifecycle.AgentEventDelegate handler)
-    {
-        var listener = new AgentLifecycleEventListener(eventType, agentId, handler);
-
-        using var scope = this.listenerLock.EnterScope();
-
-        this.eventListeners.Add(listener);
-        this.agentLifecycleService.RegisterListener(listener);
-    }
-
-    /// <inheritdoc/>
-    public void RegisterListener(AgentEvent eventType, IAgentLifecycle.AgentEventDelegate handler)
-    {
-        this.RegisterListener(eventType, (AgentId)uint.MaxValue, handler);
-    }
-
-    /// <inheritdoc/>
-    public void UnregisterListener(AgentEvent eventType, IEnumerable<AgentId> agentIds, IAgentLifecycle.AgentEventDelegate? handler = null)
-    {
-        foreach (var agentId in agentIds)
-        {
-            this.UnregisterListener(eventType, agentId, handler);
-        }
-    }
-
-    /// <inheritdoc/>
-    public void UnregisterListener(AgentEvent eventType, AgentId agentId, IAgentLifecycle.AgentEventDelegate? handler = null)
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        this.eventListeners.RemoveAll(entry =>
-        {
-            if (entry.EventType != eventType) return false;
-            if (entry.AgentId != agentId) return false;
-            if (handler is not null && entry.FunctionDelegate != handler) return false;
-
-            this.agentLifecycleService.UnregisterListener(entry);
-            return true;
-        });
-    }
-
-    /// <inheritdoc/>
-    public void UnregisterListener(AgentEvent eventType, IAgentLifecycle.AgentEventDelegate? handler = null)
-    {
-        this.UnregisterListener(eventType, (AgentId)uint.MaxValue, handler);
-    }
-
-    /// <inheritdoc/>
-    public void UnregisterListener(params IAgentLifecycle.AgentEventDelegate[] handlers)
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        foreach (var handler in handlers)
-        {
-            this.eventListeners.RemoveAll(entry =>
-            {
-                if (entry.FunctionDelegate != handler) return false;
-
-                this.agentLifecycleService.UnregisterListener(entry);
-                return true;
-            });
-        }
-    }
-
-    /// <inheritdoc/>
-    public unsafe nint GetOriginalVirtualTable(nint virtualTableAddress)
-        => (nint)AgentLifecycle.GetOriginalVirtualTable((AgentInterface.AgentInterfaceVirtualTable*)virtualTableAddress);
 }

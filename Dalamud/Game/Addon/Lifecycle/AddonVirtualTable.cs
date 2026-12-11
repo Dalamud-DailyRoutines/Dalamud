@@ -2,738 +2,1262 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-
 using Dalamud.Game.Addon.Events;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Logging.Internal;
-
 using FFXIVClientStructs.FFXIV.Client.System.Memory;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Dalamud.Game.Addon.Lifecycle;
 
 /// <summary>
-/// Represents a class that holds references to an addons original and modified virtual table entries.
+///     Represents a class that holds references to an addons original and modified virtual table entries.
 /// </summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 internal unsafe class AddonVirtualTable : IDisposable
 {
-    // This need to be at minimum the largest virtual table size of all addons
-    // Copying extra entries is not problematic, and is considered safe.
-    private const int VirtualTableEntryCount = 200;
+    private const int VIRTUAL_TABLE_ENTRY_COUNT = 200;
 
-    private const bool EnableLogging = false;
+    private const bool ENABLE_LOGGING = false;
 
     private static readonly ModuleLog Log = new("LifecycleVT");
 
     private readonly AddonLifecycle lifecycleService;
 
-    // Each addon gets its own set of args that are used to mutate the original call when used in pre-calls
-    private readonly AddonSetupArgs setupArgs;
-    private readonly AddonArgs finalizeArgs;
-    private readonly AddonArgs drawArgs;
-    private readonly AddonArgs updateArgs;
-    private readonly AddonRefreshArgs refreshArgs;
+    private readonly AddonSetupArgs           setupArgs;
+    private readonly AddonArgs                finalizeArgs;
+    private readonly AddonArgs                drawArgs;
+    private readonly AddonArgs                updateArgs;
+    private readonly AddonRefreshArgs         refreshArgs;
     private readonly AddonRequestedUpdateArgs requestedUpdateArgs;
-    private readonly AddonReceiveEventArgs receiveEventArgs;
-    private readonly AddonArgs openArgs;
-    private readonly AddonCloseArgs closeArgs;
-    private readonly AddonShowArgs showArgs;
-    private readonly AddonHideArgs hideArgs;
-    private readonly AddonArgs onMoveArgs;
-    private readonly AddonArgs onMouseOverArgs;
-    private readonly AddonArgs onMouseOutArgs;
-    private readonly AddonArgs focusArgs;
-    private readonly AddonFocusChangedArgs focusChangedArgs;
+    private readonly AddonReceiveEventArgs    receiveEventArgs;
+    private readonly AddonArgs                openArgs;
+    private readonly AddonCloseArgs           closeArgs;
+    private readonly AddonShowArgs            showArgs;
+    private readonly AddonHideArgs            hideArgs;
+    private readonly AddonArgs                onMoveArgs;
+    private readonly AddonArgs                onMouseOverArgs;
+    private readonly AddonArgs                onMouseOutArgs;
+    private readonly AddonArgs                focusArgs;
+    private readonly AddonFocusChangedArgs    focusChangedArgs;
 
-    private readonly AtkUnitBase* atkUnitBase;
-
-    // Pinned Function Delegates, as these functions get assigned to an unmanaged virtual table,
-    // the CLR needs to know they are in use, or it will invalidate them causing random crashing.
-    private readonly AtkUnitBase.Delegates.Dtor destructorFunction;
-    private readonly AtkUnitBase.Delegates.OnSetup onSetupFunction;
-    private readonly AtkUnitBase.Delegates.Finalizer finalizerFunction;
-    private readonly AtkUnitBase.Delegates.Draw drawFunction;
-    private readonly AtkUnitBase.Delegates.Update updateFunction;
-    private readonly AtkUnitBase.Delegates.OnRefresh onRefreshFunction;
-    private readonly AtkUnitBase.Delegates.OnRequestedUpdate onRequestedUpdateFunction;
-    private readonly AtkUnitBase.Delegates.ReceiveEvent onReceiveEventFunction;
-    private readonly AtkUnitBase.Delegates.Open openFunction;
-    private readonly AtkUnitBase.Delegates.Close closeFunction;
-    private readonly AtkUnitBase.Delegates.Show showFunction;
-    private readonly AtkUnitBase.Delegates.Hide hideFunction;
-    private readonly AtkUnitBase.Delegates.OnMove onMoveFunction;
-    private readonly AtkUnitBase.Delegates.OnMouseOver onMouseOverFunction;
-    private readonly AtkUnitBase.Delegates.OnMouseOut onMouseOutFunction;
-    private readonly AtkUnitBase.Delegates.Focus focusFunction;
-    private readonly AtkUnitBase.Delegates.OnFocusChange onFocusChangeFunction;
+    private uint activeSlotsMask;
+    private int  disposed;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="AddonVirtualTable"/> class.
+    ///     Initializes a new instance of the <see cref="AddonVirtualTable" /> class.
     /// </summary>
     /// <param name="addon">AtkUnitBase* for the addon to replace the table of.</param>
     /// <param name="lifecycleService">Reference to AddonLifecycle service to callback and invoke listeners.</param>
     internal AddonVirtualTable(AtkUnitBase* addon, AddonLifecycle lifecycleService)
     {
-        this.atkUnitBase = addon;
+        AtkUnitBase           = addon;
         this.lifecycleService = lifecycleService;
+        AddonName             = addon->NameString;
 
-        var addonName = addon->NameString;
+        setupArgs = new AddonSetupArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        finalizeArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        drawArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        updateArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        refreshArgs = new AddonRefreshArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        requestedUpdateArgs = new AddonRequestedUpdateArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        receiveEventArgs = new AddonReceiveEventArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        openArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        closeArgs = new AddonCloseArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        showArgs = new AddonShowArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        hideArgs = new AddonHideArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        onMoveArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        onMouseOverArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        onMouseOutArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        focusArgs = new AddonArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
+        focusChangedArgs = new AddonFocusChangedArgs
+        {
+            Addon     = addon,
+            AddonName = AddonName
+        };
 
-        this.setupArgs = new AddonSetupArgs { Addon = addon, AddonName = addonName };
-        this.finalizeArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.drawArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.updateArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.refreshArgs = new AddonRefreshArgs { Addon = addon, AddonName = addonName };
-        this.requestedUpdateArgs = new AddonRequestedUpdateArgs { Addon = addon, AddonName = addonName };
-        this.receiveEventArgs = new AddonReceiveEventArgs { Addon = addon, AddonName = addonName };
-        this.openArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.closeArgs = new AddonCloseArgs { Addon = addon, AddonName = addonName };
-        this.showArgs = new AddonShowArgs { Addon = addon, AddonName = addonName };
-        this.hideArgs = new AddonHideArgs { Addon = addon, AddonName = addonName };
-        this.onMoveArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.onMouseOverArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.onMouseOutArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.focusArgs = new AddonArgs { Addon = addon, AddonName = addonName };
-        this.focusChangedArgs = new AddonFocusChangedArgs { Addon = addon, AddonName = addonName };
+        OriginalVirtualTable = addon->VirtualTable;
 
-        // Save original virtual table
-        this.OriginalVirtualTable = addon->VirtualTable;
+        var tableSize = (ulong)(sizeof(nint) * VIRTUAL_TABLE_ENTRY_COUNT);
+        ModifiedVirtualTable = (AtkUnitBase.AtkUnitBaseVirtualTable*)IMemorySpace.GetUISpace()->Malloc(tableSize, 8);
+        NativeMemory.Copy(OriginalVirtualTable, ModifiedVirtualTable, (nuint)tableSize);
 
-        // Create copy of original table
-        // Note this will copy any derived/overriden functions that this specific addon has.
-        // Note: currently there are 73 virtual functions, but there's no harm in copying more for when they add new virtual functions to the game
-        this.ModifiedVirtualTable = (AtkUnitBase.AtkUnitBaseVirtualTable*)IMemorySpace.GetUISpace()->Malloc(0x8 * VirtualTableEntryCount, 8);
-        NativeMemory.Copy(addon->VirtualTable, this.ModifiedVirtualTable, 0x8 * VirtualTableEntryCount);
+        ModifiedVirtualTable->Dtor = &OnAddonDestructor;
 
-        // Overwrite the addons existing virtual table with our own
-        addon->VirtualTable = this.ModifiedVirtualTable;
+        SyncAllSlots();
 
-        // Pin each of our listener functions
-        this.destructorFunction = this.OnAddonDestructor;
-        this.onSetupFunction = this.OnAddonSetup;
-        this.finalizerFunction = this.OnAddonFinalize;
-        this.drawFunction = this.OnAddonDraw;
-        this.updateFunction = this.OnAddonUpdate;
-        this.onRefreshFunction = this.OnAddonRefresh;
-        this.onRequestedUpdateFunction = this.OnRequestedUpdate;
-        this.onReceiveEventFunction = this.OnAddonReceiveEvent;
-        this.openFunction = this.OnAddonOpen;
-        this.closeFunction = this.OnAddonClose;
-        this.showFunction = this.OnAddonShow;
-        this.hideFunction = this.OnAddonHide;
-        this.onMoveFunction = this.OnAddonMove;
-        this.onMouseOverFunction = this.OnAddonMouseOver;
-        this.onMouseOutFunction = this.OnAddonMouseOut;
-        this.focusFunction = this.OnAddonFocus;
-        this.onFocusChangeFunction = this.OnAddonFocusChange;
+        Interlocked.Exchange(ref *(nint*)&addon->VirtualTable, (nint)ModifiedVirtualTable);
+    }
 
-        // Overwrite specific virtual table entries
-        this.ModifiedVirtualTable->Dtor = (delegate* unmanaged<AtkUnitBase*, byte, AtkEventListener*>)Marshal.GetFunctionPointerForDelegate(this.destructorFunction);
-        this.ModifiedVirtualTable->OnSetup = (delegate* unmanaged<AtkUnitBase*, uint, AtkValue*, void>)Marshal.GetFunctionPointerForDelegate(this.onSetupFunction);
-        this.ModifiedVirtualTable->Finalizer = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.finalizerFunction);
-        this.ModifiedVirtualTable->Draw = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.drawFunction);
-        this.ModifiedVirtualTable->Update = (delegate* unmanaged<AtkUnitBase*, float, void>)Marshal.GetFunctionPointerForDelegate(this.updateFunction);
-        this.ModifiedVirtualTable->OnRefresh = (delegate* unmanaged<AtkUnitBase*, uint, AtkValue*, bool>)Marshal.GetFunctionPointerForDelegate(this.onRefreshFunction);
-        this.ModifiedVirtualTable->OnRequestedUpdate = (delegate* unmanaged<AtkUnitBase*, NumberArrayData**, StringArrayData**, void>)Marshal.GetFunctionPointerForDelegate(this.onRequestedUpdateFunction);
-        this.ModifiedVirtualTable->ReceiveEvent = (delegate* unmanaged<AtkUnitBase*, AtkEventType, int, AtkEvent*, AtkEventData*, void>)Marshal.GetFunctionPointerForDelegate(this.onReceiveEventFunction);
-        this.ModifiedVirtualTable->Open = (delegate* unmanaged<AtkUnitBase*, uint, bool>)Marshal.GetFunctionPointerForDelegate(this.openFunction);
-        this.ModifiedVirtualTable->Close = (delegate* unmanaged<AtkUnitBase*, bool, bool>)Marshal.GetFunctionPointerForDelegate(this.closeFunction);
-        this.ModifiedVirtualTable->Show = (delegate* unmanaged<AtkUnitBase*, bool, uint, void>)Marshal.GetFunctionPointerForDelegate(this.showFunction);
-        this.ModifiedVirtualTable->Hide = (delegate* unmanaged<AtkUnitBase*, bool, bool, uint, void>)Marshal.GetFunctionPointerForDelegate(this.hideFunction);
-        this.ModifiedVirtualTable->OnMove = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.onMoveFunction);
-        this.ModifiedVirtualTable->OnMouseOver = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.onMouseOverFunction);
-        this.ModifiedVirtualTable->OnMouseOut = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.onMouseOutFunction);
-        this.ModifiedVirtualTable->Focus = (delegate* unmanaged<AtkUnitBase*, void>)Marshal.GetFunctionPointerForDelegate(this.focusFunction);
-        this.ModifiedVirtualTable->OnFocusChange = (delegate* unmanaged<AtkUnitBase*, bool, void>)Marshal.GetFunctionPointerForDelegate(this.onFocusChangeFunction);
+    internal enum Slot
+    {
+        OnSetup,
+        Finalizer,
+        Draw,
+        Update,
+        OnRefresh,
+        OnRequestedUpdate,
+        ReceiveEvent,
+        Open,
+        Close,
+        Show,
+        Hide,
+        OnMove,
+        OnMouseOver,
+        OnMouseOut,
+        Focus,
+        OnFocusChange
     }
 
     /// <summary>
-    /// Gets the original virtual table address for this addon.
+    ///     Gets the addon pointer associated with this virtual table.
     /// </summary>
-    internal AtkUnitBase.AtkUnitBaseVirtualTable* OriginalVirtualTable { get; private set; }
+    internal AtkUnitBase* AtkUnitBase { get; }
 
     /// <summary>
-    /// Gets the modified virtual address for this addon.
+    ///     Gets the cached name of the addon.
+    /// </summary>
+    internal string AddonName { get; }
+
+    /// <summary>
+    ///     Gets the original virtual table address for this addon.
+    /// </summary>
+    internal AtkUnitBase.AtkUnitBaseVirtualTable* OriginalVirtualTable { get; }
+
+    /// <summary>
+    ///     Gets the modified virtual address for this addon.
     /// </summary>
     internal AtkUnitBase.AtkUnitBaseVirtualTable* ModifiedVirtualTable { get; private set; }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Dispose()
     {
-        // Ensure restoration is done atomically.
-        Interlocked.Exchange(ref *(nint*)&this.atkUnitBase->VirtualTable, (nint)this.OriginalVirtualTable);
-        IMemorySpace.Free(this.ModifiedVirtualTable, 0x8 * VirtualTableEntryCount);
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return;
+
+        if (AtkUnitBase is not null)
+            Interlocked.Exchange(ref *(nint*)&AtkUnitBase->VirtualTable, (nint)OriginalVirtualTable);
+
+        FreeModifiedTable();
     }
 
-    private AtkEventListener* OnAddonDestructor(AtkUnitBase* thisPtr, byte freeFlags)
+    internal void SyncAllSlots()
     {
+        UpdateSlot(Slot.OnSetup,           lifecycleService.HasListenersForSlot(Slot.OnSetup,           AddonName));
+        UpdateSlot(Slot.Finalizer,         lifecycleService.HasListenersForSlot(Slot.Finalizer,         AddonName));
+        UpdateSlot(Slot.Draw,              lifecycleService.HasListenersForSlot(Slot.Draw,              AddonName));
+        UpdateSlot(Slot.Update,            lifecycleService.HasListenersForSlot(Slot.Update,            AddonName));
+        UpdateSlot(Slot.OnRefresh,         lifecycleService.HasListenersForSlot(Slot.OnRefresh,         AddonName));
+        UpdateSlot(Slot.OnRequestedUpdate, lifecycleService.HasListenersForSlot(Slot.OnRequestedUpdate, AddonName));
+        UpdateSlot(Slot.ReceiveEvent,      lifecycleService.HasListenersForSlot(Slot.ReceiveEvent,      AddonName));
+        UpdateSlot(Slot.Open,              lifecycleService.HasListenersForSlot(Slot.Open,              AddonName));
+        UpdateSlot(Slot.Close,             lifecycleService.HasListenersForSlot(Slot.Close,             AddonName));
+        UpdateSlot(Slot.Show,              lifecycleService.HasListenersForSlot(Slot.Show,              AddonName));
+        UpdateSlot(Slot.Hide,              lifecycleService.HasListenersForSlot(Slot.Hide,              AddonName));
+        UpdateSlot(Slot.OnMove,            lifecycleService.HasListenersForSlot(Slot.OnMove,            AddonName));
+        UpdateSlot(Slot.OnMouseOver,       lifecycleService.HasListenersForSlot(Slot.OnMouseOver,       AddonName));
+        UpdateSlot(Slot.OnMouseOut,        lifecycleService.HasListenersForSlot(Slot.OnMouseOut,        AddonName));
+        UpdateSlot(Slot.Focus,             lifecycleService.HasListenersForSlot(Slot.Focus,             AddonName));
+        UpdateSlot(Slot.OnFocusChange,     lifecycleService.HasListenersForSlot(Slot.OnFocusChange,     AddonName));
+    }
+
+    internal void UpdateSlot(Slot slot, bool shouldHook)
+    {
+        if (disposed != 0 || ModifiedVirtualTable is null)
+            return;
+
+        var (modSlotAddress, origFn, detourFn) = GetSlotPointers(slot);
+        var modSlotPtr = (nint*)modSlotAddress;
+        var current    = Volatile.Read(ref *modSlotPtr);
+
+        if (current != origFn && current != detourFn)
+            return;
+
+        var target = shouldHook ?
+                         detourFn :
+                         origFn;
+
+        if (current != target)
+            Interlocked.Exchange(ref *modSlotPtr, target);
+    }
+
+    [UnmanagedCallersOnly]
+    private static AtkEventListener* OnAddonDestructor(AtkUnitBase* thisPtr, byte freeFlags)
+    {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return null;
+
         AtkEventListener* result = null;
 
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
+            AddonLifecycle.UnregisterTable(table);
 
             try
             {
-                result = this.OriginalVirtualTable->Dtor(thisPtr, freeFlags);
+                result = table.OriginalVirtualTable->Dtor(thisPtr, freeFlags);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Dtor. This may be a bug in the game or another plugin hooking this method.");
-            }
-
-            if ((freeFlags & 1) == 1)
-            {
-                IMemorySpace.Free(this.ModifiedVirtualTable, 0x8 * VirtualTableEntryCount);
-                AddonLifecycle.AllocatedTables.Remove(this);
+                Log.Error(e, "Caught exception when calling original Addon Dtor. This may be a bug in the game or another plugin hooking this method");
             }
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonDestructor.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonDestructor");
+        }
+        finally
+        {
+            if (Interlocked.Exchange(ref table.disposed, 1) == 0)
+                table.FreeModifiedTable();
         }
 
         return result;
     }
 
-    private void OnAddonSetup(AtkUnitBase* addon, uint valueCount, AtkValue* values)
+    [UnmanagedCallersOnly]
+    private static void OnAddonSetup(AtkUnitBase* addon, uint valueCount, AtkValue* values)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnSetup;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonSetupArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.setupArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.setupArgs.PreventOriginalRequested = false;
-            this.setupArgs.AtkValueCount = valueCount;
-            this.setupArgs.AtkValues = (nint)values;
+            args.PreventOriginalRequested = false;
+            args.AtkValueCount            = valueCount;
+            args.AtkValues                = (nint)values;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreSetup, this.setupArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreSetup, args);
 
-            valueCount = this.setupArgs.AtkValueCount;
-            values = (AtkValue*)this.setupArgs.AtkValues;
+            valueCount = args.AtkValueCount;
+            values     = (AtkValue*)args.AtkValues;
 
             try
             {
-                if (!this.setupArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnSetup(addon, valueCount, values);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnSetup(addon, valueCount, values);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnSetup. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnSetup. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostSetup, this.setupArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostSetup, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonSetup.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonSetup");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonFinalize(AtkUnitBase* thisPtr)
+    [UnmanagedCallersOnly]
+    private static void OnAddonFinalize(AtkUnitBase* thisPtr)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Finalizer;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.finalizeArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.finalizeArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreFinalize, this.finalizeArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreFinalize, args);
 
             try
             {
-                if (!this.finalizeArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Finalizer(thisPtr);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Finalizer(thisPtr);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Finalizer. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Finalizer. This may be a bug in the game or another plugin hooking this method");
             }
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFinalize.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFinalize");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonDraw(AtkUnitBase* addon)
+    [UnmanagedCallersOnly]
+    private static void OnAddonDraw(AtkUnitBase* addon)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Draw;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.drawArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.drawArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreDraw, this.drawArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreDraw, args);
 
             try
             {
-                if (!this.drawArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Draw(addon);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Draw(addon);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Draw. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Draw. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostDraw, this.drawArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostDraw, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonDraw.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonDraw");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonUpdate(AtkUnitBase* addon, float delta)
+    [UnmanagedCallersOnly]
+    private static void OnAddonUpdate(AtkUnitBase* addon, float delta)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Update;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.updateArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.updateArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreUpdate, this.updateArgs);
-
-            // Note: Do not pass or allow manipulation of delta.
-            // It's realistically not something that should be needed.
-            // And even if someone does, they are encouraged to hook Update themselves.
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreUpdate, args);
 
             try
             {
-                if (!this.updateArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Update(addon, delta);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Update(addon, delta);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Update. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Update. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostUpdate, this.updateArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostUpdate, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonUpdate.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonUpdate");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private bool OnAddonRefresh(AtkUnitBase* addon, uint valueCount, AtkValue* values)
+    [UnmanagedCallersOnly]
+    private static byte OnAddonRefresh(AtkUnitBase* addon, uint valueCount, AtkValue* values)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return 0;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnRefresh;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonRefreshArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.refreshArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         var result = false;
 
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.refreshArgs.PreventOriginalRequested = false;
-            this.refreshArgs.AtkValueCount = valueCount;
-            this.refreshArgs.AtkValues = (nint)values;
+            args.PreventOriginalRequested = false;
+            args.AtkValueCount            = valueCount;
+            args.AtkValues                = (nint)values;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreRefresh, this.refreshArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreRefresh, args);
 
-            valueCount = this.refreshArgs.AtkValueCount;
-            values = (AtkValue*)this.refreshArgs.AtkValues;
+            valueCount = args.AtkValueCount;
+            values     = (AtkValue*)args.AtkValues;
 
             try
             {
-                if (!this.refreshArgs.PreventOriginalRequested)
-                {
-                    result = this.OriginalVirtualTable->OnRefresh(addon, valueCount, values);
-                }
+                if (!args.PreventOriginalRequested)
+                    result = table.OriginalVirtualTable->OnRefresh(addon, valueCount, values);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnRefresh. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnRefresh. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostRefresh, this.refreshArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostRefresh, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonRefresh.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonRefresh");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
 
-        return result;
+        return result ?
+                   (byte)1 :
+                   (byte)0;
     }
 
-    private void OnRequestedUpdate(AtkUnitBase* addon, NumberArrayData** numberArrayData, StringArrayData** stringArrayData)
+    [UnmanagedCallersOnly]
+    private static void OnRequestedUpdate(AtkUnitBase* addon, NumberArrayData** numberArrayData, StringArrayData** stringArrayData)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnRequestedUpdate;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonRequestedUpdateArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.requestedUpdateArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.requestedUpdateArgs.PreventOriginalRequested = false;
-            this.requestedUpdateArgs.NumberArrayData = (nint)numberArrayData;
-            this.requestedUpdateArgs.StringArrayData = (nint)stringArrayData;
+            args.PreventOriginalRequested = false;
+            args.NumberArrayData          = (nint)numberArrayData;
+            args.StringArrayData          = (nint)stringArrayData;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreRequestedUpdate, this.requestedUpdateArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreRequestedUpdate, args);
 
-            numberArrayData = (NumberArrayData**)this.requestedUpdateArgs.NumberArrayData;
-            stringArrayData = (StringArrayData**)this.requestedUpdateArgs.StringArrayData;
+            numberArrayData = (NumberArrayData**)args.NumberArrayData;
+            stringArrayData = (StringArrayData**)args.StringArrayData;
 
             try
             {
-                if (!this.requestedUpdateArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnRequestedUpdate(addon, numberArrayData, stringArrayData);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnRequestedUpdate(addon, numberArrayData, stringArrayData);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnRequestedUpdate. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnRequestedUpdate. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostRequestedUpdate, this.requestedUpdateArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostRequestedUpdate, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnRequestedUpdate.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnRequestedUpdate");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonReceiveEvent(AtkUnitBase* addon, AtkEventType eventType, int eventParam, AtkEvent* atkEvent, AtkEventData* atkEventData)
+    [UnmanagedCallersOnly]
+    private static void OnAddonReceiveEvent(AtkUnitBase* addon, AtkEventType eventType, int eventParam, AtkEvent* atkEvent, AtkEventData* atkEventData)
     {
+        if (!AddonLifecycle.TryGetTable(addon, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.ReceiveEvent;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonReceiveEventArgs
+                       {
+                           Addon     = addon,
+                           AddonName = table.AddonName
+                       } :
+                       table.receiveEventArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.receiveEventArgs.PreventOriginalRequested = false;
-            this.receiveEventArgs.AtkEventType = (AddonEventType)eventType;
-            this.receiveEventArgs.EventParam = eventParam;
-            this.receiveEventArgs.AtkEvent = (IntPtr)atkEvent;
-            this.receiveEventArgs.AtkEventData = (nint)atkEventData;
+            args.PreventOriginalRequested = false;
+            args.AtkEventType             = (AddonEventType)eventType;
+            args.EventParam               = eventParam;
+            args.AtkEvent                 = (nint)atkEvent;
+            args.AtkEventData             = (nint)atkEventData;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreReceiveEvent, this.receiveEventArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreReceiveEvent, args);
 
-            eventType = (AtkEventType)this.receiveEventArgs.AtkEventType;
-            eventParam = this.receiveEventArgs.EventParam;
-            atkEvent = (AtkEvent*)this.receiveEventArgs.AtkEvent;
-            atkEventData = (AtkEventData*)this.receiveEventArgs.AtkEventData;
+            eventType    = (AtkEventType)args.AtkEventType;
+            eventParam   = args.EventParam;
+            atkEvent     = (AtkEvent*)args.AtkEvent;
+            atkEventData = (AtkEventData*)args.AtkEventData;
 
             try
             {
-                if (!this.receiveEventArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->ReceiveEvent(addon, eventType, eventParam, atkEvent, atkEventData);
-                }
-                else
-                {
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->ReceiveEvent(addon, eventType, eventParam, atkEvent, atkEventData);
+                else if (atkEvent is not null)
                     atkEvent->SetEventIsHandled();
-                }
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon ReceiveEvent. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon ReceiveEvent. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostReceiveEvent, this.receiveEventArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostReceiveEvent, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonReceiveEvent.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonReceiveEvent");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private bool OnAddonOpen(AtkUnitBase* thisPtr, uint depthLayer)
+    [UnmanagedCallersOnly]
+    private static byte OnAddonOpen(AtkUnitBase* thisPtr, uint depthLayer)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return 0;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Open;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.openArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         var result = false;
 
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.openArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreOpen, this.openArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreOpen, args);
 
             try
             {
-                if (!this.openArgs.PreventOriginalRequested)
-                {
-                    result = this.OriginalVirtualTable->Open(thisPtr, depthLayer);
-                }
+                if (!args.PreventOriginalRequested)
+                    result = table.OriginalVirtualTable->Open(thisPtr, depthLayer);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Open. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Open. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostOpen, this.openArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostOpen, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonOpen.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonOpen");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
 
-        return result;
+        return result ?
+                   (byte)1 :
+                   (byte)0;
     }
 
-    private bool OnAddonClose(AtkUnitBase* thisPtr, bool fireCallback)
+    [UnmanagedCallersOnly]
+    private static byte OnAddonClose(AtkUnitBase* thisPtr, byte fireCallback)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return 0;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Close;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonCloseArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.closeArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         var result = false;
 
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.closeArgs.PreventOriginalRequested = false;
-            this.closeArgs.FireCallback = fireCallback;
+            args.PreventOriginalRequested = false;
+            args.FireCallback             = fireCallback != 0;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreClose, this.closeArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreClose, args);
 
-            fireCallback = this.closeArgs.FireCallback;
+            var shouldFireCallback = args.FireCallback;
 
             try
             {
-                if (!this.closeArgs.PreventOriginalRequested)
-                {
-                    result = this.OriginalVirtualTable->Close(thisPtr, fireCallback);
-                }
+                if (!args.PreventOriginalRequested)
+                    result = table.OriginalVirtualTable->Close(thisPtr, shouldFireCallback);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Close. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Close. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostClose, this.closeArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostClose, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonClose.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonClose");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
 
-        return result;
+        return result ?
+                   (byte)1 :
+                   (byte)0;
     }
 
-    private void OnAddonShow(AtkUnitBase* thisPtr, bool silenceOpenSoundEffect, uint unsetShowHideFlags)
+    [UnmanagedCallersOnly]
+    private static void OnAddonShow(AtkUnitBase* thisPtr, byte silenceOpenSoundEffect, uint unsetShowHideFlags)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Show;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonShowArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.showArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.showArgs.PreventOriginalRequested = false;
-            this.showArgs.SilenceOpenSoundEffect = silenceOpenSoundEffect;
-            this.showArgs.UnsetShowHideFlags = unsetShowHideFlags;
+            args.PreventOriginalRequested = false;
+            args.SilenceOpenSoundEffect   = silenceOpenSoundEffect != 0;
+            args.UnsetShowHideFlags       = unsetShowHideFlags;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreShow, this.showArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreShow, args);
 
-            silenceOpenSoundEffect = this.showArgs.SilenceOpenSoundEffect;
-            unsetShowHideFlags = this.showArgs.UnsetShowHideFlags;
+            var shouldSilence = args.SilenceOpenSoundEffect;
+            unsetShowHideFlags = args.UnsetShowHideFlags;
 
             try
             {
-                if (!this.showArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Show(thisPtr, silenceOpenSoundEffect, unsetShowHideFlags);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Show(thisPtr, shouldSilence, unsetShowHideFlags);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Show. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Show. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostShow, this.showArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostShow, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonShow.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonShow");
         }
-    }
-
-    private void OnAddonHide(AtkUnitBase* thisPtr, bool unkBool, bool callHideCallback, uint setShowHideFlags)
-    {
-        try
+        finally
         {
-            this.LogEvent(EnableLogging);
-
-            this.hideArgs.PreventOriginalRequested = false;
-            this.hideArgs.UnknownBool = unkBool;
-            this.hideArgs.CallHideCallback = callHideCallback;
-            this.hideArgs.SetShowHideFlags = setShowHideFlags;
-
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreHide, this.hideArgs);
-
-            unkBool = this.hideArgs.UnknownBool;
-            callHideCallback = this.hideArgs.CallHideCallback;
-            setShowHideFlags = this.hideArgs.SetShowHideFlags;
-
-            try
-            {
-                if (!this.hideArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Hide(thisPtr, unkBool, callHideCallback, setShowHideFlags);
-                }
-            }
-            catch (Exception e)
-            {
-                Log.Error(e, "Caught exception when calling original Addon Hide. This may be a bug in the game or another plugin hooking this method.");
-            }
-
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostHide, this.hideArgs);
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonHide.");
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonMove(AtkUnitBase* thisPtr)
+    [UnmanagedCallersOnly]
+    private static void OnAddonHide(AtkUnitBase* thisPtr, byte unkBool, byte callHideCallback, uint setShowHideFlags)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Hide;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonHideArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.hideArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.onMoveArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
+            args.UnknownBool              = unkBool          != 0;
+            args.CallHideCallback         = callHideCallback != 0;
+            args.SetShowHideFlags         = setShowHideFlags;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreMove, this.onMoveArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreHide, args);
+
+            var shouldUnkBool          = args.UnknownBool;
+            var shouldCallHideCallback = args.CallHideCallback;
+            setShowHideFlags = args.SetShowHideFlags;
 
             try
             {
-                if (!this.onMoveArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnMove(thisPtr);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Hide(thisPtr, shouldUnkBool, shouldCallHideCallback, setShowHideFlags);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnMove. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Hide. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostMove, this.onMoveArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostHide, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMove.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonHide");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonMouseOver(AtkUnitBase* thisPtr)
+    [UnmanagedCallersOnly]
+    private static void OnAddonMove(AtkUnitBase* thisPtr)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnMove;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.onMoveArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.onMouseOverArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreMouseOver, this.onMouseOverArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreMove, args);
 
             try
             {
-                if (!this.onMouseOverArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnMouseOver(thisPtr);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnMove(thisPtr);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnMouseOver. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnMove. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostMouseOver, this.onMouseOverArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostMove, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMouseOver.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMove");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonMouseOut(AtkUnitBase* thisPtr)
+    [UnmanagedCallersOnly]
+    private static void OnAddonMouseOver(AtkUnitBase* thisPtr)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnMouseOver;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.onMouseOverArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.onMouseOutArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreMouseOut, this.onMouseOutArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreMouseOver, args);
 
             try
             {
-                if (!this.onMouseOutArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnMouseOut(thisPtr);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnMouseOver(thisPtr);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnMouseOut. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnMouseOver. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostMouseOut, this.onMouseOutArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostMouseOver, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMouseOut.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMouseOver");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonFocus(AtkUnitBase* thisPtr)
+    [UnmanagedCallersOnly]
+    private static void OnAddonMouseOut(AtkUnitBase* thisPtr)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnMouseOut;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.onMouseOutArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.focusArgs.PreventOriginalRequested = false;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreFocus, this.focusArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreMouseOut, args);
 
             try
             {
-                if (!this.focusArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->Focus(thisPtr);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnMouseOut(thisPtr);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon Focus. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon OnMouseOut. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostFocus, this.focusArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostMouseOut, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFocus.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonMouseOut");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
         }
     }
 
-    private void OnAddonFocusChange(AtkUnitBase* thisPtr, bool isFocused)
+    [UnmanagedCallersOnly]
+    private static void OnAddonFocus(AtkUnitBase* thisPtr)
     {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.Focus;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.focusArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
         try
         {
-            this.LogEvent(EnableLogging);
+            table.LogEvent(ENABLE_LOGGING);
 
-            this.focusChangedArgs.PreventOriginalRequested = false;
-            this.focusChangedArgs.ShouldFocus = isFocused;
+            args.PreventOriginalRequested = false;
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PreFocusChanged, this.focusChangedArgs);
-
-            isFocused = this.focusChangedArgs.ShouldFocus;
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreFocus, args);
 
             try
             {
-                if (!this.focusChangedArgs.PreventOriginalRequested)
-                {
-                    this.OriginalVirtualTable->OnFocusChange(thisPtr, isFocused);
-                }
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->Focus(thisPtr);
             }
             catch (Exception e)
             {
-                Log.Error(e, "Caught exception when calling original Addon OnFocusChanged. This may be a bug in the game or another plugin hooking this method.");
+                Log.Error(e, "Caught exception when calling original Addon Focus. This may be a bug in the game or another plugin hooking this method");
             }
 
-            this.lifecycleService.InvokeListenersSafely(AddonEvent.PostFocusChanged, this.focusChangedArgs);
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostFocus, args);
         }
         catch (Exception e)
         {
-            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFocusChange.");
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFocus");
         }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnAddonFocusChange(AtkUnitBase* thisPtr, byte isFocused)
+    {
+        if (!AddonLifecycle.TryGetTable(thisPtr, out var table))
+            return;
+
+        const uint SLOT_BIT    = 1u << (int)Slot.OnFocusChange;
+        var        isReentrant = (table.activeSlotsMask & SLOT_BIT) != 0;
+        var args = isReentrant ?
+                       new AddonFocusChangedArgs
+                       {
+                           Addon     = thisPtr,
+                           AddonName = table.AddonName
+                       } :
+                       table.focusChangedArgs;
+
+        if (!isReentrant)
+            table.activeSlotsMask |= SLOT_BIT;
+
+        try
+        {
+            table.LogEvent(ENABLE_LOGGING);
+
+            args.PreventOriginalRequested = false;
+            args.ShouldFocus              = isFocused != 0;
+
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PreFocusChanged, args);
+
+            var shouldFocus = args.ShouldFocus;
+
+            try
+            {
+                if (!args.PreventOriginalRequested)
+                    table.OriginalVirtualTable->OnFocusChange(thisPtr, shouldFocus);
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "Caught exception when calling original Addon OnFocusChanged. This may be a bug in the game or another plugin hooking this method");
+            }
+
+            table.lifecycleService.InvokeListenersSafely(AddonEvent.PostFocusChanged, args);
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Caught exception from Dalamud when attempting to process OnAddonFocusChange");
+        }
+        finally
+        {
+            if (!isReentrant)
+                table.activeSlotsMask &= ~SLOT_BIT;
+        }
+    }
+
+    private readonly record struct SlotPointers
+    (
+        nint ModSlotAddress,
+        nint OriginalFunction,
+        nint DetourFunction
+    );
+
+    private SlotPointers GetSlotPointers(Slot slot)
+    {
+        var mod = ModifiedVirtualTable;
+
+        return slot switch
+        {
+            Slot.OnSetup => new SlotPointers
+            (
+                (nint)(&mod->OnSetup),
+                (nint)OriginalVirtualTable->OnSetup,
+                (nint)(delegate* unmanaged<AtkUnitBase*, uint, AtkValue*, void>)&OnAddonSetup
+            ),
+            Slot.Finalizer => new SlotPointers
+            (
+                (nint)(&mod->Finalizer),
+                (nint)OriginalVirtualTable->Finalizer,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonFinalize
+            ),
+            Slot.Draw => new SlotPointers
+            (
+                (nint)(&mod->Draw),
+                (nint)OriginalVirtualTable->Draw,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonDraw
+            ),
+            Slot.Update => new SlotPointers
+            (
+                (nint)(&mod->Update),
+                (nint)OriginalVirtualTable->Update,
+                (nint)(delegate* unmanaged<AtkUnitBase*, float, void>)&OnAddonUpdate
+            ),
+            Slot.OnRefresh => new SlotPointers
+            (
+                (nint)(&mod->OnRefresh),
+                (nint)OriginalVirtualTable->OnRefresh,
+                (nint)(delegate* unmanaged<AtkUnitBase*, uint, AtkValue*, byte>)&OnAddonRefresh
+            ),
+            Slot.OnRequestedUpdate => new SlotPointers
+            (
+                (nint)(&mod->OnRequestedUpdate),
+                (nint)OriginalVirtualTable->OnRequestedUpdate,
+                (nint)(delegate* unmanaged<AtkUnitBase*, NumberArrayData**, StringArrayData**, void>)&OnRequestedUpdate
+            ),
+            Slot.ReceiveEvent => new SlotPointers
+            (
+                (nint)(&mod->ReceiveEvent),
+                (nint)OriginalVirtualTable->ReceiveEvent,
+                (nint)(delegate* unmanaged<AtkUnitBase*, AtkEventType, int, AtkEvent*, AtkEventData*, void>)&OnAddonReceiveEvent
+            ),
+            Slot.Open => new SlotPointers
+            (
+                (nint)(&mod->Open),
+                (nint)OriginalVirtualTable->Open,
+                (nint)(delegate* unmanaged<AtkUnitBase*, uint, byte>)&OnAddonOpen
+            ),
+            Slot.Close => new SlotPointers
+            (
+                (nint)(&mod->Close),
+                (nint)OriginalVirtualTable->Close,
+                (nint)(delegate* unmanaged<AtkUnitBase*, byte, byte>)&OnAddonClose
+            ),
+            Slot.Show => new SlotPointers
+            (
+                (nint)(&mod->Show),
+                (nint)OriginalVirtualTable->Show,
+                (nint)(delegate* unmanaged<AtkUnitBase*, byte, uint, void>)&OnAddonShow
+            ),
+            Slot.Hide => new SlotPointers
+            (
+                (nint)(&mod->Hide),
+                (nint)OriginalVirtualTable->Hide,
+                (nint)(delegate* unmanaged<AtkUnitBase*, byte, byte, uint, void>)&OnAddonHide
+            ),
+            Slot.OnMove => new SlotPointers
+            (
+                (nint)(&mod->OnMove),
+                (nint)OriginalVirtualTable->OnMove,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonMove
+            ),
+            Slot.OnMouseOver => new SlotPointers
+            (
+                (nint)(&mod->OnMouseOver),
+                (nint)OriginalVirtualTable->OnMouseOver,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonMouseOver
+            ),
+            Slot.OnMouseOut => new SlotPointers
+            (
+                (nint)(&mod->OnMouseOut),
+                (nint)OriginalVirtualTable->OnMouseOut,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonMouseOut
+            ),
+            Slot.Focus => new SlotPointers
+            (
+                (nint)(&mod->Focus),
+                (nint)OriginalVirtualTable->Focus,
+                (nint)(delegate* unmanaged<AtkUnitBase*, void>)&OnAddonFocus
+            ),
+            Slot.OnFocusChange => new SlotPointers
+            (
+                (nint)(&mod->OnFocusChange),
+                (nint)OriginalVirtualTable->OnFocusChange,
+                (nint)(delegate* unmanaged<AtkUnitBase*, byte, void>)&OnAddonFocusChange
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null)
+        };
+    }
+
+    private void FreeModifiedTable()
+    {
+        var table = ModifiedVirtualTable;
+
+        if (table is null)
+            return;
+
+        ModifiedVirtualTable = null;
+        IMemorySpace.Free(table, (ulong)(sizeof(nint) * VIRTUAL_TABLE_ENTRY_COUNT));
     }
 
     [Conditional("DEBUG")]
@@ -741,11 +1265,10 @@ internal unsafe class AddonVirtualTable : IDisposable
     {
         if (loggingEnabled)
         {
-            // Manually disable the really spammy log events, you can comment this out if you need to debug them.
             if (caller is "OnAddonUpdate" or "OnAddonDraw" or "OnAddonReceiveEvent" or "OnRequestedUpdate")
                 return;
 
-            Log.Debug($"[{caller}]: {this.atkUnitBase->NameString}");
+            Log.Debug("[{Caller}]: {AddonName}", caller, AddonName);
         }
     }
 }
