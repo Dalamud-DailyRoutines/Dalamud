@@ -60,6 +60,11 @@ public class Localization : IServiceType
     public CultureInfo DalamudLanguageCultureInfo { get; private set; }
 
     /// <summary>
+    /// Gets the language code of the currently loaded localization.
+    /// </summary>
+    internal string CurrentLanguageCode { get; private set; } = FallbackLangCode;
+
+    /// <summary>
     /// Gets an instance of <see cref="CultureInfo"/> that corresponds to a Dalamud <paramref name="langCode"/>.
     /// </summary>
     /// <param name="langCode">The language code which should be in <see cref="ApplicableLangCodes"/>.</param>
@@ -190,6 +195,8 @@ public class Localization : IServiceType
 
     private void InvokeLocalizationChanged(string langCode, Action restoreLocalization)
     {
+        this.CurrentLanguageCode = langCode;
+
         foreach (var d in Delegate.EnumerateInvocationList(this.LocalizationChanged))
         {
             try

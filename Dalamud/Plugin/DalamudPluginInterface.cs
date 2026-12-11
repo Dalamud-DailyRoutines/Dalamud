@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -38,6 +37,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     private readonly LocalPlugin plugin;
     private readonly PluginConfigurations configs;
     private readonly UiBuilder uiBuilder;
+    private readonly Localization localization;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DalamudPluginInterface"/> class.
@@ -52,7 +52,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
         this.plugin = plugin;
         var configuration = Service<DalamudConfiguration>.Get();
         var dataManager = Service<DataManager>.Get();
-        var localization = Service<Localization>.Get();
+        this.localization = Service<Localization>.Get();
 
         this.UiBuilder = this.uiBuilder = new(plugin, plugin.Name);
 
@@ -66,20 +66,8 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
 
         this.GeneralChatType = configuration.GeneralChatType;
         this.Sanitizer = new Sanitizer(dataManager.Language);
-        if (configuration.LanguageOverride != null)
-        {
-            this.UiLanguage = configuration.LanguageOverride;
-        }
-        else
-        {
-            var currentUiLang = CultureInfo.CurrentUICulture;
-            if (Localization.ApplicableLangCodes.Any(langCode => currentUiLang.TwoLetterISOLanguageName == langCode))
-                this.UiLanguage = currentUiLang.TwoLetterISOLanguageName;
-            else
-                this.UiLanguage = "en";
-        }
 
-        localization.LocalizationChanged += this.OnLocalizationChanged;
+        this.localization.LocalizationChanged += this.OnLocalizationChanged;
         configuration.DalamudConfigurationSaved += this.OnDalamudConfigurationSaved;
 
         // Clone manifest, fixup testing fields we moved
@@ -161,7 +149,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public bool AllowSeasonalEvents => Service<DalamudConfiguration>.Get().AllowSeasonalEvents;
 
     /// <inheritdoc/>
-    public string UiLanguage { get; private set; }
+    public string UiLanguage => this.localization.CurrentLanguageCode;
 
     /// <inheritdoc/>
     public ISanitizer Sanitizer { get; }
@@ -450,7 +438,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public void Dispose()
     {
         Service<ChatGui>.Get().RemoveChatLinkHandler(this.plugin.InternalName);
-        Service<Localization>.Get().LocalizationChanged -= this.OnLocalizationChanged;
+        this.localization.LocalizationChanged -= this.OnLocalizationChanged;
         Service<DalamudConfiguration>.Get().DalamudConfigurationSaved -= this.OnDalamudConfigurationSaved;
         this.uiBuilder.DisposeInternal();
     }
@@ -476,8 +464,6 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
 
     private void OnLocalizationChanged(string langCode)
     {
-        this.UiLanguage = langCode;
-
         foreach (var action in Delegate.EnumerateInvocationList(this.LanguageChanged))
         {
             try
