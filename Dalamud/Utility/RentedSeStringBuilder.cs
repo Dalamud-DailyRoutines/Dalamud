@@ -1,8 +1,8 @@
 using System.Net;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Text;
 
+using Dalamud.Excel.Sheets;
 using Dalamud.Game.Text;
 
 using Lumina.Text;
@@ -89,12 +89,6 @@ public readonly struct RentedSeStringBuilder() : IResettable, IDisposable
     /// <inheritdoc cref="SeStringBuilder.Append(string?,int,int)"/>
     public SeStringBuilder Append(string? value, int startIndex, int count) => this.Builder.Append(value, startIndex, count);
 
-    /// <inheritdoc cref="SeStringBuilder.Append(SeStringBuilder.SeStringInterpolatedStringHandler)"/>
-    public SeStringBuilder Append([InterpolatedStringHandlerArgument("")] SeStringBuilder.SeStringInterpolatedStringHandler handler) => this.Builder.Append(handler);
-
-    /// <inheritdoc cref="SeStringBuilder.Append(IFormatProvider?,SeStringBuilder.SeStringInterpolatedStringHandler)"/>
-    public SeStringBuilder Append(IFormatProvider? provider, [InterpolatedStringHandlerArgument(["", "provider"])] SeStringBuilder.SeStringInterpolatedStringHandler handler) => this.Builder.Append(provider, handler);
-
     /// <inheritdoc cref="SeStringBuilder.Append(ReadOnlySpan{byte})"/>
     public SeStringBuilder Append(ReadOnlySpan<byte> value) => this.Builder.Append(value);
 
@@ -173,12 +167,6 @@ public readonly struct RentedSeStringBuilder() : IResettable, IDisposable
 
     /// <inheritdoc cref="SeStringBuilder.AppendLine(string?,int,int)"/>
     public SeStringBuilder AppendLine(string? value, int startIndex, int count) => this.Builder.AppendLine(value, startIndex, count);
-
-    /// <inheritdoc cref="SeStringBuilder.AppendLine(SeStringBuilder.SeStringInterpolatedStringHandler)"/>
-    public SeStringBuilder AppendLine([InterpolatedStringHandlerArgument("")] SeStringBuilder.SeStringInterpolatedStringHandler handler) => this.Builder.AppendLine(handler);
-
-    /// <inheritdoc cref="SeStringBuilder.AppendLine(IFormatProvider?,SeStringBuilder.SeStringInterpolatedStringHandler)"/>
-    public SeStringBuilder AppendLine(IFormatProvider? provider, [InterpolatedStringHandlerArgument(["", "provider"])] SeStringBuilder.SeStringInterpolatedStringHandler handler) => this.Builder.AppendLine(provider, handler);
 
     /// <inheritdoc cref="SeStringBuilder.AppendLine(ReadOnlySpan{byte})"/>
     public SeStringBuilder AppendLine(ReadOnlySpan<byte> value) => this.Builder.AppendLine(value);
@@ -552,6 +540,31 @@ public readonly struct RentedSeStringBuilder() : IResettable, IDisposable
 
     /// <inheritdoc cref="SeStringBuilder.AppendIcon(uint)"/>
     public SeStringBuilder AppendIcon(BitmapFontIcon icon) => this.Builder.AppendIcon(icon);
+
+    #endregion
+
+    #region Dalamud\Utility\SeStringBuilderExtensions.cs
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushDalamudLink(SeStringBuilder, uint, string, int, int, string)"/>
+    public SeStringBuilder PushDalamudLink(uint commandId, string pluginName, int extra1, int extra2, string extraString) => this.Builder.PushDalamudLink(commandId, pluginName, extra1, extra2, extraString);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushDalamudLink(SeStringBuilder, DalamudLinkPayload)"/>
+    public SeStringBuilder PushDalamudLink(DalamudLinkPayload payload) => this.Builder.PushDalamudLink(payload);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ReadOnlySeString)"/>
+    public SeStringBuilder PushItemLink(uint itemId, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(itemId, displayNameOverride);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ItemKind, ReadOnlySeString)"/>
+    public SeStringBuilder PushItemLink(uint baseItemId, ItemKind itemKind, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(baseItemId, itemKind, displayNameOverride);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, Item, bool, ReadOnlySeString)"/>
+    public SeStringBuilder PushItemLink(Item item, bool isHq, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(item, isHq, displayNameOverride);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushPartyFinderLink(SeStringBuilder, uint, string, bool)"/>
+    public SeStringBuilder PushPartyFinderLink(uint listingId, string recruiterName, bool isCrossWorld = false) => this.Builder.PushPartyFinderLink(listingId, recruiterName, isCrossWorld);
+
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushPartyFinderSearchConditionsLink(SeStringBuilder, string)"/>
+    public SeStringBuilder PushPartyFinderSearchConditionsLink(string message) => this.Builder.PushPartyFinderSearchConditionsLink(message);
 
     #endregion
 }

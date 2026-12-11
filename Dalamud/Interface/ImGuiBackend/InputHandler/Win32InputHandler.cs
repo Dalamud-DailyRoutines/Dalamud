@@ -16,10 +16,11 @@ using ERROR = TerraFX.Interop.Windows.ERROR;
 namespace Dalamud.Interface.ImGuiBackend.InputHandler;
 
 /// <summary>
-/// An implementation of <see cref="IImGuiInputHandler"/>, using Win32 APIs.<br />
-/// Largely a port of https://github.com/ocornut/imgui/blob/master/examples/imgui_impl_win32.cpp,
-/// though some changes and wndproc hooking.
+///     An implementation of <see cref="IImGuiInputHandler" />, using Win32 APIs.<br />
+///     Largely a port of https://github.com/ocornut/imgui/blob/master/examples/imgui_impl_win32.cpp,
+///     though some changes and wndproc hooking.
 /// </summary>
+/// REGION TODO: 国服特供一大堆性能与安全性优化。
 [SuppressMessage
 (
     "StyleCop.CSharp.LayoutRules",
@@ -39,6 +40,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
     private ViewportHandler viewportHandler;
 
     private int  mouseButtonsDown;
+    private uint lastMouseHoveredViewport;
     private bool mouseTracked;
     private long lastTime;
 
@@ -47,7 +49,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
     private bool disposedValue;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Win32InputHandler"/> class.
+    ///     Initializes a new instance of the <see cref="Win32InputHandler" /> class.
     /// </summary>
     /// <param name="hWnd">The window handle.</param>
     public Win32InputHandler(HWND hWnd)
@@ -60,7 +62,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
         // hook wndproc
         // have to hold onto the delegate to keep it in memory for unmanaged code
-        this.wndProcDelegate = this.WndProcDetour;
+        wndProcDelegate = WndProcDetour;
 
         io.BackendFlags |= ImGuiBackendFlags.HasMouseCursors      |
                            ImGuiBackendFlags.HasSetMousePos       |
@@ -68,26 +70,26 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                            ImGuiBackendFlags.PlatformHasViewports |
                            ImGuiBackendFlags.HasMouseHoveredViewport;
 
-        this.platformNamePtr           = Marshal.StringToHGlobalAnsi("imgui_impl_win32_c#");
-        io.Handle->BackendPlatformName = (byte*)this.platformNamePtr;
+        platformNamePtr                = Marshal.StringToHGlobalAnsi("imgui_impl_win32_c#");
+        io.Handle->BackendPlatformName = (byte*)platformNamePtr;
 
         var mainViewport                                             = ImGui.GetMainViewport();
         mainViewport.PlatformHandle = mainViewport.PlatformHandleRaw = hWnd;
         if (io.ConfigFlags.HasFlag(ImGuiConfigFlags.ViewportsEnable))
-            this.viewportHandler = new(this);
+            viewportHandler = new(this);
 
-        this.cursors                                   = new HCURSOR[9];
-        this.cursors[(int)ImGuiMouseCursor.Arrow]      = LoadCursorW(default, IDC.IDC_ARROW);
-        this.cursors[(int)ImGuiMouseCursor.TextInput]  = LoadCursorW(default, IDC.IDC_IBEAM);
-        this.cursors[(int)ImGuiMouseCursor.ResizeAll]  = LoadCursorW(default, IDC.IDC_SIZEALL);
-        this.cursors[(int)ImGuiMouseCursor.ResizeEw]   = LoadCursorW(default, IDC.IDC_SIZEWE);
-        this.cursors[(int)ImGuiMouseCursor.ResizeNs]   = LoadCursorW(default, IDC.IDC_SIZENS);
-        this.cursors[(int)ImGuiMouseCursor.ResizeNesw] = LoadCursorW(default, IDC.IDC_SIZENESW);
-        this.cursors[(int)ImGuiMouseCursor.ResizeNwse] = LoadCursorW(default, IDC.IDC_SIZENWSE);
-        this.cursors[(int)ImGuiMouseCursor.Hand]       = LoadCursorW(default, IDC.IDC_HAND);
-        this.cursors[(int)ImGuiMouseCursor.NotAllowed] = LoadCursorW(default, IDC.IDC_NO);
+        cursors                                   = new HCURSOR[9];
+        cursors[(int)ImGuiMouseCursor.Arrow]      = LoadCursorW(default, IDC.IDC_ARROW);
+        cursors[(int)ImGuiMouseCursor.TextInput]  = LoadCursorW(default, IDC.IDC_IBEAM);
+        cursors[(int)ImGuiMouseCursor.ResizeAll]  = LoadCursorW(default, IDC.IDC_SIZEALL);
+        cursors[(int)ImGuiMouseCursor.ResizeEw]   = LoadCursorW(default, IDC.IDC_SIZEWE);
+        cursors[(int)ImGuiMouseCursor.ResizeNs]   = LoadCursorW(default, IDC.IDC_SIZENS);
+        cursors[(int)ImGuiMouseCursor.ResizeNesw] = LoadCursorW(default, IDC.IDC_SIZENESW);
+        cursors[(int)ImGuiMouseCursor.ResizeNwse] = LoadCursorW(default, IDC.IDC_SIZENWSE);
+        cursors[(int)ImGuiMouseCursor.Hand]       = LoadCursorW(default, IDC.IDC_HAND);
+        cursors[(int)ImGuiMouseCursor.NotAllowed] = LoadCursorW(default, IDC.IDC_NO);
 
-        this.cvLogMouseEvents = Service<ConsoleManager>.Get().AddVariable
+        cvLogMouseEvents = Service<ConsoleManager>.Get().AddVariable
         (
             "imgui.log_mouse_events",
             "Log mouse events to console for debugging",
@@ -96,21 +98,21 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
     }
 
     /// <summary>
-    /// Finalizes an instance of the <see cref="Win32InputHandler"/> class.
+    ///     Finalizes an instance of the <see cref="Win32InputHandler" /> class.
     /// </summary>
-    ~Win32InputHandler() => this.ReleaseUnmanagedResources();
+    ~Win32InputHandler() => ReleaseUnmanagedResources();
 
     private delegate LRESULT WndProcDelegate(HWND hWnd, uint uMsg, WPARAM wparam, LPARAM lparam);
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public bool UpdateCursor { get; set; } = true;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public string? IniPath
     {
         get
         {
-            var ptr = (byte*)this.iniPathPtr;
+            var ptr = (byte*)iniPathPtr;
             if (ptr is null)
                 return string.Empty;
             var len = 0;
@@ -121,8 +123,8 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
         set
         {
-            if (this.iniPathPtr != 0)
-                Marshal.FreeHGlobal(this.iniPathPtr);
+            if (iniPathPtr != 0)
+                Marshal.FreeHGlobal(iniPathPtr);
 
             if (!string.IsNullOrEmpty(value))
             {
@@ -141,24 +143,24 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                     throw;
                 }
 
-                this.iniPathPtr = newAlloc;
+                iniPathPtr = newAlloc;
             }
 
-            ImGui.GetIO().Handle->IniFilename = (byte*)this.iniPathPtr;
+            ImGui.GetIO().Handle->IniFilename = (byte*)iniPathPtr;
         }
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Dispose()
     {
-        this.ReleaseUnmanagedResources();
+        ReleaseUnmanagedResources();
         GC.SuppressFinalize(this);
     }
 
-    /// <inheritdoc/>
-    public bool IsImGuiCursor(nint hCursor) => this.cursors.Contains((HCURSOR)hCursor);
+    /// <inheritdoc />
+    public bool IsImGuiCursor(nint hCursor) => cursors.Contains((HCURSOR)hCursor);
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void NewFrame(int targetWidth, int targetHeight)
     {
         var io            = ImGui.GetIO();
@@ -171,19 +173,19 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
         var frequency   = Stopwatch.Frequency;
         var currentTime = Stopwatch.GetTimestamp();
-        io.DeltaTime = this.lastTime > 0 ?
-                           (float)((double)(currentTime - this.lastTime) / frequency) :
+        io.DeltaTime = lastTime > 0 ?
+                           (float)((double)(currentTime - lastTime) / frequency) :
                            1f / 60;
-        this.lastTime = currentTime;
+        lastTime = currentTime;
 
         if (InputSender.ApplyImGuiFrame())
             return;
 
-        this.viewportHandler.UpdateMonitors();
+        viewportHandler.UpdateMonitors();
 
-        this.UpdateMouseData(focusedWindow);
+        UpdateMouseData(focusedWindow);
 
-        this.ProcessKeyEventsWorkarounds(focusedWindow);
+        ProcessKeyEventsWorkarounds(focusedWindow);
 
         // TODO: need to figure out some way to unify all this
         // The bottom case works(?) if the caller hooks SetCursor, but otherwise causes fps issues
@@ -202,10 +204,10 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         // }
 
         // hacky attempt to make cursors work how I think they 'should'
-        switch (this.UpdateCursor)
+        switch (UpdateCursor)
         {
             case true when io.WantCaptureMouse || io.MouseDrawCursor:
-                this.UpdateMouseCursor();
+                UpdateMouseCursor();
                 break;
         }
 
@@ -216,14 +218,12 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         if (!io.WantCaptureMouse)
         {
             for (var i = 0; i < io.MouseDown.Length; i++)
-            {
                 io.MouseDown[i] = false;
-            }
         }
     }
 
     /// <summary>
-    /// Processes window messages. Supports both WndProcA and WndProcW.
+    ///     Processes window messages. Supports both WndProcA and WndProcW.
     /// </summary>
     /// <param name="hWndCurrent">Handle of the window.</param>
     /// <param name="msg">Type of window message.</param>
@@ -244,7 +244,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         {
             case WM.WM_MOUSEMOVE:
             {
-                if (!this.mouseTracked)
+                if (!mouseTracked)
                 {
                     var tme = new TRACKMOUSEEVENT
                     {
@@ -252,7 +252,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                         dwFlags   = TME.TME_LEAVE,
                         hwndTrack = hWndCurrent
                     };
-                    this.mouseTracked = TrackMouseEvent(&tme);
+                    mouseTracked = TrackMouseEvent(&tme);
                 }
 
                 var mousePos = new POINT(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
@@ -264,7 +264,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
             case WM.WM_MOUSELEAVE:
             {
-                this.mouseTracked = false;
+                mouseTracked = false;
                 // WM_MOUSELEAVE has no parameters.
                 // Use GetCursorPos to obtain the real screen position instead.
                 var mouseScreenPos = default(POINT);
@@ -289,14 +289,14 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             case WM.WM_XBUTTONDOWN:
             case WM.WM_XBUTTONDBLCLK:
             {
-                if (this.cvLogMouseEvents.Value)
+                if (cvLogMouseEvents.Value)
                 {
                     Log.Verbose
                     (
                         "Handle MouseDown {Btn} WantCaptureMouse: {Want} mouseButtonsDown: {Down}",
                         GetButton(msg, wParam),
                         io.WantCaptureMouse,
-                        this.mouseButtonsDown
+                        mouseButtonsDown
                     );
                 }
 
@@ -304,12 +304,10 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
                 if (io.WantCaptureMouse)
                 {
-                    if (this.mouseButtonsDown == 0 && GetCapture() == nint.Zero)
-                    {
+                    if (mouseButtonsDown == 0 && GetCapture() == nint.Zero)
                         SetCapture(hWndCurrent);
-                    }
 
-                    this.mouseButtonsDown |= 1 << button;
+                    mouseButtonsDown |= 1 << button;
                     io.AddMouseButtonEvent(button, true);
                     return default(LRESULT);
                 }
@@ -325,14 +323,14 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             case WM.WM_MBUTTONUP:
             case WM.WM_XBUTTONUP:
             {
-                if (this.cvLogMouseEvents.Value)
+                if (cvLogMouseEvents.Value)
                 {
                     Log.Verbose
                     (
                         "Handle MouseUp   {Btn} WantCaptureMouse: {Want} mouseButtonsDown: {Down}",
                         GetButton(msg, wParam),
                         io.WantCaptureMouse,
-                        this.mouseButtonsDown
+                        mouseButtonsDown
                     );
                 }
 
@@ -341,18 +339,18 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 // Need to check if we captured the button event away from the game here, otherwise the game might get
                 // a down event but no up event, causing the cursor to get stuck.
                 // Can happen if WantCaptureMouse becomes true in between down and up
-                if (io.WantCaptureMouse && (this.mouseButtonsDown & (1 << button)) != 0)
+                if (io.WantCaptureMouse && (mouseButtonsDown & (1 << button)) != 0)
                 {
-                    this.mouseButtonsDown &= ~(1 << button);
+                    mouseButtonsDown &= ~(1 << button);
 
-                    if (this.mouseButtonsDown == 0 && GetCapture() == hWndCurrent)
+                    if (mouseButtonsDown == 0 && GetCapture() == hWndCurrent)
                     {
                         ReleaseCapture();
                         // SetCapture (called in WM_MOUSEACTIVATE) silently cancels any pending
                         // TrackMouseEvent, so WM_MOUSELEAVE will not fire after the capture is
                         // released. Reset mouseTracked so the GetCursorPos fallback in UpdateMouseData
                         // runs until WM_MOUSEMOVE re-establishes tracking.
-                        this.mouseTracked = false;
+                        mouseTracked = false;
                     }
 
                     io.AddMouseButtonEvent(button, false);
@@ -364,12 +362,12 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 // not the foreground window. WantCaptureMouse is false for clickthrough (NoInputs)
                 // viewports, so the block above never fires and the capture leaks indefinitely.
                 // We can release it here on button-up when no buttons remain tracked.
-                if (this.mouseButtonsDown == 0 && GetCapture() == this.hWnd)
+                if (mouseButtonsDown == 0 && GetCapture() == hWnd)
                 {
                     ReleaseCapture();
                     // Same as above, SetCapture cancelled TrackMouseEvent, so WM_MOUSELEAVE
                     // won't arrive. Reset mouseTracked to allow the GetCursorPos fallback to run.
-                    this.mouseTracked = false;
+                    mouseTracked = false;
                 }
 
                 break;
@@ -467,7 +465,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             case WM.WM_SETCURSOR:
                 if (io.WantCaptureMouse)
                 {
-                    if (LOWORD(lParam) == HTCLIENT && this.UpdateMouseCursor())
+                    if (LOWORD(lParam) == HTCLIENT && UpdateMouseCursor())
                     {
                         // this message returns 1 to block further processing
                         // because consistency is no fun
@@ -478,14 +476,15 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 break;
 
             case WM.WM_DISPLAYCHANGE:
-                this.viewportHandler.UpdateMonitors();
+                viewportHandler.InvalidateMonitors();
+                viewportHandler.UpdateMonitors();
                 break;
 
-            case WM.WM_SETFOCUS when hWndCurrent == this.hWnd:
+            case WM.WM_SETFOCUS when hWndCurrent == hWnd:
                 io.AddFocusEvent(true);
                 break;
 
-            case WM.WM_KILLFOCUS when hWndCurrent == this.hWnd:
+            case WM.WM_KILLFOCUS when hWndCurrent == hWnd:
                 io.AddFocusEvent(false);
 
                 // If we still hold mouse capture when losing focus, release it so normal OS
@@ -494,10 +493,10 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 // was lost (alt-tabbed mid-drag?), capture would leak forever.
                 // Also reset mouseTracked: SetCapture canceled any pending TrackMouseEvent, so
                 // WM_MOUSELEAVE won't arrive after we release here either.
-                if (GetCapture() == this.hWnd)
+                if (GetCapture() == hWnd)
                 {
                     ReleaseCapture();
-                    this.mouseTracked = false;
+                    mouseTracked = false;
                 }
 
                 break;
@@ -513,25 +512,25 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         var mouseScreenPos    = default(POINT);
         var hasMouseScreenPos = GetCursorPos(&mouseScreenPos) != 0;
 
-        var isAppFocused =
-            focusedWindow != default &&
-            (focusedWindow == this.hWnd || IsChild(focusedWindow, this.hWnd) || !ImGui.FindViewportByPlatformHandle(focusedWindow).IsNull);
-
-        if (isAppFocused)
+        if (io.WantSetMousePos)
         {
-            // (Optional) Set OS mouse position from Dear ImGui if requested (rarely used, only when ImGuiConfigFlags_NavEnableSetMousePos is enabled by user)
-            // When multi-viewports are enabled, all Dear ImGui positions are same as OS positions.
-            if (io.WantSetMousePos)
+            var isAppFocused =
+                focusedWindow != default &&
+                (focusedWindow == hWnd || IsChild(focusedWindow, hWnd) || !ImGui.FindViewportByPlatformHandle(focusedWindow).IsNull);
+
+            if (isAppFocused)
             {
+                // (Optional) Set OS mouse position from Dear ImGui if requested (rarely used, only when ImGuiConfigFlags_NavEnableSetMousePos is enabled by user)
+                // When multi-viewports are enabled, all Dear ImGui positions are same as OS positions.
                 var pos = new POINT((int)io.MousePos.X, (int)io.MousePos.Y);
                 if ((io.ConfigFlags & ImGuiConfigFlags.ViewportsEnable) == 0)
-                    ClientToScreen(this.hWnd, &pos);
+                    ClientToScreen(hWnd, &pos);
                 SetCursorPos(pos.x, pos.y);
             }
         }
 
         // (Optional) Fallback to provide mouse position when focused (WM_MOUSEMOVE already provides this when hovered or captured)
-        if (!io.WantSetMousePos && !this.mouseTracked && hasMouseScreenPos)
+        if (!io.WantSetMousePos && !mouseTracked && hasMouseScreenPos)
         {
             // Single viewport mode: mouse position in client window coordinates (io.MousePos is (0,0) when the mouse is on the upper-left corner of the app window)
             // (This is the position you can get with ::GetCursorPos() + ::ScreenToClient() or WM_MOUSEMOVE.)
@@ -543,7 +542,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             {
                 // Use game window, otherwise, positions are calculated based on the focused window which might not be the game.
                 // Leads to offsets.
-                ScreenToClient(this.hWnd, &mousePos);
+                ScreenToClient(hWnd, &mousePos);
             }
 
             io.AddMousePosEvent(mousePos.x, mousePos.y);
@@ -556,18 +555,18 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         //       for docking, the viewport has the _NoInputs flag in order to allow us to find the viewport under), then Dear ImGui is forced to ignore the value reported
         //       by the backend, and use its flawed heuristic to guess the viewport behind.
         // - [X] Win32 backend correctly reports this regardless of another viewport behind focused and dragged from (we need this to find a useful drag and drop target).
-        if (hasMouseScreenPos)
+        if (hasMouseScreenPos && (io.ConfigFlags & ImGuiConfigFlags.ViewportsEnable) != 0 && ImGui.GetPlatformIO().Viewports.Size > 1)
         {
             var viewport = ViewportFromPoint(mouseScreenPos);
-            io.AddMouseViewportEvent
-            (
-                !viewport.IsNull ?
-                    viewport.ID :
-                    0u
-            );
+            var viewportId = !viewport.IsNull ?
+                                 viewport.ID :
+                                 0u;
+            lastMouseHoveredViewport = viewportId;
+            io.AddMouseViewportEvent(viewportId);
         }
-        else
+        else if (lastMouseHoveredViewport != 0)
         {
+            lastMouseHoveredViewport = 0;
             io.AddMouseViewportEvent(0);
         }
     }
@@ -590,7 +589,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         if (cur == ImGuiMouseCursor.None || io.MouseDrawCursor)
             SetCursor(default);
         else
-            SetCursor(this.cursors[(int)cur]);
+            SetCursor(cursors[(int)cur]);
 
         return true;
     }
@@ -625,10 +624,14 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
         {
             // See: https://github.com/goatcorp/ImGuiScene/pull/13
             // > GetForegroundWindow from winuser.h is a surprisingly expensive function.
-            var isForeground = focusedWindow == this.hWnd;
+            var isForeground = focusedWindow == hWnd;
+            var keysData     = io.KeysData;
 
             for (var i = (int)ImGuiKey.NamedKeyBegin; i < (int)ImGuiKey.NamedKeyEnd; i++)
             {
+                if (keysData[i].Down == 0)
+                    continue;
+
                 // Skip raising modifier keys if the game is focused.
                 // This allows us to raise the keys when one is held and the window becomes unfocused,
                 // but if we do not skip them, they will only be held down every 4th frame or so.
@@ -640,13 +643,13 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
     }
 
     /// <summary>
-    /// This WndProc is called for ImGuiScene windows. WndProc for main window will be called back from somewhere else.
+    ///     This WndProc is called for ImGuiScene windows. WndProc for main window will be called back from somewhere else.
     /// </summary>
     private LRESULT WndProcDetour(HWND hWndCurrent, uint msg, WPARAM wParam, LPARAM lParam)
     {
         // Attempt to process the result of this window message
         // We will return the result here if we consider the message handled
-        var processResult = this.ProcessWndProcW(hWndCurrent, msg, wParam, lParam);
+        var processResult = ProcessWndProcW(hWndCurrent, msg, wParam, lParam);
 
         if (processResult != null) return processResult.Value;
 
@@ -694,11 +697,11 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
                 // Make the game the foreground window. This prevents ImGui windows from becoming
                 // choppy when users have the "limit FPS" option enabled in-game
-                SetForegroundWindow(this.hWnd);
+                SetForegroundWindow(hWnd);
 
                 // Also set the window capture to the main window, as focus will not cause
                 // future messages to be dispatched to the main window unless it is receiving capture
-                SetCapture(this.hWnd);
+                SetCapture(hWnd);
 
                 // We still want to return MA_NOACTIVATE
                 // https://docs.microsoft.com/en-us/windows/win32/inputdev/wm-mouseactivate
@@ -709,9 +712,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 // If you cannot easily access those viewport flags from your windowing/event code: you may manually synchronize its state e.g. in
                 // your main loop after calling UpdatePlatformWindows(). Iterate all viewports/platform windows and pass the flag to your windowing system.
                 if (viewport.Flags.HasFlag(ImGuiViewportFlags.NoInputs))
-                {
                     return HTTRANSPARENT;
-                }
 
                 break;
         }
@@ -721,26 +722,26 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
     private void ReleaseUnmanagedResources()
     {
-        if (this.disposedValue)
+        if (disposedValue)
             return;
 
-        this.viewportHandler.Dispose();
+        viewportHandler.Dispose();
 
-        this.cursors.AsSpan().Clear();
+        cursors.AsSpan().Clear();
 
-        if (ImGui.GetIO().Handle->BackendPlatformName == (void*)this.platformNamePtr)
+        if (ImGui.GetIO().Handle->BackendPlatformName == (void*)platformNamePtr)
             ImGui.GetIO().Handle->BackendPlatformName = null;
-        if (this.platformNamePtr != nint.Zero)
-            Marshal.FreeHGlobal(this.platformNamePtr);
+        if (platformNamePtr != nint.Zero)
+            Marshal.FreeHGlobal(platformNamePtr);
 
-        if (this.iniPathPtr != nint.Zero)
+        if (iniPathPtr != nint.Zero)
         {
             ImGui.GetIO().Handle->IniFilename = null;
-            Marshal.FreeHGlobal(this.iniPathPtr);
-            this.iniPathPtr = nint.Zero;
+            Marshal.FreeHGlobal(iniPathPtr);
+            iniPathPtr = nint.Zero;
         }
 
-        this.disposedValue = true;
+        disposedValue = true;
     }
 
     private struct ViewportHandler : IDisposable
@@ -803,7 +804,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
         public void Dispose()
         {
-            if (this.input is null)
+            if (input is null)
                 return;
 
             var pio = ImGui.GetPlatformIO();
@@ -835,15 +836,17 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             // pio.Platform_GetWindowDpiScale = nint.Zero;
             // pio.Platform_ChangedViewport = nint.Zero;
 
-            this.input = null!;
+            input = null!;
         }
+
+        public void InvalidateMonitors() => wantUpdateMonitors = true;
 
         public void UpdateMonitors()
         {
-            if (!this.wantUpdateMonitors || this.input is null)
+            if (!wantUpdateMonitors || input is null)
                 return;
 
-            this.wantUpdateMonitors = false;
+            wantUpdateMonitors = false;
 
             // Set up platformIO monitor structures
             // Here we use a manual ImVector overload, free the existing monitor data,
@@ -1186,13 +1189,9 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
             alpha = Math.Clamp(alpha, 0f, 1f);
 
             if (alpha < 1.0f)
-            {
                 style |= WS.WS_EX_LAYERED;
-            }
             else
-            {
                 style &= ~WS.WS_EX_LAYERED;
-            }
 
             _ = SetWindowLongW(data->Hwnd, GWL.GWL_EXSTYLE, style);
             _ = SetLayeredWindowAttributes(data->Hwnd, 0, (byte)(255 * alpha), LWA.LWA_ALPHA);

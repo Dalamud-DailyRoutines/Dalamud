@@ -1,10 +1,8 @@
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Reflection;
-
 using CheapLoc;
-
+using Dalamud.Configuration.Internal;
 using Serilog;
 
 namespace Dalamud;
@@ -21,11 +19,11 @@ public class Localization : IServiceType
     // REGION TODO: 国服
     public static readonly string[] ApplicableLangCodes = ["zh"];
 
-    private const string FallbackLangCode = "en";
+    internal const string FallbackLangCode = "en";
 
-    private readonly string locResourceDirectory;
-    private readonly string locResourcePrefix;
-    private readonly bool useEmbedded;
+    private readonly string   locResourceDirectory;
+    private readonly string   locResourcePrefix;
+    private readonly bool     useEmbedded;
     private readonly Assembly assembly;
 
     /// <summary>
@@ -37,10 +35,10 @@ public class Localization : IServiceType
     public Localization(string locResourceDirectory, string locResourcePrefix = "", bool useEmbedded = false)
     {
         this.DalamudLanguageCultureInfo = CultureInfo.InvariantCulture;
-        this.locResourceDirectory = locResourceDirectory;
-        this.locResourcePrefix = locResourcePrefix;
-        this.useEmbedded = useEmbedded;
-        this.assembly = Assembly.GetCallingAssembly();
+        this.locResourceDirectory       = locResourceDirectory;
+        this.locResourcePrefix          = locResourcePrefix;
+        this.useEmbedded                = useEmbedded;
+        this.assembly                   = Assembly.GetCallingAssembly();
     }
 
     /// <summary>
@@ -58,6 +56,11 @@ public class Localization : IServiceType
     /// Gets an instance of <see cref="CultureInfo"/> that corresponds to the language configured from Dalamud Settings.
     /// </summary>
     public CultureInfo DalamudLanguageCultureInfo { get; private set; }
+
+    /// <summary>
+    /// Gets the language code of the currently loaded localization.
+    /// </summary>
+    internal string CurrentLanguageCode { get; private set; } = FallbackLangCode;
 
     /// <summary>
     /// Gets an instance of <see cref="CultureInfo"/> that corresponds to a Dalamud <paramref name="langCode"/>.
@@ -92,9 +95,11 @@ public class Localization : IServiceType
             var currentUiLang = CultureInfo.CurrentUICulture;
             Log.Information("Trying to set up Loc for culture {0}", currentUiLang.TwoLetterISOLanguageName);
 
-            if (ApplicableLangCodes.Any(langCode => currentUiLang.TwoLetterISOLanguageName == langCode))
+            var resolvedLangCode = ResolveUiCultureLanguageCode(currentUiLang);
+
+            if (resolvedLangCode != FallbackLangCode)
             {
-                this.SetupWithLangCode(currentUiLang.TwoLetterISOLanguageName);
+                this.SetupWithLangCode(resolvedLangCode);
             }
             else
             {
@@ -113,11 +118,9 @@ public class Localization : IServiceType
     /// </summary>
     public void SetupWithFallbacks()
     {
-        this.DalamudLanguageCultureInfo = CultureInfo.InvariantCulture;
-
         Loc.SetupWithFallbacks(this.assembly);
 
-        this.InvokeLocalizationChanged(FallbackLangCode, () => Loc.SetupWithFallbacks(this.assembly));
+        this.CommitLocalization(FallbackLangCode, CultureInfo.InvariantCulture, () => Loc.SetupWithFallbacks(this.assembly));
     }
 
     /// <summary>
@@ -126,24 +129,29 @@ public class Localization : IServiceType
     /// <param name="langCode">The language code to set up the UI language with.</param>
     public void SetupWithLangCode(string langCode)
     {
-        if (langCode.Equals(FallbackLangCode, StringComparison.InvariantCultureIgnoreCase))
+        var normalizedLangCode = NormalizeLanguageCode(langCode);
+
+        if (normalizedLangCode == FallbackLangCode)
         {
             this.SetupWithFallbacks();
             return;
         }
 
-        this.DalamudLanguageCultureInfo = GetCultureInfoFromLangCode(langCode);
-
         try
         {
-            var locData = this.ReadLocData(langCode);
+            var locData = this.ReadLocData(normalizedLangCode);
             Loc.Setup(locData, this.assembly);
 
-            this.InvokeLocalizationChanged(langCode, () => Loc.Setup(locData, this.assembly));
+            this.CommitLocalization
+            (
+                normalizedLangCode,
+                GetCultureInfoFromLangCode(normalizedLangCode),
+                () => Loc.Setup(locData, this.assembly)
+            );
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Could not load loc {0}. Setting up fallbacks.", langCode);
+            Log.Error(ex, "Could not load loc {0}. Setting up fallbacks.", normalizedLangCode);
             this.SetupWithFallbacks();
         }
     }
@@ -155,6 +163,35 @@ public class Localization : IServiceType
     public void ExportLocalizable(bool ignoreInvalidFunctions = false)
     {
         Loc.ExportLocalizableForAssembly(this.assembly, ignoreInvalidFunctions);
+    }
+
+    internal static bool TryNormalizeSupportedLanguageCode(string? langCode, out string normalizedLangCode)
+    {
+        if (string.IsNullOrWhiteSpace(langCode))
+        {
+            normalizedLangCode = string.Empty;
+            return false;
+        }
+
+        var candidate = NormalizeLanguageCode(langCode);
+
+        if (candidate == FallbackLangCode || ApplicableLangCodes.Contains(candidate))
+        {
+            normalizedLangCode = candidate;
+            return true;
+        }
+
+        normalizedLangCode = string.Empty;
+        return false;
+    }
+
+    internal static string ResolveUiCultureLanguageCode(CultureInfo cultureInfo)
+    {
+        var twoLetterCode = NormalizeLanguageCode(cultureInfo.TwoLetterISOLanguageName);
+
+        return ApplicableLangCodes.Contains(twoLetterCode) ?
+                   twoLetterCode :
+                   FallbackLangCode;
     }
 
     /// <summary>
@@ -173,6 +210,23 @@ public class Localization : IServiceType
         return t;
     }
 
+    internal void ApplyLanguagePreference(DalamudConfiguration configuration, string? languageOverride)
+    {
+        if (!string.IsNullOrWhiteSpace(languageOverride))
+        {
+            var normalizedLangCode = NormalizeLanguageCode(languageOverride);
+            configuration.LanguageOverride = normalizedLangCode;
+            this.SetupWithLangCode(normalizedLangCode);
+        }
+        else
+        {
+            configuration.LanguageOverride = null;
+            this.SetupWithUiCulture();
+        }
+    }
+
+    private static string NormalizeLanguageCode(string langCode) => langCode.Trim().ToLowerInvariant();
+
     private string ReadLocData(string langCode)
     {
         if (this.useEmbedded)
@@ -186,6 +240,14 @@ public class Localization : IServiceType
         }
 
         return File.ReadAllText(Path.Combine(this.locResourceDirectory, $"{this.locResourcePrefix}{langCode}.json"));
+    }
+
+    private void CommitLocalization(string langCode, CultureInfo cultureInfo, Action restoreLocalization)
+    {
+        this.DalamudLanguageCultureInfo = cultureInfo;
+        this.CurrentLanguageCode        = langCode;
+
+        this.InvokeLocalizationChanged(langCode, restoreLocalization);
     }
 
     private void InvokeLocalizationChanged(string langCode, Action restoreLocalization)

@@ -448,7 +448,7 @@ internal class SettingsTabPlugin : SettingsTab
         }
 
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "添加一批来自 Dalamud (Soil) 相关人员维护的第三方插件仓库");
+                                 "添加一批来自 Dalamud (Soil) 相关开发人员维护的第三方插件仓库。");
 
         ImGuiHelpers.ScaledDummy(15f);
     }

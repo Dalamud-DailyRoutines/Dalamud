@@ -1,9 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-
 using CheapLoc;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
@@ -17,20 +15,21 @@ internal sealed class LanguageChooserSettingsEntry : SettingsEntry
     private readonly string[] languages;
     private readonly string[] locLanguages;
 
-    private int langIndex = -1;
+    private int langIndex       = -1;
     private int loadedLangIndex = -1;
 
     public LanguageChooserSettingsEntry()
     {
         this.languages = [.. Localization.ApplicableLangCodes.Prepend("en")];
 
-        this.Name = LazyLoc.Localize("DalamudSettingsLanguage", "Language");
-        this.IsValid = true;
+        this.Name      = LazyLoc.Localize("DalamudSettingsLanguage", "Language");
+        this.IsValid   = true;
         this.IsVisible = true;
 
         try
         {
             var locLanguagesList = new List<string>();
+
             foreach (var language in this.languages)
             {
                 switch (language)
@@ -72,8 +71,7 @@ internal sealed class LanguageChooserSettingsEntry : SettingsEntry
 
         var language = this.languages[this.langIndex];
 
-        Service<DalamudConfiguration>.Get().LanguageOverride = language;
-        Service<Localization>.Get().SetupWithLangCode(language);
+        Service<Localization>.Get().ApplyLanguagePreference(Service<DalamudConfiguration>.Get(), language);
         this.loadedLangIndex = this.langIndex;
     }
 

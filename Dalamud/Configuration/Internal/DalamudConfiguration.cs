@@ -2,11 +2,9 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text;
 using Dalamud.Interface;
@@ -22,11 +20,8 @@ using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Storage;
 using Dalamud.Utility;
-
 using Newtonsoft.Json;
-
 using Serilog.Events;
-
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Dalamud.Configuration.Internal;
@@ -45,9 +40,9 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 
     private static readonly JsonSerializerSettings SerializerSettings = new()
     {
-        TypeNameHandling = TypeNameHandling.All,
+        TypeNameHandling               = TypeNameHandling.All,
         TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
-        Formatting = Formatting.Indented,
+        Formatting                     = Formatting.Indented,
     };
 
     [JsonIgnore]
@@ -287,7 +282,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// </summary>
     [SuppressMessage("ReSharper", "InconsistentNaming", Justification = "ABI")]
     public bool EnablePluginUISoundEffects { get; set; } = true;
-    
+
     /// <summary>
     /// Gets or sets the "sigma" value passed into the shader for Windows. 0 == disabled.
     /// </summary>
@@ -383,7 +378,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether the user has seen the profiles tutorial.
     /// </summary>
     public bool ProfilesHasSeenTutorial { get; set; } = false;
-    
+
     /// <summary>
     /// Gets or sets the default UI preset.
     /// </summary>
@@ -427,7 +422,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether market board data should be uploaded.
     /// </summary>
     public bool IsMbCollect { get; set; } = true;
-    
+
     /// <summary>
     /// Gets the ISO 639-1 two-letter code for the language of the effective Dalamud display language.
     /// </summary>
@@ -435,26 +430,19 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     {
         get
         {
-            var languages = Localization.ApplicableLangCodes.Prepend("en").ToArray();
+            if (!string.IsNullOrEmpty(this.LanguageOverride))
+                return this.LanguageOverride;
+
+            if (Service<Localization>.GetNullable() is { } localization)
+                return localization.CurrentLanguageCode;
+
             try
             {
-                if (string.IsNullOrEmpty(this.LanguageOverride))
-                {
-                    var currentUiLang = CultureInfo.CurrentUICulture;
-
-                    if (Localization.ApplicableLangCodes.Any(x => currentUiLang.TwoLetterISOLanguageName == x))
-                        return currentUiLang.TwoLetterISOLanguageName;
-                    else
-                        return languages[0];
-                }
-                else
-                {
-                    return this.LanguageOverride;
-                }
+                return Localization.ResolveUiCultureLanguageCode(CultureInfo.CurrentUICulture);
             }
             catch (Exception)
             {
-                return languages[0];
+                return Localization.FallbackLangCode;
             }
         }
     }
@@ -557,7 +545,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 #pragma warning disable SA1600
 #pragma warning disable SA1516
     // XLCore/XoM compatibility until they move it out
-    public string? DalamudBetaKey { get; set; } = null;
+    public string? DalamudBetaKey  { get; set; } = null;
     public string? DalamudBetaKind { get; set; }
 #pragma warning restore SA1516
 #pragma warning restore SA1600
@@ -584,12 +572,15 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 
         try
         {
-            await fs.ReadAllTextAsync(path, text =>
-            {
-                // If this reads as null, the file was empty, that's no good
-                deserialized = JsonConvert.DeserializeObject<DalamudConfiguration>(text, SerializerSettings)
-                    ?? throw new Exception("Read config was null.");
-            });
+            await fs.ReadAllTextAsync
+            (
+                path,
+                text =>
+                {
+                    // If this reads as null, the file was empty, that's no good
+                    deserialized = JsonConvert.DeserializeObject<DalamudConfiguration>(text, SerializerSettings) ?? throw new Exception("Read config was null.");
+                }
+            );
         }
         catch (FileNotFoundException)
         {
@@ -600,9 +591,9 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
             Log.Error(e, "Could not load configuration at {Path}, creating new", path);
         }
 
-        deserialized ??= new DalamudConfiguration();
-        deserialized.configPath = path;
-            
+        deserialized            ??= new DalamudConfiguration();
+        deserialized.configPath =   path;
+
         try
         {
             deserialized.SetDefaults();
@@ -663,20 +654,24 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         if (!this.ReduceMotions.HasValue)
         {
             // https://source.chromium.org/chromium/chromium/src/+/main:ui/gfx/animation/animation_win.cc;l=29?q=ReducedMotion&ss=chromium
-            var winAnimEnabled = 0;
+            var  winAnimEnabled = 0;
             bool success;
+
             unsafe
             {
-                success = Windows.Win32.PInvoke.SystemParametersInfo(
+                success = Windows.Win32.PInvoke.SystemParametersInfo
+                (
                     SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETCLIENTAREAANIMATION,
                     0,
                     &winAnimEnabled,
-                    0);
+                    0
+                );
             }
 
             if (!success)
             {
-                Log.Warning("Failed to get Windows animation setting, assuming reduced motion is off (GetLastError: {GetLastError:X})", Marshal.GetLastPInvokeError());
+                Log.Warning
+                    ("Failed to get Windows animation setting, assuming reduced motion is off (GetLastError: {GetLastError:X})", Marshal.GetLastPInvokeError());
                 this.ReduceMotions = false;
             }
             else
@@ -686,9 +681,9 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         }
 
         // Migrate old auto-update setting to new auto-update behavior
-        this.AutoUpdateBehavior ??= this.AutoUpdatePlugins
-                                        ? Plugin.Internal.AutoUpdate.AutoUpdateBehavior.UpdateAll
-                                        : Plugin.Internal.AutoUpdate.AutoUpdateBehavior.OnlyNotify;
+        this.AutoUpdateBehavior ??= this.AutoUpdatePlugins ?
+                                        Plugin.Internal.AutoUpdate.AutoUpdateBehavior.UpdateAll :
+                                        Plugin.Internal.AutoUpdate.AutoUpdateBehavior.OnlyNotify;
 
         this.DevMode ??= this.DevPluginLoadLocations.Count != 0 || this.DevBarOpenAtStartup;
 #pragma warning restore CS0618
@@ -709,22 +704,30 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         // Wait for previous write to finish
         this.writeTask?.Wait();
 
-        this.writeTask = Task.Run(async () =>
-        {
-            await Service<ReliableFileStorage>.Get().WriteAllTextAsync(
-                                                   this.configPath,
-                                                   JsonConvert.SerializeObject(this, SerializerSettings));
-            Log.Verbose("Configuration saved");
-        }).ContinueWith(t =>
-        {
-            if (t.IsFaulted)
+        this.writeTask = Task.Run
+        (async () =>
             {
-                Log.Error(
-                    t.Exception,
-                    "Failed to save configuration to {Path}",
-                    this.configPath);
+                await Service<ReliableFileStorage>.Get().WriteAllTextAsync
+                (
+                    this.configPath,
+                    JsonConvert.SerializeObject(this, SerializerSettings)
+                );
+                Log.Verbose("Configuration saved");
             }
-        });
+        ).ContinueWith
+        (t =>
+            {
+                if (t.IsFaulted)
+                {
+                    Log.Error
+                    (
+                        t.Exception,
+                        "Failed to save configuration to {Path}",
+                        this.configPath
+                    );
+                }
+            }
+        );
 
         foreach (var action in Delegate.EnumerateInvocationList(this.DalamudConfigurationSaved))
         {

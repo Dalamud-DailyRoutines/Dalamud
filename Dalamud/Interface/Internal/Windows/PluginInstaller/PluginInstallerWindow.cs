@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
@@ -34,6 +35,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// </summary>
     /// <param name="imageCache">An instance of <see cref="PluginImageCache"/> class.</param>
     /// <param name="configuration">An instance of <see cref="DalamudConfiguration"/>.</param>
+    [SuppressMessage("ReSharper", "UnusedParameter.Local", Justification = "Preserves the existing constructor signature.")]
     public PluginInstallerWindow
     (
         PluginImageCache     imageCache,
@@ -157,14 +159,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         _ = pluginManager.ReloadAllReposAsync(false);
         _ = pluginManager.ScanDevPluginsAsync();
 
-        this.adaptiveSort = true;
-
         if (!this.isSearchTextPrefilled)
         {
             this.ClearSearch();
         }
 
-        if (this.updateStatus == OperationStatus.Complete || this.updateStatus == OperationStatus.Idle)
+        if (this.updateStatus is OperationStatus.Complete or OperationStatus.Idle)
         {
             this.updateStatus      = OperationStatus.Idle;
             this.updatePluginCount = 0;
@@ -233,8 +233,5 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// <summary>
     /// Clear the icon and image caches, forcing a fresh download.
     /// </summary>
-    public void ClearIconCache()
-    {
-        this.imageCache.ClearIconCache();
-    }
+    public void ClearIconCache() => this.imageCache.ClearIconCache();
 }

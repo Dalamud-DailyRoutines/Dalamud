@@ -406,17 +406,15 @@ internal class DalamudCommands : IServiceType
         var configuration = Service<DalamudConfiguration>.Get();
         var localization  = Service<Localization>.Get();
 
-        if (Localization.ApplicableLangCodes.Contains(arguments.ToLowerInvariant()) || arguments.Equals("en", StringComparison.InvariantCultureIgnoreCase))
+        if (Localization.TryNormalizeSupportedLanguageCode(arguments, out var normalizedLangCode))
         {
-            localization.SetupWithLangCode(arguments.ToLowerInvariant());
-            configuration.LanguageOverride = arguments.ToLowerInvariant();
+            localization.ApplyLanguagePreference(configuration, normalizedLangCode);
 
-            chatGui.Print($"语言已设置为 {arguments}");
+            chatGui.Print($"语言已设置为 {normalizedLangCode}");
         }
         else
         {
-            localization.SetupWithUiCulture();
-            configuration.LanguageOverride = null;
+            localization.ApplyLanguagePreference(configuration, null);
 
             chatGui.Print("语言已设置为 default");
         }
