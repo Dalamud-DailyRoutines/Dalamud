@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.IO.MemoryMappedFiles;
+using System.Threading;
+using System.Threading.Tasks;
+
+using CefSharp;
+
+namespace Dalamud.CefHost;
+
+/// <summary>
+/// Serves <c>https://dalamud.local/</c> game icon PNG assets and shared-memory binary streams
+/// directly inside the out-of-process CEF renderer.
+/// </summary>
+internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, IDisposable
+{
+    private const int StreamHeaderSize = 16;
+
+    private readonly string iconCacheDir;
+    private readonly int parentPid;
+    private readonly Func<uint, bool, bool, Task<string?>> requestIconAsync;
+    private readonly ConcurrentDictionary<string, StreamReaderSlot> streamSlots = new(StringComparer.Ordinal);
+    private bool disposed;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DalamudLocalSchemeHandlerFactory"/> class.
+    /// </summary>
+    public DalamudLocalSchemeHandlerFactory(
+        string? cacheRoot,
+        int parentPid,
+        Func<uint, bool, bool, Task<string?>> requestIconAsync)
+    {
+        var baseDir = string.IsNullOrWhiteSpace(cacheRoot) ? AppContext.BaseDirectory : cacheRoot;
+        this.iconCacheDir = Path.Combine(baseDir, "icons");
+        this.parentPid = parentPid;
+        this.requestIconAsync = requestIconAsync;
+    }
+
+    /// <inheritdoc/>
+    public IResourceHandler Create(
+        IBrowser browser,
+        IFrame frame,
+        string schemeName,
+        IRequest request) =>
+        new LocalResourceHandler(this, request.Url);
+
+    /// <summary>
+    /// Releases any cached shared-memory view mapping for the specified stream key.
+    /// </summary>
+    public void ReleaseStream(string effectiveKey)
+    {
+        if (this.streamSlots.TryRemove(effectiveKey, out var slot))
+            slot.Dispose();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (this.disposed)
+            return;
+
+        this.disposed = true;
+        foreach (var slot in this.streamSlots.Values)
+            slot.Dispose();
+
+        this.streamSlots.Clear();
+    }
+
+    private string? TryFindCachedIconPath(uint iconId, bool isHq, bool hiRes)
+    {
+        var fileName = $"{iconId}{(isHq ? "_hq" : string.Empty)}{(hiRes ? "_hr" : string.Empty)}.png";
+        var path = Path.Combine(this.iconCacheDir, fileName);
+        return File.Exists(path) ? path : null;
+    }
+
+    private bool TryReadStream(string effectiveKey, out byte[] payload, out long seq)
+    {
+        payload = [];
+        seq = 0;
+        if (this.disposed || this.parentPid <= 0 || string.IsNullOrWhiteSpace(effectiveKey))
+            return false;
+
+        if (!this.streamSlots.TryGetValue(effectiveKey, out var slot))
+        {
+            var created = TryOpenSlot(this.parentPid, effectiveKey);
+            if (created is null)
+                return false;
+
+            if (!this.streamSlots.TryAdd(effectiveKey, created))
+            {
+                created.Dispose();
+                if (!this.streamSlots.TryGetValue(effectiveKey, out slot))
+                    return false;
+            }
+            else
+            {
+                slot = created;
+            }
+        }
+
+        return slot.TryRead(out payload, out seq);
+    }
+
+    private static StreamReaderSlot? TryOpenSlot(int pid, string effectiveKey)
+    {
+        try
+        {
+            var mmf = MemoryMappedFile.OpenExisting(
+                $"Local\\DalamudWebStream_{pid}_{effectiveKey}",
+                MemoryMappedFileRights.Read);
+            return new StreamReaderSlot(mmf);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private sealed unsafe class StreamReaderSlot : IDisposable
+    {
+        private readonly MemoryMappedFile mmf;
+        private readonly MemoryMappedViewAccessor accessor;
+        private readonly byte* basePtr;
+        private readonly int capacity;
+
+        public StreamReaderSlot(MemoryMappedFile mmf)
+        {
+            this.mmf = mmf;
+            this.accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+            this.capacity = (int)Math.Min(int.MaxValue, this.accessor.Capacity);
+            byte* ptr = null;
+            this.accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref ptr);
+            this.basePtr = ptr;
+        }
+
+        public bool TryRead(out byte[] payload, out long readSeq)
+        {
+            if (this.basePtr == null || this.capacity < StreamHeaderSize)
+            {
+                payload = [];
+                readSeq = 0;
+                return false;
+            }
+
+            ref var guard = ref *(int*)this.basePtr;
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var g1 = Volatile.Read(ref guard);
+                if ((g1 & 1) != 0)
+                {
+                    Thread.SpinWait(16);
+                    continue;
+                }
+
+                Thread.MemoryBarrier();
+                var len = *(int*)(this.basePtr + 4);
+                var seq = *(long*)(this.basePtr + 8);
+                if (len < 0 || len > this.capacity - StreamHeaderSize)
+                {
+                    payload = [];
+                    readSeq = 0;
+                    return false;
+                }
+
+                var copy = len == 0 ? [] : new byte[len];
+                if (len > 0)
+                    new ReadOnlySpan<byte>(this.basePtr + StreamHeaderSize, len).CopyTo(copy);
+
+                Thread.MemoryBarrier();
+                if (Volatile.Read(ref guard) == g1)
+                {
+                    payload = copy;
+                    readSeq = seq;
+                    return true;
+                }
+            }
+
+            payload = [];
+            readSeq = 0;
+            return false;
+        }
+
+        public void Dispose()
+        {
+            if (this.basePtr != null)
+                this.accessor.SafeMemoryMappedViewHandle.ReleasePointer();
+
+            this.accessor.Dispose();
+            this.mmf.Dispose();
+        }
+    }
+
+    private sealed class LocalResourceHandler : ResourceHandler
+    {
+        private readonly DalamudLocalSchemeHandlerFactory owner;
+        private readonly string url;
+
+        public LocalResourceHandler(DalamudLocalSchemeHandlerFactory owner, string url)
+        {
+            this.owner = owner;
+            this.url = url;
+        }
+
+        public override CefReturnValue ProcessRequestAsync(IRequest request, ICallback callback)
+        {
+            _ = this.ServeAsync(callback);
+            return CefReturnValue.ContinueAsync;
+        }
+
+        private async Task ServeAsync(ICallback callback)
+        {
+            try
+            {
+                if (!Uri.TryCreate(this.url, UriKind.Absolute, out var uri))
+                {
+                    this.SetNotFound();
+                    callback.Continue();
+                    return;
+                }
+
+                var path = uri.AbsolutePath.Trim('/');
+                if (path.StartsWith("icon/", StringComparison.OrdinalIgnoreCase))
+                {
+                    await this.ServeIconAsync(path["icon/".Length..], uri.Query).ConfigureAwait(false);
+                }
+                else if (path.StartsWith("stream/", StringComparison.OrdinalIgnoreCase))
+                {
+                    this.ServeStream(path["stream/".Length..]);
+                }
+                else
+                {
+                    this.SetNotFound();
+                }
+            }
+            catch (Exception)
+            {
+                this.SetNotFound();
+            }
+            finally
+            {
+                callback.Continue();
+            }
+        }
+
+        private async Task ServeIconAsync(string idSegment, string query)
+        {
+            if (!uint.TryParse(idSegment, out var iconId) || iconId == 0)
+            {
+                this.SetNotFound();
+                return;
+            }
+
+            var isHq = query.Contains("hq=1", StringComparison.OrdinalIgnoreCase);
+            var hiRes = query.Contains("hr=1", StringComparison.OrdinalIgnoreCase);
+            var cachedPath = this.owner.TryFindCachedIconPath(iconId, isHq, hiRes)
+                ?? await this.owner.requestIconAsync(iconId, isHq, hiRes).ConfigureAwait(false);
+
+            if (string.IsNullOrEmpty(cachedPath) || !File.Exists(cachedPath))
+            {
+                this.SetNotFound();
+                return;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(cachedPath).ConfigureAwait(false);
+            this.Stream = new MemoryStream(bytes, writable: false);
+            this.MimeType = "image/png";
+            this.StatusCode = 200;
+            this.StatusText = "OK";
+            this.ResponseLength = bytes.Length;
+            this.Headers["Access-Control-Allow-Origin"] = "*";
+            this.Headers["Cache-Control"] = "public, max-age=86400";
+        }
+
+        private void ServeStream(string keySegment)
+        {
+            if (!this.owner.TryReadStream(keySegment, out var payload, out var seq))
+            {
+                this.SetNotFound();
+                return;
+            }
+
+            this.Stream = new MemoryStream(payload, writable: false);
+            this.MimeType = "application/octet-stream";
+            this.StatusCode = 200;
+            this.StatusText = "OK";
+            this.ResponseLength = payload.Length;
+            this.Headers["Access-Control-Allow-Origin"] = "*";
+            this.Headers["Cache-Control"] = "no-store";
+            this.Headers["X-Dalamud-Seq"] = seq.ToString();
+        }
+
+        private void SetNotFound()
+        {
+            this.Stream = null;
+            this.StatusCode = 404;
+            this.StatusText = "Not Found";
+            this.ResponseLength = 0;
+            this.Headers["Access-Control-Allow-Origin"] = "*";
+        }
+    }
+}
