@@ -1,11 +1,10 @@
-using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.WebView;
 using Dalamud.IoC;
 
 namespace Dalamud.Plugin.Services;
 
 /// <summary>
-/// Provides plugin-scoped access to Dalamud-managed WebView windows and embeddable surfaces.
+/// Provides plugin-scoped access to Dalamud-managed WebView windows.
 /// </summary>
 public interface IWebViewProvider : IDalamudService
 {
@@ -22,18 +21,6 @@ public interface IWebViewProvider : IDalamudService
     /// <param name="options">Window options and optional virtual host mapping.</param>
     /// <returns>A plugin-scoped <see cref="IWebWindow"/> handle.</returns>
     IWebWindow CreateWindow(WebWindowOptions options);
-
-    /// <summary>
-    /// Creates an embeddable off-screen WebView surface backed by an <see cref="IDalamudTextureWrap"/>.
-    /// </summary>
-    /// <param name="width">Initial surface width in pixels.</param>
-    /// <param name="height">Initial surface height in pixels.</param>
-    /// <param name="preferredMode">Requested mode or <see cref="WebViewRenderMode.Auto"/>.</param>
-    /// <returns>A plugin-scoped <see cref="IWebSurface"/> handle.</returns>
-    IWebSurface CreateSurface(
-        int width,
-        int height,
-        WebViewRenderMode preferredMode = WebViewRenderMode.Auto);
 
     /// <summary>
     /// Registers a custom compiled DX11 pixel shader (<c>ps_5_0</c>) for use with

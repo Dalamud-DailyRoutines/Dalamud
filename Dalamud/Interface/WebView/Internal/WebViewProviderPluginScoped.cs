@@ -53,18 +53,6 @@ internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalD
     }
 
     /// <inheritdoc/>
-    public IWebSurface CreateSurface(
-        int width,
-        int height,
-        WebViewRenderMode preferredMode = WebViewRenderMode.Auto)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        var surface = this.webViewManager.CreateSurface(width, height, preferredMode, this.OnResourceDisposed);
-        this.trackedResources.TryAdd(surface, 0);
-        return surface;
-    }
-
-    /// <inheritdoc/>
     public void RegisterBackdropShader(string name, ReadOnlySpan<byte> pixelShaderBytecode)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);

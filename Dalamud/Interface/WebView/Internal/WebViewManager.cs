@@ -43,7 +43,6 @@ internal sealed class WebViewManager : IInternalDisposableService
     private readonly WindowSystem windowSystem = new("Dalamud.WebView");
     private readonly Lock objectsLock = new();
     private readonly List<WebViewInGameWindow> inGameWindows = [];
-    private readonly List<IInternalInGameSurface> standaloneSurfaces = [];
     private readonly CancellationTokenSource preWarmCts = new();
 
     private WebViewInGameWindow? focusedInGameWindow;
@@ -113,13 +112,8 @@ internal sealed class WebViewManager : IInternalDisposableService
         List<IDisposable> toDispose;
         lock (this.objectsLock)
         {
-            toDispose =
-            [
-                .. this.inGameWindows,
-                .. this.standaloneSurfaces,
-            ];
+            toDispose = [.. this.inGameWindows];
             this.inGameWindows.Clear();
-            this.standaloneSurfaces.Clear();
         }
 
         if (this.demoWindow is not null)
@@ -194,40 +188,7 @@ internal sealed class WebViewManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Creates an embeddable off-screen WebView surface backed by an <see cref="IDalamudTextureWrap"/>.
-    /// </summary>
-    /// <param name="width">Initial width in pixels.</param>
-    /// <param name="height">Initial height in pixels.</param>
-    /// <param name="preferredMode">Requested render mode (Auto or InGameCef).</param>
-    /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
-    /// <returns>A new <see cref="IWebSurface"/> handle.</returns>
-    public IWebSurface CreateSurface(
-        int width,
-        int height,
-        WebViewRenderMode preferredMode = WebViewRenderMode.Auto,
-        Action<IDisposable>? onDisposed = null)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        _ = preferredMode;
-        if (!this.cefClient.IsRuntimeAvailable)
-        {
-            const string msg = "Dalamud CEF WebView runtime is not installed. "
-                + "Expected addon\\WebRuntimes\\cef\\Dalamud.CefHost.exe.";
-            Log.Error("[WebViewManager] {Message}", msg);
-            throw new InvalidOperationException(msg);
-        }
-
-        var handleDisposed = this.CombineDisposeTracker(onDisposed);
-        this.SyncCefFrameRateWithGame(force: true);
-
-        var surface = new WebViewCefSurface(this.cefClient, width, height, onDisposed: handleDisposed);
-        lock (this.objectsLock)
-            this.standaloneSurfaces.Add(surface);
-        return surface;
-    }
-
-    /// <summary>
-    /// Releases a window or surface previously registered with this manager.
+    /// Releases a window previously registered with this manager.
     /// </summary>
     /// <param name="resource">Managed WebView handle to dispose and untrack.</param>
     public void ReleaseResource(IDisposable resource)
@@ -240,16 +201,11 @@ internal sealed class WebViewManager : IInternalDisposableService
     {
         lock (this.objectsLock)
         {
-            switch (resource)
+            if (resource is WebViewInGameWindow inGame)
             {
-                case WebViewInGameWindow inGame:
-                    if (ReferenceEquals(this.focusedInGameWindow, inGame))
-                        this.focusedInGameWindow = null;
-                    this.inGameWindows.Remove(inGame);
-                    break;
-                case IInternalInGameSurface surface:
-                    this.standaloneSurfaces.Remove(surface);
-                    break;
+                if (ReferenceEquals(this.focusedInGameWindow, inGame))
+                    this.focusedInGameWindow = null;
+                this.inGameWindows.Remove(inGame);
             }
         }
     }
@@ -264,25 +220,18 @@ internal sealed class WebViewManager : IInternalDisposableService
             };
 
     /// <summary>
-    /// Returns a JSON snapshot of active WebView windows, surfaces, memory, and render telemetry.
+    /// Returns a JSON snapshot of active WebView windows, memory, and render telemetry.
     /// </summary>
     /// <returns>Serialized JSON diagnostics payload.</returns>
     public string GetDiagnosticsSnapshot()
     {
         WebViewInGameWindow[] inGameSnapshot;
-        IInternalInGameSurface[] standaloneSnapshot;
         lock (this.objectsLock)
-        {
             inGameSnapshot = this.inGameWindows.ToArray();
-            standaloneSnapshot = this.standaloneSurfaces.ToArray();
-        }
 
-        var surfaces = new List<object>(inGameSnapshot.Length + standaloneSnapshot.Length);
+        var surfaces = new List<object>(inGameSnapshot.Length);
         foreach (var win in inGameSnapshot)
             surfaces.Add(DescribeSurface(win.WindowName, win.IsOpen, win.Surface));
-
-        foreach (var surface in standaloneSnapshot)
-            surfaces.Add(DescribeSurface("StandaloneSurface", surface.IsReady, surface));
 
         using var currentProc = Process.GetCurrentProcess();
         var wsMb = Math.Round(currentProc.WorkingSet64 / (1024.0 * 1024.0), 1);
@@ -298,7 +247,6 @@ internal sealed class WebViewManager : IInternalDisposableService
             ffxivPrivateMb = privMb,
             managedGcMb = gcMb,
             inGameWindowCount = inGameSnapshot.Length,
-            standaloneSurfaceCount = standaloneSnapshot.Length,
             surfaces,
         });
     }
@@ -401,30 +349,17 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (this.cefClient.IsRuntimeAvailable)
             this.SyncCefFrameRateWithGame();
 
-        var hasWindows = false;
-        var hasSurfaces = false;
+        WebViewInGameWindow[] windowsSnapshot;
         lock (this.objectsLock)
-        {
-            hasWindows = this.inGameWindows.Count > 0;
-            hasSurfaces = this.standaloneSurfaces.Count > 0;
-        }
+            windowsSnapshot = this.inGameWindows.ToArray();
 
-        if (!hasWindows && !hasSurfaces)
+        if (windowsSnapshot.Length == 0)
         {
             this.focusedInGameWindow = null;
             return;
         }
 
         var devicePtr = (ID3D11Device*)(Service<InterfaceManager>.GetNullable()?.Backend?.DeviceHandle ?? 0);
-        WebViewInGameWindow[] windowsSnapshot;
-        IInternalInGameSurface[] surfacesSnapshot;
-
-        lock (this.objectsLock)
-        {
-            windowsSnapshot = this.inGameWindows.ToArray();
-            surfacesSnapshot = this.standaloneSurfaces.ToArray();
-        }
-
         if (devicePtr != null)
         {
             foreach (var win in windowsSnapshot)
@@ -432,9 +367,6 @@ internal sealed class WebViewManager : IInternalDisposableService
                 if (win.IsOpen)
                     win.Surface.UploadGpuTextureIfDirty(devicePtr);
             }
-
-            foreach (var surface in surfacesSnapshot)
-                surface.UploadGpuTextureIfDirty(devicePtr);
         }
 
         this.windowSystem.Draw();
