@@ -26,7 +26,9 @@ public sealed record WebWindowOptions(
     /// <summary>Gets a value indicating whether to show the host title bar; false for frameless presentation.</summary>
     public bool ShowTitleBar { get; init; } = true;
 
-    /// <summary>Gets a value indicating whether to show the host window outer border; false for borderless frame.</summary>
+    /// <summary>
+    /// Gets a value indicating whether to show the host window outer border; false for borderless frame.
+    /// </summary>
     public bool ShowBorder { get; init; } = true;
 
     /// <summary>Gets a value indicating whether the user can resize the window.</summary>
@@ -52,7 +54,9 @@ public sealed record WebWindowOptions(
     /// </summary>
     public float? BackgroundBlurFactor { get; init; }
 
-    /// <summary>Gets a value indicating whether the host ImGui window suppresses its default opaque background.</summary>
+    /// <summary>
+    /// Gets a value indicating whether the host ImGui window suppresses its default opaque background.
+    /// </summary>
     public bool TransparentBackground { get; init; }
 
     /// <summary>Gets an optional override for user UI hide (Scroll Lock); null inherits plugin UiBuilder.</summary>

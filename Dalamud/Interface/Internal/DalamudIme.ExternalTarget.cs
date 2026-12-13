@@ -18,7 +18,9 @@ internal sealed unsafe partial class DalamudIme
     private bool hadExternalTarget;
     private bool usingExternalViewport;
 
-    /// <summary>Gets a value indicating whether an external IME target currently has active composition or candidates.</summary>
+    /// <summary>
+    /// Gets a value indicating whether an external IME target currently has active composition or candidates.
+    /// </summary>
     public bool IsComposingExternal { get; private set; }
 
     private static IExternalImeTarget? GetActiveExternalTarget() =>
