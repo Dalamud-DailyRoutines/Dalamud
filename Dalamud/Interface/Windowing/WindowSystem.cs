@@ -115,6 +115,9 @@ public class WindowSystem : IWindowSystem
         windows.Clear();
     }
 
+    internal WindowHost? GetWindowHost(IWindow window) =>
+        this.windowHosts.Find(host => ReferenceEquals(host.Window, window));
+
     /// <inheritdoc />
     public void Draw()
     {

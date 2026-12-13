@@ -5,6 +5,7 @@ using Dalamud.Game.NativeWrapper;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Hooking;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.WebView.Internal;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
@@ -375,7 +376,8 @@ internal sealed unsafe class GameGui : IInternalDisposableService, IGameGui
         if (!ImGuiHelpers.IsImGuiInitialized)
             return result;
 
-        return ImGui.GetIO().WantTextInput
+        var webTargetActive = Service<WebViewManager>.GetNullable()?.ActiveImeTarget is not null;
+        return ImGui.GetIO().WantTextInput || webTargetActive
                    ? (char)0
                    : result;
     }

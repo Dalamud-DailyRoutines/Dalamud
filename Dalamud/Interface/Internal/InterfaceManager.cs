@@ -30,6 +30,7 @@ using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.WebView.Internal;
 using Dalamud.Interface.Windowing;
 using Dalamud.Interface.Windowing.Persistence;
 using Dalamud.IoC.Internal;
@@ -1244,7 +1245,8 @@ internal partial class InterfaceManager : IInternalDisposableService
         // and then clicked on an imgui textbox - imgui would swallow the keyup event,
         // so the game would think the key remained pressed continuously until you left
         // imgui and pressed and released the key again
-        if (io.WantTextInput)
+        var webTextActive = Service<WebViewManager>.GetNullable()?.ActiveImeTarget is not null;
+        if (io.WantTextInput || webTextActive)
             keyState.ClearAll();
 
         // TODO: mouse state?
@@ -1340,6 +1342,8 @@ internal partial class InterfaceManager : IInternalDisposableService
         WindowSystem.ShouldInhibitAtkCloseEvents  = false;
         WindowSystem.ShouldInhibitAtkCollisions   = false;
 
+        Service<WebViewManager>.GetNullable()?.SyncUiVisibility(IsDispatchingEvents);
+
         if (IsDispatchingEvents)
         {
             try
@@ -1355,6 +1359,7 @@ internal partial class InterfaceManager : IInternalDisposableService
             }
 
             Service<NotificationManager>.GetNullable()?.Draw();
+            Service<WebViewManager>.GetNullable()?.Draw();
         }
     }
 
