@@ -12,6 +12,8 @@ using Dalamud.Game.Gui;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.ImGuiBackend.Renderers;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 
@@ -661,26 +663,71 @@ internal sealed partial class WebViewInGameWindow
         }
     }
 
-    private void DrawActiveGameTooltip()
+    private void DrawActiveGameTooltip(bool windowHovered)
     {
         HoverTooltipState? tip;
         lock (this.hoverLock)
             tip = this.activeTooltip;
 
-        if (tip is null)
+        var isActive = windowHovered && tip is not null;
+        var dt = Math.Clamp(ImGui.GetIO().DeltaTime, 0.001f, 0.05f);
+        if (isActive)
+        {
+            this.renderedTooltip = tip;
+            this.tooltipAnchorPos = ImGui.GetMousePos();
+            this.tooltipAnim = MathF.Min(1f, this.tooltipAnim + (dt / 0.13f));
+        }
+        else
+        {
+            this.tooltipAnim = MathF.Max(0f, this.tooltipAnim - (dt / 0.10f));
+            if (this.tooltipAnim <= 0.005f)
+            {
+                this.renderedTooltip = null;
+                return;
+            }
+        }
+
+        if (this.renderedTooltip is not { } shown)
             return;
 
+        var eased = isActive
+            ? 1f - MathF.Pow(1f - this.tooltipAnim, 3f)
+            : this.tooltipAnim * this.tooltipAnim;
+        var scale = ImGuiHelpers.GlobalScale;
+        var slideY = (1f - eased) * 5f * scale;
+        var vp = ImGui.GetWindowViewport();
+        var margin = 8f * scale;
+        var rawPos = this.tooltipAnchorPos + new Vector2(14f * scale, (16f * scale) + slideY);
+        var maxPos = vp.WorkPos + vp.WorkSize - this.tooltipLastSize - new Vector2(margin, margin);
+        var clampedPos = new Vector2(
+            Math.Clamp(rawPos.X, vp.WorkPos.X + margin, Math.Max(vp.WorkPos.X + margin, maxPos.X)),
+            Math.Clamp(rawPos.Y, vp.WorkPos.Y + margin, Math.Max(vp.WorkPos.Y + margin, maxPos.Y)));
+
+        // Override the frameless WebView zero-padding style so game tooltips keep card spacing.
+        using var style = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(12f, 9f) * scale)
+            .Push(ImGuiStyleVar.WindowRounding, 8f * scale)
+            .Push(ImGuiStyleVar.WindowBorderSize, 1f)
+            .Push(ImGuiStyleVar.ItemSpacing, new Vector2(6f, 4f) * scale)
+            .Push(ImGuiStyleVar.Alpha, eased);
+        using var colors = ImRaii.PushColor(ImGuiCol.PopupBg, new Vector4(0.075f, 0.090f, 0.130f, 0.94f))
+            .Push(ImGuiCol.Border, new Vector4(1f, 1f, 1f, 0.16f));
+
+        ImGui.SetNextWindowPos(clampedPos, ImGuiCond.Always);
         ImGui.BeginTooltip();
-        ImGui.TextUnformatted(tip.Title);
-        if (!string.IsNullOrEmpty(tip.Subtitle))
-            ImGui.TextColored(ImGuiColors.DalamudGrey, tip.Subtitle);
-        if (!string.IsNullOrEmpty(tip.Description))
+        ImGui.TextUnformatted(shown.Title);
+        if (!string.IsNullOrEmpty(shown.Subtitle))
+            ImGui.TextColored(ImGuiColors.DalamudGrey, shown.Subtitle);
+        if (!string.IsNullOrEmpty(shown.Description))
         {
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
             ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
-            ImGui.TextUnformatted(tip.Description);
+            ImGui.TextUnformatted(shown.Description);
             ImGui.PopTextWrapPos();
         }
 
+        this.tooltipLastSize = ImGui.GetWindowSize();
         ImGui.EndTooltip();
     }
 

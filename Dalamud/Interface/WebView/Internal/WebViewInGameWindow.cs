@@ -53,6 +53,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     private object? latestThemePayload;
     private WebAddonAnchor? addonAnchor;
     private HoverTooltipState? activeTooltip;
+    private HoverTooltipState? renderedTooltip;
+    private float tooltipAnim;
+    private Vector2 tooltipAnchorPos;
+    private Vector2 tooltipLastSize;
     private bool showTitleBar = true;
     private bool showBorder = true;
     private bool allowResize = true;

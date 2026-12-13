@@ -669,8 +669,7 @@ internal sealed partial class WebViewInGameWindow
                 this.owner.surface.ForwardMouseWheel(new Vector2(io.MouseWheelH, io.MouseWheel));
             }
 
-            if (hovered)
-                this.owner.DrawActiveGameTooltip();
+            this.owner.DrawActiveGameTooltip(hovered);
         }
 
         private void DrawBackdropRegions(Vector2 cursorStart)
