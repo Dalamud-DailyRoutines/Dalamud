@@ -63,7 +63,8 @@ internal sealed partial class WebViewInGameWindow
                 | (options.TransparentBackground ? ImGuiWindowFlags.NoBackground : ImGuiWindowFlags.None)
                 | (options.AllowResize ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoResize)
                 | ImGuiWindowFlags.NoScrollbar
-                | ImGuiWindowFlags.NoScrollWithMouse)
+                | ImGuiWindowFlags.NoScrollWithMouse
+                | (options.RememberLayout ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoSavedSettings))
         {
             this.owner = owner;
             this.AllowBackgroundBlur = options.AllowBackgroundBlur;

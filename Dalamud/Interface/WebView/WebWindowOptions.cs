@@ -41,6 +41,9 @@ public sealed record WebWindowOptions(
     /// <summary>Gets a value indicating whether to disable open/close alpha fade animations.</summary>
     public bool DisableFadeInFadeOut { get; init; }
 
+    /// <summary>Gets a value indicating whether ImGui persists window size and position across sessions.</summary>
+    public bool RememberLayout { get; init; } = true;
+
     /// <summary>Gets a value indicating whether Dalamud background blur applies behind this window.</summary>
     public bool AllowBackgroundBlur { get; init; } = true;
 
