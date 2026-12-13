@@ -621,14 +621,50 @@ internal static class WebViewRuntimeScript
             return 0;
           };
 
+          const getClippedRect = (el) => {
+            const raw = el.getBoundingClientRect();
+            if (!raw || raw.width < 1 || raw.height < 1) return null;
+            let left = raw.left;
+            let top = raw.top;
+            let right = raw.right;
+            let bottom = raw.bottom;
+            let cur = el.parentElement;
+            while (cur && cur !== document.documentElement) {
+              const cs = getComputedStyle(cur);
+              if (cs) {
+                const ox = cs.overflowX;
+                const oy = cs.overflowY;
+                const clipsX = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || ox === 'clip';
+                const clipsY = oy === 'hidden' || oy === 'auto' || oy === 'scroll' || oy === 'clip';
+                if (clipsX || clipsY) {
+                  const cr = cur.getBoundingClientRect();
+                  if (clipsX) {
+                    left = Math.max(left, cr.left);
+                    right = Math.min(right, cr.right);
+                  }
+                  if (clipsY) {
+                    top = Math.max(top, cr.top);
+                    bottom = Math.min(bottom, cr.bottom);
+                  }
+                }
+              }
+              if (cur === document.body) break;
+              cur = cur.parentElement;
+            }
+            const width = right - left;
+            const height = bottom - top;
+            if (width < 1 || height < 1) return null;
+            return { left, top, width, height };
+          };
+
           const collectRegions = () => {
             regionsRaf = 0;
             if (!document.documentElement) return;
 
             const backdrop = [];
             document.querySelectorAll('[data-dalamud-material], [data-dalamud-blur]').forEach((el) => {
-              const r = el.getBoundingClientRect();
-              if (!r || r.width < 1 || r.height < 1) return;
+              const r = getClippedRect(el);
+              if (!r) return;
               const effOp = getEffectiveOpacity(el);
               if (effOp < 0.06) return;
 
@@ -678,8 +714,8 @@ internal static class WebViewRuntimeScript
             const collectRects = (selector) => {
               const out = [];
               document.querySelectorAll(selector).forEach((el) => {
-                const r = el.getBoundingClientRect();
-                if (!r || r.width < 1 || r.height < 1 || getEffectiveOpacity(el) < 0.06) return;
+                const r = getClippedRect(el);
+                if (!r || getEffectiveOpacity(el) < 0.06) return;
                 out.push({
                   x: Math.round(r.left),
                   y: Math.round(r.top),
@@ -804,6 +840,7 @@ internal static class WebViewRuntimeScript
           };
 
           window.addEventListener('resize', scheduleRegions);
+          window.addEventListener('scroll', scheduleRegions, { capture: true, passive: true });
           document.addEventListener('scroll', scheduleRegions, true);
           document.addEventListener('transitionrun', startAnimTracking, true);
           document.addEventListener('animationstart', startAnimTracking, true);
