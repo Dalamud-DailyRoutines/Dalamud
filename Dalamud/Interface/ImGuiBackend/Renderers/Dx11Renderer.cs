@@ -288,7 +288,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                 if (cb == (nint)ImDrawCallbackEnum.Empty || cb == (nint)ImDrawCallbackEnum.ResetRenderState)
                     continue;
 
-                if (cb == (nint)CustomImDrawCallbackEnum.Blur)
+                if (cb == (nint)CustomImDrawCallbackEnum.Blur
+                    || cb == (nint)CustomImDrawCallbackEnum.BackdropEffect)
                     hasBlurCallback = true;
                 else
                     hasCustomCallback = true;
@@ -537,24 +538,22 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                                 var w = (int)drawData.DisplaySize.X;
                                 var h = (int)drawData.DisplaySize.Y;
 
-                                // Query format from the live RT texture and ensure intermediates exist
+                                // Query format from the live RT texture and prepare capture + pipeline
                                 D3D11_TEXTURE2D_DESC rtDesc;
                                 renderTargetTexture->GetDesc(&rtDesc);
-                                EnsureBlurTextures(w, h, rtDesc.Format);
+                                if (!PrepareBackdropCapture(
+                                        renderTargetTexture,
+                                        drawData,
+                                        w,
+                                        h,
+                                        rtDesc.Format,
+                                        clearRenderTarget,
+                                        out var validBounds))
+                                {
+                                    break;
+                                }
 
-                                // Clear all bindings from previous commands
                                 ID3D11ShaderResourceView* nullSrv = null;
-                                for (uint s = 0; s < 8; s++)
-                                    context.Get()->PSSetShaderResources(s, 1, &nullSrv);
-                                context.Get()->OMSetRenderTargets(0, null, null);
-
-                                // Snapshot the current RT into the capture texture
-                                context.Get()->CopyResource
-                                (
-                                    (ID3D11Resource*)blurCaptureTexture.Get(),
-                                    (ID3D11Resource*)renderTargetTexture
-                                );
-
                                 D3D11_MAPPED_SUBRESOURCE cbMap;
 
                                 // 6-pass dual kawase, last upsample uses composite shader that applies SDF mask and effects
@@ -574,22 +573,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                                 var scQuarter = new RECT(0, 0, quarterW, quarterH);
                                 var scEighth  = new RECT(0, 0, eighthW,  eighthH);
 
-                                // Common pipeline state for all passes
-                                context.Get()->RSSetState(rasterizerState);
-                                context.Get()->IASetInputLayout(null);
-                                context.Get()->IASetPrimitiveTopology
-                                (
-                                    D3D_PRIMITIVE_TOPOLOGY.D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST
-                                );
-                                context.Get()->VSSetShader(blurFullscreenVertexShader, null, 0);
-                                var blurCb = blurConstantBuffer.Get();
-                                context.Get()->PSSetConstantBuffers(0, 1, &blurCb);
-                                // s0 = clamp (blur), s1 = wrap (noise in composite pass)
-                                var clampSampler = blurClampSampler.Get();
-                                var wrapSampler  = sampler.Get();
-                                context.Get()->PSSetSamplers(0, 1, &clampSampler);
-                                context.Get()->PSSetSamplers(1, 1, &wrapSampler);
-                                context.Get()->OMSetBlendState(null, null, 0xffffffff);
+                                // Prepare common resources for Kawase passes
+                                var halfSrv = blurHalfSrv.Get();
 
                                 // Pass 1, downsample full-res to half-res
                                 context.Get()->Map
@@ -632,7 +617,6 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
 
                                 context.Get()->RSSetViewports(1, &vpQuarter);
                                 context.Get()->RSSetScissorRects(1, &scQuarter);
-                                var halfSrv = blurHalfSrv.Get();
                                 context.Get()->PSSetShaderResources(0, 1, &halfSrv);
                                 var quarterRtv = blurQuarterRtv.Get();
                                 context.Get()->OMSetRenderTargets(1, &quarterRtv, null);
@@ -664,7 +648,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                                 context.Get()->OMSetRenderTargets(0, null, null);
                                 context.Get()->PSSetShaderResources(0, 1, &nullSrv);
 
-                                // Pass 4, upsample eighth-resto quarter-res
+                                // Pass 4, upsample eighth-res to quarter-res
                                 context.Get()->RSSetViewports(1, &vpQuarter);
                                 context.Get()->RSSetScissorRects(1, &scQuarter);
                                 context.Get()->PSSetShader(kawaseUpsamplePixelShader, null, 0);
@@ -730,30 +714,47 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
 
                                 context.Get()->Unmap((ID3D11Resource*)blurConstantBuffer.Get(), 0);
 
-                                context.Get()->RSSetViewports(1, &vpFull);
-                                context.Get()->RSSetScissorRects(1, &scFull);
-                                var blendColor = default(Vector4);
-                                context.Get()->OMSetBlendState
-                                (
-                                    blurBlendState,
-                                    (float*)&blendColor,
-                                    0xffffffff
-                                );
-                                context.Get()->PSSetShader(kawaseUpsampleCompositePixelShader, null, 0);
-                                context.Get()->PSSetShaderResources(0, 1, &halfSrv);
-                                var noiseSrv = blurNoiseSrv.Get();
-                                context.Get()->PSSetShaderResources(1, 1, &noiseSrv);
-                                context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
-                                context.Get()->Draw(3, 0);
+                                var scComposite = IntersectRect(scFull, validBounds);
+                                if (scComposite.left < scComposite.right && scComposite.top < scComposite.bottom)
+                                {
+                                    context.Get()->RSSetViewports(1, &vpFull);
+                                    context.Get()->RSSetScissorRects(1, &scComposite);
+                                    var blendColor = default(Vector4);
+                                    context.Get()->OMSetBlendState
+                                    (
+                                        blurBlendState,
+                                        (float*)&blendColor,
+                                        0xffffffff
+                                    );
+                                    context.Get()->PSSetShader(kawaseUpsampleCompositePixelShader, null, 0);
+                                    context.Get()->PSSetShaderResources(0, 1, &halfSrv);
+                                    var noiseSrv = blurNoiseSrv.Get();
+                                    context.Get()->PSSetShaderResources(1, 1, &noiseSrv);
+                                    context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
+                                    context.Get()->Draw(3, 0);
+                                }
 
-                                // Clean up all bindings before SetupRenderState restores ImGui state
+                                // Clean up all bindings and rebind active RTV before restoring ImGui state
                                 context.Get()->PSSetShaderResources(0, 1, &nullSrv);
                                 context.Get()->PSSetShaderResources(1, 1, &nullSrv);
                                 ID3D11SamplerState* nullSampler = null;
                                 context.Get()->PSSetSamplers(1, 1, &nullSampler);
+                                context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
 
                                 // Restore full ImGui render state for subsequent draw commands in this frame
                                 SetupRenderState(drawData);
+                                break;
+                            }
+
+                            if ((nint)cmd.UserCallback == (nint)CustomImDrawCallbackEnum.BackdropEffect)
+                            {
+                                ExecuteBackdropEffectCallback(
+                                    in cmd,
+                                    clipOff,
+                                    renderTargetTexture,
+                                    renderTargetView,
+                                    clearRenderTarget,
+                                    drawData);
                                 break;
                             }
 
@@ -801,6 +802,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         blurEighthTexture.Reset();
         blurEighthSrv.Reset();
         blurEighthRtv.Reset();
+        ResetGaussianTempTextures();
 
         blurTexWidth  = width;
         blurTexHeight = height;
@@ -1266,12 +1268,15 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
             ArrayPool<byte>.Shared.Return(array);
         }
 
-        // Create the blur constant buffer
+        // Create built-in backdrop pixel shaders
+        CreateBackdropEffectResources(assembly);
+
+        // Create the blur / backdrop constant buffer (sized for LiquidGlassCB: 112 bytes)
         if (blurConstantBuffer.IsEmpty())
         {
             var bufferDesc = new D3D11_BUFFER_DESC
             (
-                80,
+                112,
                 (uint)D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER,
                 D3D11_USAGE.D3D11_USAGE_DYNAMIC,
                 (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_WRITE
@@ -1462,6 +1467,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         blurEighthTexture.Reset();
         blurEighthSrv.Reset();
         blurEighthRtv.Reset();
+        DisposeBackdropEffectResources();
         blurNoiseTexture.Reset();
         blurNoiseSrv.Reset();
         dcompDevice.Reset();

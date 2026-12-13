@@ -118,6 +118,14 @@
           <WithCulture>false</WithCulture>
           <LogicalName>kawase-upsample-composite.ps.bytes</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="Interface\ImGuiBackend\Renderers\Backdrop\liquid-glass.ps.bytes">
+          <WithCulture>false</WithCulture>
+          <LogicalName>liquid-glass.ps.bytes</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="Interface\ImGuiBackend\Renderers\Backdrop\pure-gaussian.ps.bytes">
+          <WithCulture>false</WithCulture>
+          <LogicalName>pure-gaussian.ps.bytes</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="Interface\ImGuiBackend\Renderers\NoiseAsset_256X256_PNG.png">
             <WithCulture>false</WithCulture>
           <LogicalName>blur-noise.png</LogicalName>
