@@ -1,0 +1,158 @@
+using System;
+using System.IO.MemoryMappedFiles;
+using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
+
+using Dalamud.Interface.WebView;
+using Dalamud.Interface.WebView.Internal;
+
+using Xunit;
+
+namespace Dalamud.Test;
+
+public class WebViewTests
+{
+    [Fact]
+    public void StreamStore_ResizeEmitsRetiredKeysAndPreservesLatestPayload()
+    {
+        using var store = new WebViewStreamStore();
+        const string logicalKey = "wtest_chan";
+
+        var payload32 = CreatePattern(32 * 1024, 0x11);
+        Assert.True(store.Publish(logicalKey, payload32, out var seq1, out var key1, out var retired1));
+        Assert.Equal(1, seq1);
+        Assert.EndsWith("_g0", key1, StringComparison.Ordinal);
+        Assert.Null(retired1);
+        Assert.Equal(payload32, ReadStreamFromMmf(key1));
+
+        var payload96 = CreatePattern(96 * 1024, 0x22);
+        Assert.True(store.Publish(logicalKey, payload96, out var seq2, out var key2, out var retired2));
+        Assert.Equal(2, seq2);
+        Assert.EndsWith("_g1", key2, StringComparison.Ordinal);
+        Assert.Equal(key1, retired2);
+        Assert.Equal(payload96, ReadStreamFromMmf(key2));
+
+        var payload160 = CreatePattern(160 * 1024, 0x33);
+        Assert.True(store.Publish(logicalKey, payload160, out var seq3, out var key3, out var retired3));
+        Assert.Equal(3, seq3);
+        Assert.EndsWith("_g2", key3, StringComparison.Ordinal);
+        Assert.Equal(key2, retired3);
+        Assert.Equal(payload160, ReadStreamFromMmf(key3));
+
+        var released = store.ReleasePrefix("wtest_");
+        Assert.Single(released);
+        Assert.Equal(key3, released[0]);
+    }
+
+    [Fact]
+    public async Task StreamStore_ConcurrentWriteAndReadAcrossResizesStaysConsistent()
+    {
+        using var store = new WebViewStreamStore();
+        const string logicalKey = "wconcurrent_chan";
+        var sizes = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        string? latestKey = null;
+        var initial = CreatePattern(sizes[0], 0x42);
+        Assert.True(store.Publish(logicalKey, initial, out _, out latestKey, out _));
+
+        var writer = Task.Run(() =>
+        {
+            for (var i = 0; i < 60 && !cts.IsCancellationRequested; i++)
+            {
+                var size = sizes[i % sizes.Length];
+                var tag = (byte)((i & 0x7F) + 1);
+                var data = CreatePattern(size, tag);
+                Assert.True(store.Publish(logicalKey, data, out _, out var key, out _));
+                Volatile.Write(ref latestKey, key);
+                Thread.Yield();
+            }
+        });
+
+        while (!writer.IsCompleted && !cts.IsCancellationRequested)
+        {
+            var key = Volatile.Read(ref latestKey);
+            if (string.IsNullOrEmpty(key))
+                continue;
+
+            try
+            {
+                var bytes = ReadStreamFromMmf(key);
+                if (bytes.Length > 0)
+                    Assert.Equal(bytes[0], bytes[^1]);
+            }
+            catch (System.IO.FileNotFoundException)
+            {
+                // Writer replaced generation concurrently.
+            }
+        }
+
+        await writer;
+        _ = store.ReleasePrefix("wconcurrent_");
+    }
+
+    [Fact]
+    public void WindowSizesAndOptionsDefaults_MatchContract()
+    {
+        Assert.Equal(new Vector2(480f, 400f), WebWindowSizes.Sm);
+        Assert.Equal(new Vector2(640f, 460f), WebWindowSizes.Md);
+        Assert.Equal(new Vector2(840f, 520f), WebWindowSizes.Lg);
+
+        var opts = new WebWindowOptions("Settings", WebWindowSizes.Md);
+        Assert.True(opts.RememberLayout);
+        Assert.True(opts.AllowBackgroundBlur);
+        Assert.True(opts.AllowResize);
+        Assert.True(opts.ShowTitleBar);
+        Assert.True(opts.ShowBorder);
+        Assert.False(opts.TransparentBackground);
+    }
+
+    [Fact]
+    public void ScopeWindowTitle_DisambiguatesAcrossPlugins()
+    {
+        var a = WebViewManager.ScopeWindowTitle("Settings", "PluginA");
+        var b = WebViewManager.ScopeWindowTitle("Settings", "PluginB");
+        var c = WebViewManager.ScopeWindowTitle("Settings###Main", "PluginA");
+        var d = WebViewManager.ScopeWindowTitle("Settings###Main", "PluginB");
+
+        Assert.NotEqual(a, b);
+        Assert.NotEqual(c, d);
+        Assert.Equal("Settings###wv:PluginA:Main", c);
+    }
+
+    private static byte[] CreatePattern(int length, byte marker)
+    {
+        var data = new byte[length];
+        data.AsSpan().Fill(marker);
+        return data;
+    }
+
+    private static byte[] ReadStreamFromMmf(string effectiveKey)
+    {
+        using var mmf = MemoryMappedFile.OpenExisting(
+            WebViewStreamStore.BuildMmfName(Environment.ProcessId, effectiveKey),
+            MemoryMappedFileRights.Read);
+        using var accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+        for (var attempt = 0; attempt < 32; attempt++)
+        {
+            var g1 = accessor.ReadInt32(0);
+            if ((g1 & 1) != 0)
+            {
+                Thread.SpinWait(16);
+                continue;
+            }
+
+            Thread.MemoryBarrier();
+            var len = accessor.ReadInt32(4);
+            var copy = new byte[len];
+            if (len > 0)
+                accessor.ReadArray(WebViewStreamStore.HeaderSize, copy, 0, len);
+            Thread.MemoryBarrier();
+            if (accessor.ReadInt32(0) == g1)
+                return copy;
+        }
+
+        return [];
+    }
+}
