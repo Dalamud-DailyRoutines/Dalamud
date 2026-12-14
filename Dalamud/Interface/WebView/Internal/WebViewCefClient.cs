@@ -22,6 +22,9 @@ internal sealed class WebViewCefClient : IDisposable
     private const string HostExeName = "Dalamud.CefHost.exe";
     private const int ExpectedProtocolVersion = 1;
 
+    private const int MaxRestartsPerWindow = 5;
+    private const long RestartWindowMs = 30_000;
+
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewCefClient>();
 
     private readonly string cacheDirectory;
@@ -38,6 +41,11 @@ internal sealed class WebViewCefClient : IDisposable
     private Task? readerTask;
     private int targetFrameRate = 60;
     private Func<uint, bool, bool, string?>? iconResolver;
+    private int hostLaunchCount;
+    private long restartWindowStartMs;
+    private int restartsInWindow;
+    private bool restartScheduled;
+    private bool restartSuspended;
     private bool starting;
     private bool started;
     private bool disposed;
@@ -163,9 +171,18 @@ internal sealed class WebViewCefClient : IDisposable
     {
         lock (this.lifecycleLock)
         {
+            if (this.restartSuspended
+                && Environment.TickCount64 - this.restartWindowStartMs > RestartWindowMs)
+            {
+                this.restartSuspended = false;
+                this.restartsInWindow = 0;
+            }
+
             if (this.disposed
                 || this.hostExePath is null
                 || this.starting
+                || this.restartScheduled
+                || this.restartSuspended
                 || (this.started && this.hostProcess is { HasExited: false }))
             {
                 return;
@@ -227,6 +244,8 @@ internal sealed class WebViewCefClient : IDisposable
                 return;
 
             var pid = proc.Id;
+            int launchSeq;
+            int currentFrameRate;
             lock (this.lifecycleLock)
             {
                 if (this.disposed)
@@ -236,6 +255,9 @@ internal sealed class WebViewCefClient : IDisposable
                 var ct = cts.Token;
                 var activePipe = pipe;
 
+                launchSeq = ++this.hostLaunchCount;
+                currentFrameRate = this.targetFrameRate;
+
                 this.hostCts = cts;
                 this.pipeServer = activePipe;
                 this.hostProcess = proc;
@@ -244,11 +266,29 @@ internal sealed class WebViewCefClient : IDisposable
                 pipe = null;
                 proc = null;
 
+                if (launchSeq > 1)
+                {
+                    while (this.outboundChannel.Reader.TryRead(out _))
+                    {
+                    }
+                }
+
                 this.writerTask = Task.Run(() => this.PumpOutboundAsync(activePipe, ct), CancellationToken.None);
                 this.readerTask = Task.Run(() => this.PumpInboundAsync(activePipe, ct), CancellationToken.None);
             }
 
-            Log.Information("[WebViewCefClient] Launched CefHost pid={Pid} pipe={Pipe}", pid, pipeName);
+            Log.Information(
+                "[WebViewCefClient] Launched CefHost pid={Pid} pipe={Pipe} launch=#{LaunchSeq}",
+                pid,
+                pipeName,
+                launchSeq);
+
+            if (launchSeq > 1)
+            {
+                this.SendCommand(new { op = "setFrameRate", fps = currentFrameRate });
+                foreach (var surface in this.surfaces.Values)
+                    surface.ReplayToRecoveredHost();
+            }
         }
         catch (Exception ex) when (ex is IOException
                                        or UnauthorizedAccessException
@@ -345,7 +385,62 @@ internal sealed class WebViewCefClient : IDisposable
         }
         finally
         {
-            this.MarkSurfacesDisconnected();
+            this.HandleHostDisconnected(pipe);
+        }
+    }
+
+    private void HandleHostDisconnected(NamedPipeServerStream pipe)
+    {
+        var scheduleRestart = false;
+        var attempt = 0;
+
+        lock (this.lifecycleLock)
+        {
+            if (!ReferenceEquals(this.pipeServer, pipe))
+                return;
+
+            this.CleanupHostConnectionLocked(killRunningProcess: false);
+
+            if (!this.disposed && !this.surfaces.IsEmpty && !this.starting && !this.restartScheduled)
+            {
+                var now = Environment.TickCount64;
+                if (this.restartWindowStartMs == 0 || now - this.restartWindowStartMs > RestartWindowMs)
+                {
+                    this.restartWindowStartMs = now;
+                    this.restartsInWindow = 0;
+                    this.restartSuspended = false;
+                }
+
+                this.restartsInWindow++;
+                if (this.restartsInWindow <= MaxRestartsPerWindow)
+                {
+                    this.restartScheduled = true;
+                    scheduleRestart = true;
+                    attempt = this.restartsInWindow;
+                }
+                else
+                {
+                    this.restartSuspended = true;
+                    Log.Error(
+                        "[WebViewCefClient] CefHost restart limit reached ({Count} in {WindowMs}ms); suspending",
+                        this.restartsInWindow,
+                        RestartWindowMs);
+                }
+            }
+        }
+
+        this.MarkSurfacesDisconnected();
+
+        if (scheduleRestart)
+        {
+            Log.Warning("[WebViewCefClient] CefHost disconnected; scheduling restart #{Attempt}", attempt);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                lock (this.lifecycleLock)
+                    this.restartScheduled = false;
+                this.EnsureHostStartedAsync();
+            }, CancellationToken.None);
         }
     }
 

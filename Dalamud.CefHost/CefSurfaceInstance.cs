@@ -1,8 +1,8 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -97,7 +97,8 @@ internal sealed class CefSurfaceInstance : IDisposable
         })();
         """;
 
-    private static readonly ConcurrentDictionary<string, (string SurfaceId, string Folder)> VirtualHostOwners =
+    private static readonly Lock VirtualHostLock = new();
+    private static readonly Dictionary<string, VirtualHostEntry> VirtualHosts =
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly string surfaceId;
@@ -173,29 +174,48 @@ internal sealed class CefSurfaceInstance : IDisposable
         Program.Log($"surface[{surfaceId}] CreateBrowser called");
     }
 
-    /// <summary>Maps an HTTPS virtual host to a local static asset directory.</summary>
+    /// <summary>Maps an HTTPS virtual host to a local static asset directory with refcounted ownership.</summary>
     public static void RegisterVirtualHost(string surfaceId, string hostName, string folderPath)
     {
-        if (string.IsNullOrWhiteSpace(hostName) || string.IsNullOrWhiteSpace(folderPath))
-            return;
-
-        if (VirtualHostOwners.TryGetValue(hostName, out var existing)
-            && !string.Equals(existing.SurfaceId, surfaceId, StringComparison.Ordinal)
-            && !string.Equals(existing.Folder, folderPath, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(surfaceId)
+            || string.IsNullOrWhiteSpace(hostName)
+            || string.IsNullOrWhiteSpace(folderPath))
         {
-            Program.Log(
-                $"virtualHost conflict host={hostName} prevOwner={existing.SurfaceId} newOwner={surfaceId}");
+            return;
         }
 
-        VirtualHostOwners[hostName] = (surfaceId, folderPath);
-        var ctx = Cef.GetGlobalRequestContext();
-        ctx?.RegisterSchemeHandlerFactory(
-            "https",
-            hostName,
-            new FolderSchemeHandlerFactory(
-                rootFolder: folderPath,
-                hostName: hostName,
-                defaultPage: "index.html"));
+        var normalizedFolder = Path.GetFullPath(folderPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        lock (VirtualHostLock)
+        {
+            if (VirtualHosts.TryGetValue(hostName, out var entry) && entry.Owners.Count > 0)
+            {
+                if (!string.Equals(entry.NormalizedFolder, normalizedFolder, StringComparison.OrdinalIgnoreCase))
+                {
+                    Program.Log(
+                        $"virtualHost conflict host={hostName} folder={entry.NormalizedFolder} " +
+                        $"rejected={normalizedFolder} surface={surfaceId}");
+                    return;
+                }
+
+                entry.Owners.Add(surfaceId);
+                return;
+            }
+
+            entry = new VirtualHostEntry(normalizedFolder);
+            entry.Owners.Add(surfaceId);
+            VirtualHosts[hostName] = entry;
+
+            var ctx = Cef.GetGlobalRequestContext();
+            ctx?.RegisterSchemeHandlerFactory(
+                "https",
+                hostName,
+                new FolderSchemeHandlerFactory(
+                    rootFolder: normalizedFolder,
+                    hostName: hostName,
+                    defaultPage: "index.html"));
+        }
     }
 
     public void Navigate(string url)
@@ -581,15 +601,35 @@ internal sealed class CefSurfaceInstance : IDisposable
         this.browser.JavascriptMessageReceived -= this.OnJavascriptMessageReceived;
         this.browser.Dispose();
         this.sharedBuffer.ReleaseSurface(this.surfaceId);
-        var ctx = Cef.GetGlobalRequestContext();
-        foreach (var pair in VirtualHostOwners)
+        lock (VirtualHostLock)
         {
-            if (!string.Equals(pair.Value.SurfaceId, this.surfaceId, StringComparison.Ordinal))
-                continue;
+            List<string>? toRemove = null;
+            foreach (var pair in VirtualHosts)
+            {
+                if (pair.Value.Owners.Remove(this.surfaceId) && pair.Value.Owners.Count == 0)
+                {
+                    toRemove ??= [];
+                    toRemove.Add(pair.Key);
+                }
+            }
 
-            if (VirtualHostOwners.TryRemove(new KeyValuePair<string, (string, string)>(pair.Key, pair.Value)))
-                ctx?.RegisterSchemeHandlerFactory("https", pair.Key, null!);
+            if (toRemove is not null)
+            {
+                var ctx = Cef.GetGlobalRequestContext();
+                foreach (var hostName in toRemove)
+                {
+                    VirtualHosts.Remove(hostName);
+                    ctx?.RegisterSchemeHandlerFactory("https", hostName, null!);
+                }
+            }
         }
+    }
+
+    private sealed class VirtualHostEntry(string normalizedFolder)
+    {
+        public string NormalizedFolder { get; } = normalizedFolder;
+
+        public HashSet<string> Owners { get; } = new(StringComparer.Ordinal);
     }
 
     private void OnBrowserInitialized(object? sender, EventArgs e)

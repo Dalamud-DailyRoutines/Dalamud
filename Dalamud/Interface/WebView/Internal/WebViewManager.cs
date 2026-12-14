@@ -40,6 +40,7 @@ internal sealed class WebViewManager : IInternalDisposableService
     private readonly WebViewCefClient cefClient;
     private readonly WebViewAssetBridge assetBridge;
     private readonly WebViewStreamStore streamStore = new();
+    private readonly WebViewVirtualHostRegistry virtualHostRegistry = new();
     private readonly WindowSystem windowSystem = new("Dalamud.WebView");
     private readonly Lock objectsLock = new();
     private readonly Lock windowSystemLock = new();
@@ -130,6 +131,7 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         this.cefClient.Dispose();
         this.streamStore.Dispose();
+        this.virtualHostRegistry.Clear();
     }
 
     /// <summary>
@@ -202,7 +204,8 @@ internal sealed class WebViewManager : IInternalDisposableService
                 uiBuilderProvider,
                 this.streamStore,
                 this.ReleaseCefStream,
-                this.latestThemePayload);
+                this.latestThemePayload,
+                this.virtualHostRegistry);
         }
         catch
         {

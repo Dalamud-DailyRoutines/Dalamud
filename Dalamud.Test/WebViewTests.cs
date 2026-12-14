@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Numerics;
 using System.Threading;
@@ -119,6 +120,35 @@ public class WebViewTests
         Assert.NotEqual(a, b);
         Assert.NotEqual(c, d);
         Assert.Equal("Settings###wv:PluginA:Main", c);
+    }
+
+    [Fact]
+    public void VirtualHostRegistry_SharesSameFolderUntilLastOwnerReleases()
+    {
+        var registry = new WebViewVirtualHostRegistry();
+        var folder = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_shared");
+
+        Assert.True(registry.Register("win1", "shared.dalamud.local", folder));
+        Assert.False(registry.Register("win2", "SHARED.DALAMUD.LOCAL", folder + Path.DirectorySeparatorChar));
+
+        Assert.Empty(registry.ReleaseOwner("win1"));
+        var released = registry.ReleaseOwner("win2");
+        Assert.Single(released);
+        Assert.Equal("shared.dalamud.local", released[0], StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void VirtualHostRegistry_RejectsConflictingFolderUntilOwnersRelease()
+    {
+        var registry = new WebViewVirtualHostRegistry();
+        var folderA = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_a");
+        var folderB = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_b");
+
+        Assert.True(registry.Register("win1", "app.dalamud.local", folderA));
+        Assert.Throws<InvalidOperationException>(() => registry.Register("win2", "app.dalamud.local", folderB));
+
+        Assert.Single(registry.ReleaseOwner("win1"));
+        Assert.True(registry.Register("win2", "app.dalamud.local", folderB));
     }
 
     private static byte[] CreatePattern(int length, byte marker)

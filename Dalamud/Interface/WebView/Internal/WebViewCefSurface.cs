@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Channels;
@@ -30,8 +31,10 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
     private readonly WebViewCefClient client;
     private readonly WebViewSharedTextureWrap textureWrap = new();
     private readonly string surfaceId;
+    private readonly uint backgroundColorRgba;
     private readonly Action<IDisposable>? onDisposed;
     private readonly Lock stateLock = new();
+    private readonly Dictionary<string, string> virtualHosts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Channel<SurfaceEvent> callbackChannel = Channel.CreateUnbounded<SurfaceEvent>(
         new UnboundedChannelOptions { SingleReader = true });
     private readonly Task callbackPumpTask;
@@ -48,6 +51,9 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
     private int currentClickCount;
 
     private int captureRequested = 1;
+    private int readyFiredOnce;
+    private string? lastNavigateUrl;
+    private string? lastNavigateHtml;
     private bool ready;
     private int detached;
     private double lastCopyMs;
@@ -78,6 +84,7 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
     {
         this.client = client;
         this.surfaceId = Guid.NewGuid().ToString("N");
+        this.backgroundColorRgba = backgroundColorRgba;
         this.onDisposed = onDisposed;
         this.targetWidth = Math.Clamp(width, MinDimension, MaxDimension);
         this.targetHeight = Math.Clamp(height, MinDimension, MaxDimension);
@@ -241,6 +248,12 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
         if (Volatile.Read(ref this.detached) != 0 || string.IsNullOrWhiteSpace(url))
             return;
 
+        lock (this.stateLock)
+        {
+            this.lastNavigateUrl = url;
+            this.lastNavigateHtml = null;
+        }
+
         Volatile.Write(ref this.wantsTextInput, 0);
         Volatile.Write(ref this.hasImeCaret, 0);
         this.client.SendCommand(new { op = "navigate", id = this.surfaceId, url });
@@ -252,9 +265,16 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
         if (Volatile.Read(ref this.detached) != 0)
             return;
 
+        var html = htmlContent ?? string.Empty;
+        lock (this.stateLock)
+        {
+            this.lastNavigateHtml = html;
+            this.lastNavigateUrl = null;
+        }
+
         Volatile.Write(ref this.wantsTextInput, 0);
         Volatile.Write(ref this.hasImeCaret, 0);
-        this.client.SendCommand(new { op = "navigateHtml", id = this.surfaceId, html = htmlContent ?? string.Empty });
+        this.client.SendCommand(new { op = "navigateHtml", id = this.surfaceId, html });
     }
 
     /// <inheritdoc/>
@@ -262,6 +282,12 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
     {
         if (Volatile.Read(ref this.detached) != 0)
             return;
+
+        if (!string.IsNullOrWhiteSpace(hostName) && !string.IsNullOrWhiteSpace(folderPath))
+        {
+            lock (this.stateLock)
+                this.virtualHosts[hostName] = folderPath;
+        }
 
         this.client.SendCommand(new
         {
@@ -516,7 +542,58 @@ internal sealed class WebViewCefSurface : IInternalInGameSurface
         lock (this.stateLock)
             this.ready = true;
 
-        _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(true, null));
+        if (Interlocked.Exchange(ref this.readyFiredOnce, 1) == 0)
+            _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(true, null));
+    }
+
+    internal void ReplayToRecoveredHost()
+    {
+        if (Volatile.Read(ref this.detached) != 0)
+            return;
+
+        int width;
+        int height;
+        List<KeyValuePair<string, string>> hosts;
+        string? url;
+        string? html;
+        lock (this.stateLock)
+        {
+            width = this.targetWidth;
+            height = this.targetHeight;
+            hosts = [.. this.virtualHosts];
+            url = this.lastNavigateUrl;
+            html = this.lastNavigateHtml;
+        }
+
+        this.client.SendCommand(new
+        {
+            op = "create",
+            id = this.surfaceId,
+            w = width,
+            h = height,
+            bg = this.backgroundColorRgba,
+            fps = this.client.TargetFrameRate,
+            initScript = WebViewRuntimeScript.Script,
+        });
+
+        foreach (var pair in hosts)
+        {
+            this.client.SendCommand(new
+            {
+                op = "virtualHost",
+                id = this.surfaceId,
+                host = pair.Key,
+                folder = pair.Value,
+            });
+        }
+
+        if (Volatile.Read(ref this.captureRequested) == 0)
+            this.client.SendCommand(new { op = "setActive", id = this.surfaceId, active = false });
+
+        if (!string.IsNullOrWhiteSpace(url))
+            this.client.SendCommand(new { op = "navigate", id = this.surfaceId, url });
+        else if (html is not null)
+            this.client.SendCommand(new { op = "navigateHtml", id = this.surfaceId, html });
     }
 
     internal void NotifyFramePresented(

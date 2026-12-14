@@ -37,6 +37,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     private readonly Action<WebViewInGameWindow>? onFocusCleared;
     private readonly Func<IUiBuilder?>? uiBuilderProvider;
     private readonly WebViewStreamStore? streamStore;
+    private readonly WebViewVirtualHostRegistry? virtualHostRegistry;
     private readonly Action<string>? releaseCefStream;
     private readonly string streamOwnerPrefix;
     private readonly ConcurrentDictionary<string, JsonElement> stateChannels = new(StringComparer.Ordinal);
@@ -85,6 +86,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     /// <param name="streamStore">Optional shared-memory binary stream store.</param>
     /// <param name="releaseCefStream">Optional callback releasing CEF stream slots when window closes.</param>
     /// <param name="initialTheme">Optional initial Dalamud theme token payload.</param>
+    /// <param name="virtualHostRegistry">Optional registry enforcing shared virtual host ownership.</param>
     public WebViewInGameWindow(
         IInternalInGameSurface surface,
         WindowSystem windowSystem,
@@ -95,7 +97,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
         Func<IUiBuilder?>? uiBuilderProvider = null,
         WebViewStreamStore? streamStore = null,
         Action<string>? releaseCefStream = null,
-        object? initialTheme = null)
+        object? initialTheme = null,
+        WebViewVirtualHostRegistry? virtualHostRegistry = null)
     {
         this.windowSystem = windowSystem;
         this.windowSystemLock = windowSystemLock;
@@ -104,6 +107,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
         this.onFocusCleared = onFocusCleared;
         this.uiBuilderProvider = uiBuilderProvider;
         this.streamStore = streamStore;
+        this.virtualHostRegistry = virtualHostRegistry;
         this.releaseCefStream = releaseCefStream;
         this.latestThemePayload = initialTheme;
         this.streamOwnerPrefix = $"w{Guid.NewGuid():N}"[..10];
@@ -120,7 +124,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
         if (!string.IsNullOrWhiteSpace(options.VirtualHostName)
             && !string.IsNullOrWhiteSpace(options.VirtualHostFolderPath))
         {
-            this.surface.MapVirtualHost(options.VirtualHostName, options.VirtualHostFolderPath);
+            this.MapVirtualHost(options.VirtualHostName, options.VirtualHostFolderPath);
         }
 
         this.innerWindow = new InnerImGuiWebWindow(this, options);
@@ -628,8 +632,15 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     }
 
     /// <inheritdoc/>
-    public void MapVirtualHost(string hostName, string folderPath) =>
+    public void MapVirtualHost(string hostName, string folderPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folderPath);
+        ObjectDisposedException.ThrowIf(this.disposed, this);
+
+        this.virtualHostRegistry?.Register(this.streamOwnerPrefix, hostName, folderPath);
         this.surface.MapVirtualHost(hostName, folderPath);
+    }
 
     /// <inheritdoc/>
     public void PostMessage(string json) => this.surface.PostMessage(json);
@@ -807,6 +818,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
             foreach (var effectiveKey in this.streamStore.ReleasePrefix(this.streamOwnerPrefix))
                 this.releaseCefStream?.Invoke(effectiveKey);
         }
+        this.virtualHostRegistry?.ReleaseOwner(this.streamOwnerPrefix);
         if (this.windowHost is not null)
             this.windowHost.ClickthroughBypassActive = false;
 
