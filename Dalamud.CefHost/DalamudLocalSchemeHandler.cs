@@ -27,12 +27,13 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
     /// Initializes a new instance of the <see cref="DalamudLocalSchemeHandlerFactory"/> class.
     /// </summary>
     public DalamudLocalSchemeHandlerFactory(
-        string? cacheRoot,
+        string? iconCacheDir,
         int parentPid,
         Func<uint, bool, bool, Task<string?>> requestIconAsync)
     {
-        var baseDir = string.IsNullOrWhiteSpace(cacheRoot) ? AppContext.BaseDirectory : cacheRoot;
-        this.iconCacheDir = Path.Combine(baseDir, "icons");
+        this.iconCacheDir = string.IsNullOrWhiteSpace(iconCacheDir)
+            ? Path.Combine(AppContext.BaseDirectory, "icons")
+            : iconCacheDir;
         this.parentPid = parentPid;
         this.requestIconAsync = requestIconAsync;
     }
@@ -51,7 +52,7 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
     public void ReleaseStream(string effectiveKey)
     {
         if (this.streamSlots.TryRemove(effectiveKey, out var slot))
-            slot.Dispose();
+            slot.ReleaseRef();
     }
 
     /// <inheritdoc/>
@@ -61,10 +62,11 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             return;
 
         this.disposed = true;
-        foreach (var slot in this.streamSlots.Values)
-            slot.Dispose();
-
-        this.streamSlots.Clear();
+        foreach (var key in this.streamSlots.Keys)
+        {
+            if (this.streamSlots.TryRemove(key, out var slot))
+                slot.ReleaseRef();
+        }
     }
 
     private string? TryFindCachedIconPath(uint iconId, bool isHq, bool hiRes)
@@ -89,7 +91,7 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
 
             if (!this.streamSlots.TryAdd(effectiveKey, created))
             {
-                created.Dispose();
+                created.ReleaseRef();
                 if (!this.streamSlots.TryGetValue(effectiveKey, out slot))
                     return false;
             }
@@ -99,7 +101,17 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             }
         }
 
-        return slot.TryRead(out payload, out seq);
+        if (!slot.TryAddRef())
+            return false;
+
+        try
+        {
+            return slot.TryRead(out payload, out seq);
+        }
+        finally
+        {
+            slot.ReleaseRef();
+        }
     }
 
     private static StreamReaderSlot? TryOpenSlot(int pid, string effectiveKey)
@@ -121,12 +133,13 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
         }
     }
 
-    private sealed unsafe class StreamReaderSlot : IDisposable
+    private sealed unsafe class StreamReaderSlot
     {
         private readonly MemoryMappedFile mmf;
         private readonly MemoryMappedViewAccessor accessor;
         private readonly byte* basePtr;
         private readonly int capacity;
+        private int refCount = 1;
 
         public StreamReaderSlot(MemoryMappedFile mmf)
         {
@@ -136,6 +149,31 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             byte* ptr = null;
             this.accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref ptr);
             this.basePtr = ptr;
+        }
+
+        public bool TryAddRef()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref this.refCount);
+                if (current <= 0)
+                    return false;
+
+                if (Interlocked.CompareExchange(ref this.refCount, current + 1, current) == current)
+                    return true;
+            }
+        }
+
+        public void ReleaseRef()
+        {
+            if (Interlocked.Decrement(ref this.refCount) != 0)
+                return;
+
+            if (this.basePtr != null)
+                this.accessor.SafeMemoryMappedViewHandle.ReleasePointer();
+
+            this.accessor.Dispose();
+            this.mmf.Dispose();
         }
 
         public bool TryRead(out byte[] payload, out long readSeq)
@@ -183,15 +221,6 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             payload = [];
             readSeq = 0;
             return false;
-        }
-
-        public void Dispose()
-        {
-            if (this.basePtr != null)
-                this.accessor.SafeMemoryMappedViewHandle.ReleasePointer();
-
-            this.accessor.Dispose();
-            this.mmf.Dispose();
         }
     }
 
@@ -290,6 +319,7 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             this.StatusText = "OK";
             this.ResponseLength = payload.Length;
             this.Headers["Access-Control-Allow-Origin"] = "*";
+            this.Headers["Access-Control-Expose-Headers"] = "X-Dalamud-Seq";
             this.Headers["Cache-Control"] = "no-store";
             this.Headers["X-Dalamud-Seq"] = seq.ToString();
         }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Net.Http;
@@ -95,6 +97,9 @@ internal sealed class CefSurfaceInstance : IDisposable
         })();
         """;
 
+    private static readonly ConcurrentDictionary<string, (string SurfaceId, string Folder)> VirtualHostOwners =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private readonly string surfaceId;
     private readonly string? initScript;
     private readonly CefDx11SharedBuffer sharedBuffer;
@@ -108,6 +113,7 @@ internal sealed class CefSurfaceInstance : IDisposable
     private int pendingWidth;
     private int pendingHeight;
     private int resizeQueued;
+    private int desiredActive = 1;
     private bool browserReady;
     private bool loggedAccel;
     private bool loggedSoft;
@@ -168,11 +174,20 @@ internal sealed class CefSurfaceInstance : IDisposable
     }
 
     /// <summary>Maps an HTTPS virtual host to a local static asset directory.</summary>
-    public static void RegisterVirtualHost(string hostName, string folderPath)
+    public static void RegisterVirtualHost(string surfaceId, string hostName, string folderPath)
     {
         if (string.IsNullOrWhiteSpace(hostName) || string.IsNullOrWhiteSpace(folderPath))
             return;
 
+        if (VirtualHostOwners.TryGetValue(hostName, out var existing)
+            && !string.Equals(existing.SurfaceId, surfaceId, StringComparison.Ordinal)
+            && !string.Equals(existing.Folder, folderPath, StringComparison.OrdinalIgnoreCase))
+        {
+            Program.Log(
+                $"virtualHost conflict host={hostName} prevOwner={existing.SurfaceId} newOwner={surfaceId}");
+        }
+
+        VirtualHostOwners[hostName] = (surfaceId, folderPath);
         var ctx = Cef.GetGlobalRequestContext();
         ctx?.RegisterSchemeHandlerFactory(
             "https",
@@ -277,6 +292,7 @@ internal sealed class CefSurfaceInstance : IDisposable
         if (this.disposed)
             return;
 
+        Volatile.Write(ref this.desiredActive, active ? 1 : 0);
         var host = this.browser.GetBrowserHost();
         if (host is null)
             return;
@@ -565,6 +581,15 @@ internal sealed class CefSurfaceInstance : IDisposable
         this.browser.JavascriptMessageReceived -= this.OnJavascriptMessageReceived;
         this.browser.Dispose();
         this.sharedBuffer.ReleaseSurface(this.surfaceId);
+        var ctx = Cef.GetGlobalRequestContext();
+        foreach (var pair in VirtualHostOwners)
+        {
+            if (!string.Equals(pair.Value.SurfaceId, this.surfaceId, StringComparison.Ordinal))
+                continue;
+
+            if (VirtualHostOwners.TryRemove(new KeyValuePair<string, (string, string)>(pair.Key, pair.Value)))
+                ctx?.RegisterSchemeHandlerFactory("https", pair.Key, null!);
+        }
     }
 
     private void OnBrowserInitialized(object? sender, EventArgs e)
@@ -575,7 +600,11 @@ internal sealed class CefSurfaceInstance : IDisposable
         this.browserReady = true;
         var host = this.browser.GetBrowserHost();
         if (host is not null)
+        {
             host.WindowlessFrameRate = Volatile.Read(ref this.targetFrameRate);
+            if (Volatile.Read(ref this.desiredActive) == 0)
+                host.WasHidden(true);
+        }
 
         this.ApplyPendingResize();
         Program.Log(

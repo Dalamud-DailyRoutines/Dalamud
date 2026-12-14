@@ -21,6 +21,8 @@ namespace Dalamud.CefHost;
 /// </summary>
 internal static class Program
 {
+    internal const int ProtocolVersion = 1;
+
     private static readonly ConcurrentDictionary<string, CefSurfaceInstance> Surfaces = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<long, TaskCompletionSource<string?>> PendingIconRequests = new();
     private static readonly Channel<string> OutboundChannel = Channel.CreateUnbounded<string>(
@@ -52,7 +54,9 @@ internal static class Program
     {
         string? pipeName = null;
         string? cachePath = null;
+        string? iconCachePath = null;
         var parentPid = 0;
+        var requestedDebugPort = 0;
 
         for (var i = 0; i + 1 < args.Length; i++)
         {
@@ -66,6 +70,12 @@ internal static class Program
                     break;
                 case "--cache":
                     cachePath = args[++i];
+                    break;
+                case "--icon-cache":
+                    iconCachePath = args[++i];
+                    break;
+                case "--remote-debugging-port":
+                    _ = int.TryParse(args[++i], out requestedDebugPort);
                     break;
             }
         }
@@ -90,7 +100,7 @@ internal static class Program
             StartParentWatchdog(parentPid, cts);
 
         var subprocessPath = Path.Combine(AppContext.BaseDirectory, "CefSharp.BrowserSubprocess.exe");
-        RemoteDebuggingPort = FindFreeLoopbackPort(9222);
+        RemoteDebuggingPort = requestedDebugPort > 0 ? FindFreeLoopbackPort(requestedDebugPort) : 0;
         var settings = new CefSettings
         {
             WindowlessRenderingEnabled = true,
@@ -103,9 +113,6 @@ internal static class Program
         if (!string.IsNullOrWhiteSpace(cachePath))
             settings.RootCachePath = cachePath;
 
-        settings.CefCommandLineArgs.Add("disable-renderer-backgrounding", "1");
-        settings.CefCommandLineArgs.Add("disable-background-timer-throttling", "1");
-
         Log($"cef.init subprocess={subprocessPath} exists={File.Exists(subprocessPath)} port={RemoteDebuggingPort}");
         if (!Cef.Initialize(settings, performDependencyCheck: true, browserProcessHandler: null))
         {
@@ -114,7 +121,13 @@ internal static class Program
         }
 
         Log("cef.init ok");
-        localSchemeHandler = new DalamudLocalSchemeHandlerFactory(cachePath, parentPid, RequestIconFromHostAsync);
+        var resolvedIconCache = !string.IsNullOrWhiteSpace(iconCachePath)
+            ? iconCachePath
+            : Path.Combine(cachePath ?? AppContext.BaseDirectory, "icons");
+        localSchemeHandler = new DalamudLocalSchemeHandlerFactory(
+            resolvedIconCache,
+            parentPid,
+            RequestIconFromHostAsync);
         Cef.GetGlobalRequestContext()?.RegisterSchemeHandlerFactory(
             "https",
             "dalamud.local",
@@ -157,6 +170,7 @@ internal static class Program
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(15000, cts.Token).ConfigureAwait(false);
         Log($"pipe.connected name={pipeName}");
+        EmitEvent(new { op = "hello", id = "host", protocolVersion = ProtocolVersion });
 
         using var reader = new StreamReader(
             pipe,
@@ -270,6 +284,7 @@ internal static class Program
                 }
                 case "virtualHost":
                     CefSurfaceInstance.RegisterVirtualHost(
+                        id,
                         root.GetProperty("host").GetString() ?? string.Empty,
                         root.GetProperty("folder").GetString() ?? string.Empty);
                     break;
@@ -363,7 +378,6 @@ internal static class Program
                     {
                         var kind = root.GetProperty("kind").GetString() ?? string.Empty;
                         var vk = root.GetProperty("vk").GetInt32();
-                        Log($"cmd op=keyEvent id={id} kind={kind} vk=0x{vk:X}");
                         keyInst.SendKey(
                             kind,
                             vk,
@@ -376,7 +390,6 @@ internal static class Program
                     if (Surfaces.TryGetValue(id, out var compInst))
                     {
                         var text = root.GetProperty("text").GetString() ?? string.Empty;
-                        Log($"cmd op=imeComposition id={id} len={text.Length}");
                         compInst.ImeSetComposition(text);
                     }
                     break;
@@ -384,16 +397,12 @@ internal static class Program
                     if (Surfaces.TryGetValue(id, out var commitInst))
                     {
                         var text = root.GetProperty("text").GetString() ?? string.Empty;
-                        Log($"cmd op=imeCommit id={id} len={text.Length}");
                         commitInst.ImeCommitText(text);
                     }
                     break;
                 case "imeCancel":
                     if (Surfaces.TryGetValue(id, out var cancelInst))
-                    {
-                        Log($"cmd op=imeCancel id={id}");
                         cancelInst.ImeCancelComposition();
-                    }
                     break;
                 case "dispose":
                     if (Surfaces.TryRemove(id, out var dispInst))

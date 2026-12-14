@@ -198,7 +198,8 @@ internal sealed unsafe class CefDx11SharedBuffer : IDisposable
                 (ID3D11Resource*)srcTex.Get(),
                 0,
                 &srcBox);
-            this.WaitForCopyCompletion();
+            if (!this.WaitForCopyCompletion())
+                return false;
 
             chain.NextSlot = slot == 0 ? 1 : 0;
             slotIndex = slot;
@@ -272,7 +273,8 @@ internal sealed unsafe class CefDx11SharedBuffer : IDisposable
                 (void*)bgraPtr,
                 (uint)(width * 4),
                 0);
-            this.WaitForCopyCompletion();
+            if (!this.WaitForCopyCompletion())
+                return false;
 
             chain.NextSlot = slot == 0 ? 1 : 0;
             slotIndex = slot;
@@ -317,13 +319,13 @@ internal sealed unsafe class CefDx11SharedBuffer : IDisposable
         }
     }
 
-    private void WaitForCopyCompletion()
+    private bool WaitForCopyCompletion()
     {
         var query = this.copyFenceQuery.Get();
         if (query == null)
         {
             this.context.Get()->Flush();
-            return;
+            return true;
         }
 
         this.context.Get()->End((ID3D11Asynchronous*)query);
@@ -334,11 +336,16 @@ internal sealed unsafe class CefDx11SharedBuffer : IDisposable
         while (Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < 8.0)
         {
             var hr = this.context.Get()->GetData((ID3D11Asynchronous*)query, &done, sizeof(uint), 0);
-            if (hr.Value != 1)
-                break;
+            if (hr.Value == 0 && done != 0)
+                return true;
+
+            if (hr.Value < 0)
+                return false;
 
             System.Threading.Thread.SpinWait(64);
         }
+
+        return false;
     }
 
     private bool EnsureSurfaceSlotsLocked(
