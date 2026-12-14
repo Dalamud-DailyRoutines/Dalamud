@@ -133,12 +133,17 @@ internal sealed partial class WebViewInGameWindow
 
         public void OpenDevToolsFromHost() => this.owner.OpenDevTools();
 
+        public bool IsAnchorCurrentlyVisible =>
+            Volatile.Read(ref this.owner.addonAnchor) is not { } anchor || IsAnchoredAddonVisible(anchor, out _);
+
         public void ApplyDynamicPassthrough(bool passthrough)
         {
             if (this.dynamicPassthroughActive == passthrough)
                 return;
 
             this.dynamicPassthroughActive = passthrough;
+            if (passthrough)
+                this.owner.ClearWebFocusAndIme();
             const ImGuiWindowFlags passthroughFlags = ImGuiWindowFlags.NoInputs
                 | ImGuiWindowFlags.NoMouseInputs
                 | ImGuiWindowFlags.NoScrollWithMouse;
@@ -179,11 +184,18 @@ internal sealed partial class WebViewInGameWindow
         public override bool DrawConditions()
         {
             if (!this.AllowDrawForUiState)
+            {
+                this.owner.ClearWebFocusAndIme();
                 return false;
+            }
 
             if (Volatile.Read(ref this.owner.addonAnchor) is { } anchor)
             {
-                return IsAnchoredAddonVisible(anchor, out _);
+                if (!IsAnchoredAddonVisible(anchor, out _))
+                {
+                    this.owner.ClearWebFocusAndIme();
+                    return false;
+                }
             }
 
             return true;
@@ -283,6 +295,7 @@ internal sealed partial class WebViewInGameWindow
             Volatile.Write(ref this.pendingResizeEdge, null);
             this.isDragging = false;
             this.isResizing = false;
+            this.owner.ClearWebFocusAndIme();
             var changed = this.lastObservedOpen;
             this.lastObservedOpen = false;
             if (changed)

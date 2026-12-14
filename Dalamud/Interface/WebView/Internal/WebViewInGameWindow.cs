@@ -31,8 +31,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     private readonly IInternalInGameSurface surface;
     private readonly InnerImGuiWebWindow innerWindow;
     private readonly WindowSystem windowSystem;
+    private readonly Lock windowSystemLock;
     private readonly WindowHost? windowHost;
     private readonly Action<IDisposable>? onDisposed;
+    private readonly Action<WebViewInGameWindow>? onFocusCleared;
     private readonly Func<IUiBuilder?>? uiBuilderProvider;
     private readonly WebViewStreamStore? streamStore;
     private readonly Action<string>? releaseCefStream;
@@ -86,16 +88,20 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     public WebViewInGameWindow(
         IInternalInGameSurface surface,
         WindowSystem windowSystem,
+        Lock windowSystemLock,
         WebWindowOptions options,
         Action<IDisposable>? onDisposed = null,
+        Action<WebViewInGameWindow>? onFocusCleared = null,
         Func<IUiBuilder?>? uiBuilderProvider = null,
         WebViewStreamStore? streamStore = null,
         Action<string>? releaseCefStream = null,
         object? initialTheme = null)
     {
         this.windowSystem = windowSystem;
+        this.windowSystemLock = windowSystemLock;
         this.surface = surface;
         this.onDisposed = onDisposed;
+        this.onFocusCleared = onFocusCleared;
         this.uiBuilderProvider = uiBuilderProvider;
         this.streamStore = streamStore;
         this.releaseCefStream = releaseCefStream;
@@ -118,7 +124,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
         }
 
         this.innerWindow = new InnerImGuiWebWindow(this, options);
-        this.windowSystem.AddWindow(this.innerWindow);
+        lock (this.windowSystemLock)
+            this.windowSystem.AddWindow(this.innerWindow);
         this.windowHost = this.windowSystem.GetWindowHost(this.innerWindow);
         if (options.BackgroundBlurFactor.HasValue && this.windowHost is not null)
             this.windowHost.InternalBlurFactorOverride = options.BackgroundBlurFactor;
@@ -130,7 +137,12 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     public IInternalInGameSurface Surface => this.surface;
 
     /// <summary>Gets a value indicating whether this window's web canvas currently holds focus.</summary>
-    public bool HasWebFocus => !this.disposed && this.innerWindow.IsOpen && this.innerWindow.HasWebFocus;
+    public bool HasWebFocus =>
+        !this.disposed
+        && this.innerWindow.IsOpen
+        && this.innerWindow.AllowDrawForUiState
+        && this.innerWindow.HasWebFocus
+        && this.innerWindow.IsAnchorCurrentlyVisible;
 
     /// <summary>Gets a value indicating whether an editable DOM input currently holds focus.</summary>
     public bool WantsTextInput => this.HasWebFocus && this.surface.WantsTextInput;
@@ -154,7 +166,9 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
                 return;
 
             this.innerWindow.IsOpen = value;
-            this.surface.SetCaptureActive(value);
+            this.surface.SetCaptureActive(value && this.innerWindow.AllowDrawForUiState);
+            if (!value)
+                this.ClearWebFocusAndIme();
         }
     }
 
@@ -433,13 +447,20 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
     /// <inheritdoc/>
     void IExternalImeTarget.OnImeCancel() => this.surface.ForwardImeCancel();
 
+    internal void ClearWebFocusAndIme()
+    {
+        this.innerWindow.ResetFocus();
+        this.surface.ClearInputFocus();
+        this.onFocusCleared?.Invoke(this);
+    }
+
     internal void ApplyUiVisibility(bool visible)
     {
         this.innerWindow.AllowDrawForUiState = visible;
         var shouldCapture = visible && this.innerWindow.IsOpen;
         this.surface.SetCaptureActive(shouldCapture);
         if (!visible)
-            this.innerWindow.ResetFocus();
+            this.ClearWebFocusAndIme();
     }
 
     /// <inheritdoc/>
@@ -684,8 +705,11 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
             return;
 
         var logicalKey = $"{this.streamOwnerPrefix}_{HashChannel(channel)}";
-        if (!this.streamStore.Publish(logicalKey, payload, out var seq, out var effectiveKey))
+        if (!this.streamStore.Publish(logicalKey, payload, out var seq, out var effectiveKey, out var retiredKey))
             return;
+
+        if (!string.IsNullOrEmpty(retiredKey))
+            this.releaseCefStream?.Invoke(retiredKey);
 
         var url = $"https://dalamud.local/stream/{effectiveKey}";
         this.streamChannels[channel] = new StreamDescriptor(url, seq, payload.Length);
@@ -766,7 +790,11 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
             return;
 
         this.disposed = true;
+        this.ClearWebFocusAndIme();
         this.surface.MessageReceived -= this.HandleSurfaceMessage;
+        lock (this.messageEventLock)
+            this.externalMessageReceived = null;
+        this.WindowStateChanged = null;
         this.commandHandlers.Clear();
         this.stateChannels.Clear();
         this.streamChannels.Clear();
@@ -783,7 +811,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalImeTarg
             this.windowHost.ClickthroughBypassActive = false;
 
         this.innerWindow.IsOpen = false;
-        this.windowSystem.RemoveWindow(this.innerWindow);
+        lock (this.windowSystemLock)
+            this.windowSystem.RemoveWindow(this.innerWindow);
         this.surface.Dispose();
         this.onDisposed?.Invoke(this);
     }

@@ -159,10 +159,14 @@ internal static class WebViewRuntimeScript
             streamInFlight.add(channel);
             const sep = meta.url.indexOf('?') >= 0 ? '&' : '?';
             fetch(meta.url + sep + 'seq=' + encodeURIComponent(String(meta.seq || 0)), { cache: 'no-store' })
-              .then((res) => (res.ok ? res.arrayBuffer() : null))
-              .then((buf) => {
-                if (!buf) return;
-                const entry = Object.freeze({ seq: meta.seq || 0, length: buf.byteLength, buffer: buf });
+              .then((res) => {
+                if (!res.ok) return null;
+                const headerSeq = Number(res.headers && res.headers.get('X-Dalamud-Seq')) || 0;
+                return res.arrayBuffer().then((buf) => ({ buf, seq: headerSeq || meta.seq || 0 }));
+              })
+              .then((item) => {
+                if (!item || !item.buf) return;
+                const entry = Object.freeze({ seq: item.seq, length: item.buf.byteLength, buffer: item.buf });
                 streamBuffers[channel] = entry;
                 const set = streamListeners.get(channel);
                 if (set) {
@@ -176,7 +180,7 @@ internal static class WebViewRuntimeScript
                 streamInFlight.delete(channel);
                 const latest = streamMeta[channel];
                 const cur = streamBuffers[channel];
-                if (latest && (!cur || cur.seq !== latest.seq) && streamListeners.has(channel)) {
+                if (latest && (!cur || cur.seq < latest.seq) && streamListeners.has(channel)) {
                   scheduleStreamFetch(channel);
                 }
               });

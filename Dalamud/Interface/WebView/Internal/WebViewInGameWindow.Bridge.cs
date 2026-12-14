@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Data;
+using Dalamud.Game;
 using Dalamud.Game.Gui;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.Colors;
@@ -63,7 +64,23 @@ internal sealed partial class WebViewInGameWindow
         lock (this.messageEventLock)
             handlers = this.externalMessageReceived;
 
-        handlers?.Invoke(rawJson);
+        if (handlers is null)
+            return;
+
+        foreach (var entry in handlers.GetInvocationList())
+        {
+            if (this.disposed)
+                return;
+
+            try
+            {
+                ((Action<string>)entry).Invoke(rawJson);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[WebViewInGameWindow] External MessageReceived handler threw");
+            }
+        }
     }
 
     private void HandleRuntimeMessage(string? kind, JsonElement root)
@@ -273,7 +290,20 @@ internal sealed partial class WebViewInGameWindow
                 }));
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            if (!this.disposed)
+            {
+                this.surface.PostMessage(JsonSerializer.Serialize(new
+                {
+                    __dalamud = "invokeResult",
+                    reqId,
+                    ok = false,
+                    error = new { code = "CANCELLED", message = "Command was cancelled." },
+                }));
+            }
+        }
+        catch (Exception ex)
         {
             Log.Warning(ex, "[WebViewInGameWindow] RPC command {Command} failed", cmd);
             if (!this.disposed)
@@ -645,7 +675,13 @@ internal sealed partial class WebViewInGameWindow
                 var id = idProp.GetUInt32();
                 var isHq = root.TryGetProperty("hq", out var hqp) && hqp.ValueKind == JsonValueKind.True;
                 if (id > 0)
-                    Service<ChatGui>.GetNullable()?.Print(SeString.CreateItemLink(id, isHq));
+                {
+                    _ = Service<Framework>.GetNullable()?.RunOnFrameworkThread(() =>
+                    {
+                        if (!this.disposed)
+                            Service<ChatGui>.GetNullable()?.Print(SeString.CreateItemLink(id, isHq));
+                    });
+                }
             }
         }
         else if (string.Equals(action, "openMap", StringComparison.OrdinalIgnoreCase))
@@ -659,7 +695,18 @@ internal sealed partial class WebViewInGameWindow
             var x = ReadFloat(root, "x");
             var z = ReadFloat(root, "z");
             if (territoryId > 0 && mapId > 0)
-                _ = Service<GameGui>.GetNullable()?.OpenMapWithMapLink(territoryId, mapId, new Vector3(x, 0f, z));
+            {
+                _ = Service<Framework>.GetNullable()?.RunOnFrameworkThread(() =>
+                {
+                    if (!this.disposed)
+                    {
+                        _ = Service<GameGui>.GetNullable()?.OpenMapWithMapLink(
+                            territoryId,
+                            mapId,
+                            new Vector3(x, 0f, z));
+                    }
+                });
+            }
         }
     }
 

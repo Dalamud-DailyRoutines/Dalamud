@@ -1,9 +1,12 @@
 using System;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Logging.Internal;
 
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
@@ -15,18 +18,23 @@ namespace Dalamud.Interface.WebView.Internal;
 /// <summary>
 /// Out-of-process Tier B2 CEF surface backed by shared DX11 texture swap handles.
 /// </summary>
-internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
+internal sealed class WebViewCefSurface : IInternalInGameSurface
 {
     private const long DoubleClickMaxDelayMs = 450;
     private const int DoubleClickMaxDeltaPx = 6;
     private const int MinDimension = 64;
     private const int MaxDimension = 4096;
 
+    private static readonly ModuleLog Log = ModuleLog.Create<WebViewCefSurface>();
+
     private readonly WebViewCefClient client;
     private readonly WebViewSharedTextureWrap textureWrap = new();
     private readonly string surfaceId;
     private readonly Action<IDisposable>? onDisposed;
     private readonly Lock stateLock = new();
+    private readonly Channel<SurfaceEvent> callbackChannel = Channel.CreateUnbounded<SurfaceEvent>(
+        new UnboundedChannelOptions { SingleReader = true });
+    private readonly Task callbackPumpTask;
 
     private int targetWidth;
     private int targetHeight;
@@ -73,6 +81,7 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
         this.onDisposed = onDisposed;
         this.targetWidth = Math.Clamp(width, MinDimension, MaxDimension);
         this.targetHeight = Math.Clamp(height, MinDimension, MaxDimension);
+        this.callbackPumpTask = Task.Run(this.PumpCallbacksAsync);
 
         this.client.RegisterSurface(this.surfaceId, this);
         this.client.SendCommand(new
@@ -191,7 +200,16 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
             }
 
             if (invokeNow)
-                value?.Invoke();
+            {
+                try
+                {
+                    value?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "[WebViewCefSurface] Ready callback threw surface={SurfaceId}", this.surfaceId);
+                }
+            }
         }
         remove
         {
@@ -214,7 +232,7 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
     }
 
     /// <inheritdoc/>
-    public void UploadGpuTextureIfDirty(ID3D11Device* device) =>
+    public unsafe void UploadGpuTextureIfDirty(ID3D11Device* device) =>
         this.textureWrap.UploadIfDirty(device);
 
     /// <inheritdoc/>
@@ -245,7 +263,13 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
         if (Volatile.Read(ref this.detached) != 0)
             return;
 
-        this.client.SendCommand(new { op = "virtualHost", host = hostName, folder = folderPath });
+        this.client.SendCommand(new
+        {
+            op = "virtualHost",
+            id = this.surfaceId,
+            host = hostName,
+            folder = folderPath,
+        });
     }
 
     /// <inheritdoc/>
@@ -465,8 +489,23 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
 
         this.client.UnregisterSurface(this.surfaceId);
         this.client.SendCommand(new { op = "dispose", id = this.surfaceId });
+        _ = this.callbackChannel.Writer.TryComplete();
         this.textureWrap.Dispose();
         this.onDisposed?.Invoke(this);
+    }
+
+    public void ClearInputFocus()
+    {
+        Volatile.Write(ref this.wantsTextInput, 0);
+        Volatile.Write(ref this.hasImeCaret, 0);
+    }
+
+    internal void NotifyHostDisconnected()
+    {
+        lock (this.stateLock)
+            this.ready = false;
+
+        this.ClearInputFocus();
     }
 
     internal void NotifyReady()
@@ -474,14 +513,10 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
         if (Volatile.Read(ref this.detached) != 0)
             return;
 
-        Action? callbacks;
         lock (this.stateLock)
-        {
             this.ready = true;
-            callbacks = this.readyEvent;
-        }
 
-        callbacks?.Invoke();
+        _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(true, null));
     }
 
     internal void NotifyFramePresented(
@@ -511,12 +546,81 @@ internal sealed unsafe class WebViewCefSurface : IInternalInGameSurface
         if (Volatile.Read(ref this.detached) != 0)
             return;
 
+        _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(false, json));
+    }
+
+    private async Task PumpCallbacksAsync()
+    {
+        try
+        {
+            await foreach (var ev in this.callbackChannel.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                if (Volatile.Read(ref this.detached) != 0)
+                    break;
+
+                if (ev.IsReady)
+                    this.DispatchReadyCallbacks();
+                else if (ev.Json is not null)
+                    this.DispatchMessageCallbacks(ev.Json);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[WebViewCefSurface] Callback pump terminated unexpectedly");
+        }
+    }
+
+    private void DispatchReadyCallbacks()
+    {
+        Action? callbacks;
+        lock (this.stateLock)
+            callbacks = this.readyEvent;
+
+        if (callbacks is null)
+            return;
+
+        foreach (var entry in callbacks.GetInvocationList())
+        {
+            if (Volatile.Read(ref this.detached) != 0)
+                return;
+
+            try
+            {
+                ((Action)entry).Invoke();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[WebViewCefSurface] Ready subscriber threw surface={SurfaceId}", this.surfaceId);
+            }
+        }
+    }
+
+    private void DispatchMessageCallbacks(string json)
+    {
         Action<string>? handler;
         lock (this.stateLock)
             handler = this.messageReceived;
 
-        handler?.Invoke(json);
+        if (handler is null)
+            return;
+
+        foreach (var entry in handler.GetInvocationList())
+        {
+            if (Volatile.Read(ref this.detached) != 0)
+                return;
+
+            try
+            {
+                ((Action<string>)entry).Invoke(json);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[WebViewCefSurface] Message subscriber threw surface={SurfaceId}", this.surfaceId);
+            }
+        }
     }
+
+    private readonly record struct SurfaceEvent(bool IsReady, string? Json);
 
     internal void NotifyImeCaretRect(int x, int y)
     {

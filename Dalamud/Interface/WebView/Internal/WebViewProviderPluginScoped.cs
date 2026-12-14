@@ -47,7 +47,11 @@ internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalD
     public IWebWindow CreateWindow(WebWindowOptions options)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
-        var window = this.webViewManager.CreateWindow(options, this.OnResourceDisposed, this.GetUiBuilder);
+        var window = this.webViewManager.CreateWindow(
+            options,
+            this.OnResourceDisposed,
+            this.GetUiBuilder,
+            this.plugin.InternalName);
         this.trackedResources.TryAdd(window, 0);
         return window;
     }

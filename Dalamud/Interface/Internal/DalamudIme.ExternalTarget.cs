@@ -94,10 +94,7 @@ internal sealed unsafe partial class DalamudIme
     private void HandleExternalImeChar(WndProcEventArgs args, IExternalImeTarget externalTarget)
     {
         if ((int)args.WParam is > 0 and <= 0xFFFF)
-        {
-            Log.Debug("[WebViewIme] imeChar ch=0x{Ch:X}", (int)args.WParam);
             externalTarget.OnImeCommit(((char)args.WParam).ToString());
-        }
     }
 
     private static bool TryPrepareExternalDraw(DalamudIme ime)

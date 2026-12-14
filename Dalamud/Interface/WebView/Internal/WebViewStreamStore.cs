@@ -34,10 +34,12 @@ internal sealed unsafe class WebViewStreamStore : IDisposable
         string logicalKey,
         ReadOnlySpan<byte> payload,
         out long seq,
-        out string effectiveKey)
+        out string effectiveKey,
+        out string? retiredKey)
     {
         seq = 0;
         effectiveKey = string.Empty;
+        retiredKey = null;
         if (this.disposed || string.IsNullOrWhiteSpace(logicalKey))
             return false;
 
@@ -59,7 +61,7 @@ internal sealed unsafe class WebViewStreamStore : IDisposable
             }
             else if (slot.Capacity < requiredCapacity)
             {
-                slot.Resize(this.processId, requiredCapacity);
+                retiredKey = slot.Resize(this.processId, requiredCapacity);
             }
 
             seq = slot.Write(payload);
@@ -137,11 +139,13 @@ internal sealed unsafe class WebViewStreamStore : IDisposable
 
         public string EffectiveKey { get; private set; } = string.Empty;
 
-        public void Resize(int pid, int newCapacity)
+        public string Resize(int pid, int newCapacity)
         {
+            var previousKey = this.EffectiveKey;
             this.ReleaseView();
             this.generation++;
             this.Allocate(pid, newCapacity);
+            return previousKey;
         }
 
         public long Write(ReadOnlySpan<byte> payload)

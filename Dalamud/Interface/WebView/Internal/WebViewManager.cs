@@ -42,11 +42,13 @@ internal sealed class WebViewManager : IInternalDisposableService
     private readonly WebViewStreamStore streamStore = new();
     private readonly WindowSystem windowSystem = new("Dalamud.WebView");
     private readonly Lock objectsLock = new();
+    private readonly Lock windowSystemLock = new();
     private readonly List<WebViewInGameWindow> inGameWindows = [];
-    private readonly CancellationTokenSource preWarmCts = new();
 
     private WebViewInGameWindow? focusedInGameWindow;
+#if DEBUG
     private IWebWindow? demoWindow;
+#endif
     private long lastFpsSyncTs;
     private int lastSyncedGameFps;
     private long lastThemeSyncTs;
@@ -84,13 +86,14 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         this.wndProcHookManager.PreWndProc += this.OnPreWndProc;
 
+#if DEBUG
         _ = consoleManager.AddCommand(
             "dalamud.webview.demo",
             "Open built-in WebView smoke-test window (args: close)",
             this.HandleDemoCommand);
-
-        if (this.cefClient.IsRuntimeAvailable)
-            _ = this.ScheduleCefPreWarmAsync(this.preWarmCts.Token);
+#else
+        _ = consoleManager;
+#endif
     }
 
     /// <summary>Gets the active external IME target when a Mode B WebView owns input focus.</summary>
@@ -104,8 +107,6 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         this.disposed = true;
-        this.preWarmCts.Cancel();
-        this.preWarmCts.Dispose();
         this.wndProcHookManager.PreWndProc -= this.OnPreWndProc;
         this.focusedInGameWindow = null;
 
@@ -116,11 +117,13 @@ internal sealed class WebViewManager : IInternalDisposableService
             this.inGameWindows.Clear();
         }
 
+#if DEBUG
         if (this.demoWindow is not null)
         {
             toDispose.Add(this.demoWindow);
             this.demoWindow = null;
         }
+#endif
 
         foreach (var item in toDispose)
             item.Dispose();
@@ -152,10 +155,19 @@ internal sealed class WebViewManager : IInternalDisposableService
     /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
     /// <param name="uiBuilderProvider">Optional provider for the owning plugin's UiBuilder visibility rules.</param>
     /// <returns>A new <see cref="IWebWindow"/> handle.</returns>
+    /// <summary>
+    /// Creates a Dalamud-managed WebView window using the CEF off-screen DX11 backend.
+    /// </summary>
+    /// <param name="options">Window options and initial bounds.</param>
+    /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
+    /// <param name="uiBuilderProvider">Optional provider for the owning plugin's UiBuilder visibility rules.</param>
+    /// <param name="pluginScopeId">Optional plugin scope identifier to disambiguate window IDs across plugins.</param>
+    /// <returns>A new <see cref="IWebWindow"/> handle.</returns>
     public IWebWindow CreateWindow(
         WebWindowOptions options,
         Action<IDisposable>? onDisposed = null,
-        Func<IUiBuilder?>? uiBuilderProvider = null)
+        Func<IUiBuilder?>? uiBuilderProvider = null,
+        string? pluginScopeId = null)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
         if (!this.cefClient.IsRuntimeAvailable)
@@ -166,25 +178,57 @@ internal sealed class WebViewManager : IInternalDisposableService
             throw new InvalidOperationException(msg);
         }
 
+        var scopedOptions = string.IsNullOrWhiteSpace(pluginScopeId)
+            ? options
+            : options with { Title = ScopeWindowTitle(options.Title, pluginScopeId) };
+
         var handleDisposed = this.CombineDisposeTracker(onDisposed);
         this.SyncCefFrameRateWithGame(force: true);
 
-        var width = Math.Max(200, (int)MathF.Round(options.InitialSize.X));
-        var height = Math.Max(120, (int)MathF.Round(options.InitialSize.Y));
-        var surface = new WebViewCefSurface(this.cefClient, width, height, options.BackgroundColorRgba);
+        var width = Math.Max(200, (int)MathF.Round(scopedOptions.InitialSize.X));
+        var height = Math.Max(120, (int)MathF.Round(scopedOptions.InitialSize.Y));
+        var surface = new WebViewCefSurface(this.cefClient, width, height, scopedOptions.BackgroundColorRgba);
 
-        var inGame = new WebViewInGameWindow(
-            surface,
-            this.windowSystem,
-            options,
-            handleDisposed,
-            uiBuilderProvider,
-            this.streamStore,
-            this.ReleaseCefStream,
-            this.latestThemePayload);
+        WebViewInGameWindow inGame;
+        try
+        {
+            inGame = new WebViewInGameWindow(
+                surface,
+                this.windowSystem,
+                this.windowSystemLock,
+                scopedOptions,
+                handleDisposed,
+                this.OnWindowFocusCleared,
+                uiBuilderProvider,
+                this.streamStore,
+                this.ReleaseCefStream,
+                this.latestThemePayload);
+        }
+        catch
+        {
+            surface.Dispose();
+            throw;
+        }
+
         lock (this.objectsLock)
             this.inGameWindows.Add(inGame);
         return inGame;
+    }
+
+    internal static string ScopeWindowTitle(string title, string pluginScopeId)
+    {
+        if (string.IsNullOrWhiteSpace(pluginScopeId) || string.IsNullOrEmpty(title))
+            return title;
+
+        var idx = title.IndexOf("###", StringComparison.Ordinal);
+        if (idx >= 0)
+        {
+            var label = title[..idx];
+            var id = title[(idx + 3)..];
+            return $"{label}###wv:{pluginScopeId}:{id}";
+        }
+
+        return $"{title}###wv:{pluginScopeId}:{title}";
     }
 
     /// <summary>
@@ -276,6 +320,9 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (this.disposed)
             return;
 
+        if (!uiVisible)
+            this.focusedInGameWindow = null;
+
         WebViewInGameWindow[] inGameSnapshot;
         lock (this.objectsLock)
             inGameSnapshot = this.inGameWindows.ToArray();
@@ -294,6 +341,12 @@ internal sealed class WebViewManager : IInternalDisposableService
                 win.HideInGpose);
             win.ApplyUiVisibility(winVisible);
         }
+    }
+
+    private void OnWindowFocusCleared(WebViewInGameWindow window)
+    {
+        if (ReferenceEquals(this.focusedInGameWindow, window))
+            this.focusedInGameWindow = null;
     }
 
     private static bool ShouldHideForUiState(
@@ -369,7 +422,8 @@ internal sealed class WebViewManager : IInternalDisposableService
             }
         }
 
-        this.windowSystem.Draw();
+        lock (this.windowSystemLock)
+            this.windowSystem.Draw();
 
         WebViewInGameWindow? nextFocus = null;
         foreach (var win in windowsSnapshot)
@@ -465,23 +519,6 @@ internal sealed class WebViewManager : IInternalDisposableService
         return string.Create(CultureInfo.InvariantCulture, $"rgba({r}, {g}, {b}, {a:0.###})");
     }
 
-    private async Task ScheduleCefPreWarmAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
-            if (this.disposed)
-                return;
-
-            Log.Information("[WebViewManager] Pre-warming out-of-process CEF host in background");
-            this.cefClient.PreWarmAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            // Expected during shutdown before pre-warm timer fires.
-        }
-    }
-
     private unsafe void SyncCefFrameRateWithGame(bool force = false)
     {
         if (!force
@@ -566,6 +603,12 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (focusedWin is null)
             return;
 
+        if (!focusedWin.HasWebFocus)
+        {
+            focusedWin.ClearWebFocusAndIme();
+            return;
+        }
+
         // Let Windows IME consume VK_PROCESSKEY and candidate selection keys without leaking to DOM.
         if ((int)args.WParam == VK.VK_PROCESSKEY
             || Service<DalamudIme>.GetNullable()?.IsComposingExternal == true)
@@ -586,6 +629,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         }
     }
 
+#if DEBUG
     private bool HandleDemoCommand(string arg)
     {
         var modeArg = arg.Trim().ToLowerInvariant();
@@ -682,4 +726,5 @@ internal sealed class WebViewManager : IInternalDisposableService
         </body>
         </html>
         """;
+#endif
 }

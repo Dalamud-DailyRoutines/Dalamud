@@ -20,10 +20,12 @@ namespace Dalamud.Interface.WebView.Internal;
 internal sealed class WebViewCefClient : IDisposable
 {
     private const string HostExeName = "Dalamud.CefHost.exe";
+    private const int ExpectedProtocolVersion = 1;
 
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewCefClient>();
 
     private readonly string cacheDirectory;
+    private readonly string iconCacheDirectory;
     private readonly string? hostExePath;
     private readonly Lock lifecycleLock = new();
     private readonly ConcurrentDictionary<string, WebViewCefSurface> surfaces = new(StringComparer.Ordinal);
@@ -47,7 +49,12 @@ internal sealed class WebViewCefClient : IDisposable
     /// <param name="loaderFolder">Fallback directory alongside Dalamud assembly.</param>
     public WebViewCefClient(string configRoot, string loaderFolder)
     {
-        this.cacheDirectory = Path.Combine(configRoot, "cefCache");
+        var baseCache = Path.Combine(configRoot, "cefCache");
+        var instancesRoot = Path.Combine(baseCache, "instances");
+        this.iconCacheDirectory = Path.Combine(baseCache, "icons");
+        this.cacheDirectory = Path.Combine(instancesRoot, $"pid_{Environment.ProcessId}");
+        CleanupStaleInstanceCaches(instancesRoot, Environment.ProcessId);
+
         this.hostExePath = FindHostExecutable(configRoot, loaderFolder);
         if (this.hostExePath is not null)
             Log.Information("[WebViewCefClient] Found optional CEF host path={Path}", this.hostExePath);
@@ -132,6 +139,8 @@ internal sealed class WebViewCefClient : IDisposable
             this.starting = false;
             this.CleanupHostConnectionLocked(killRunningProcess: true);
         }
+
+        TryDeleteDirectory(this.cacheDirectory);
     }
 
     private static string? FindHostExecutable(string configRoot, string loaderFolder)
@@ -181,6 +190,7 @@ internal sealed class WebViewCefClient : IDisposable
                 return;
 
             Directory.CreateDirectory(this.cacheDirectory);
+            Directory.CreateDirectory(this.iconCacheDirectory);
             var pipeName = $"DalamudCef_{Environment.ProcessId}_{Guid.NewGuid():N}";
             pipe = new NamedPipeServerStream(
                 pipeName,
@@ -202,6 +212,15 @@ internal sealed class WebViewCefClient : IDisposable
             startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
             startInfo.ArgumentList.Add("--cache");
             startInfo.ArgumentList.Add(this.cacheDirectory);
+            startInfo.ArgumentList.Add("--icon-cache");
+            startInfo.ArgumentList.Add(this.iconCacheDirectory);
+
+            var debugPort = ResolveOptInDebugPort();
+            if (debugPort > 0)
+            {
+                startInfo.ArgumentList.Add("--remote-debugging-port");
+                startInfo.ArgumentList.Add(debugPort.ToString());
+            }
 
             proc = Process.Start(startInfo);
             if (proc is null)
@@ -324,6 +343,10 @@ internal sealed class WebViewCefClient : IDisposable
         {
             Log.Warning(ex, "[WebViewCefClient] Inbound pipe closed");
         }
+        finally
+        {
+            this.MarkSurfacesDisconnected();
+        }
     }
 
     private void HandleHostEvent(string jsonLine)
@@ -342,6 +365,22 @@ internal sealed class WebViewCefClient : IDisposable
             var id = idProp.GetString();
             if (string.IsNullOrEmpty(id))
                 return;
+
+            if (op == "hello")
+            {
+                var version = root.TryGetProperty("protocolVersion", out var vp) ? vp.GetInt32() : 0;
+                if (version != ExpectedProtocolVersion)
+                {
+                    Log.Error(
+                        "[WebViewCefClient] Incompatible CefHost protocol version={Actual} expected={Expected}",
+                        version,
+                        ExpectedProtocolVersion);
+                    lock (this.lifecycleLock)
+                        this.hostCts?.Cancel();
+                }
+
+                return;
+            }
 
             if (op == "iconReq")
             {
@@ -403,6 +442,73 @@ internal sealed class WebViewCefClient : IDisposable
         catch (JsonException)
         {
             // Ignore malformed host lines.
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "[WebViewCefClient] Unexpected error while handling host event");
+        }
+    }
+
+    private void MarkSurfacesDisconnected()
+    {
+        foreach (var surface in this.surfaces.Values)
+            surface.NotifyHostDisconnected();
+    }
+
+    private static int ResolveOptInDebugPort()
+    {
+        var portEnv = Environment.GetEnvironmentVariable("DALAMUD_WEBVIEW_DEBUG_PORT");
+        if (int.TryParse(portEnv, out var explicitPort) && explicitPort is >= 1024 and <= 65535)
+            return explicitPort;
+
+        var flagEnv = Environment.GetEnvironmentVariable("DALAMUD_WEBVIEW_DEBUG");
+        return string.Equals(flagEnv, "1", StringComparison.Ordinal)
+            || string.Equals(flagEnv, "true", StringComparison.OrdinalIgnoreCase)
+            ? 9222
+            : 0;
+    }
+
+    private static void CleanupStaleInstanceCaches(string instancesRoot, int currentPid)
+    {
+        if (!Directory.Exists(instancesRoot))
+            return;
+
+        foreach (var dir in Directory.EnumerateDirectories(instancesRoot, "pid_*"))
+        {
+            var name = Path.GetFileName(dir);
+            if (!int.TryParse(name.AsSpan("pid_".Length), out var dirPid) || dirPid == currentPid)
+                continue;
+
+            if (IsProcessAlive(dirPid))
+                continue;
+
+            TryDeleteDirectory(dir);
+        }
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ignore locked files left by exiting browser subprocesses.
         }
     }
 

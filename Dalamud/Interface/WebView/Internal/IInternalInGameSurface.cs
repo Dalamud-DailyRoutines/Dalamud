@@ -147,6 +147,11 @@ internal unsafe interface IInternalInGameSurface : IDisposable
     void ForwardImeCancel();
 
     /// <summary>
+    /// Clears cached editable focus and IME caret coordinates.
+    /// </summary>
+    void ClearInputFocus();
+
+    /// <summary>
     /// Opens the developer inspector window for this web surface.
     /// </summary>
     void OpenDevTools();
