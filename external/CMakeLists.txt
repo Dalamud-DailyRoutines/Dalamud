@@ -1,14 +1,12 @@
 set(LIB_DIR "${PROJECT_SOURCE_DIR}/lib")
 set(IMGUI_DIR "${LIB_DIR}/cimgui/imgui")
 
-include(TitleBar.cmake)
-
 set(IMGUI_SOURCES
     "${IMGUI_DIR}/imgui.cpp"
     "${IMGUI_DIR}/imgui_demo.cpp"
     "${IMGUI_DIR}/imgui_draw.cpp"
     "${IMGUI_DIR}/imgui_tables.cpp"
-    "${CMAKE_CURRENT_BINARY_DIR}/imgui_widgets.cpp")
+    "${IMGUI_DIR}/imgui_widgets.cpp")
 
 function(add_cimgui_module NAME)
     cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDES;DEFINES" ${ARGN})
