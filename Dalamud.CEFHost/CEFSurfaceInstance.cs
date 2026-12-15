@@ -408,14 +408,21 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             "keyUp" => KeyEventType.KeyUp,
             _       => KeyEventType.RawKeyDown
         };
+
+        // nativeKeyCode is the lParam of the key message. CEF wants the scan code here, and the auto-repeat state
+        // as an event flag; without them KeyboardEvent.code, location and repeat never reach the page.
+        var flags = ToCefEventFlags(0, modifiers);
+        if (type == KeyEventType.RawKeyDown && WebViewKeyTranslation.IsAutoRepeat(nativeKeyCode))
+            flags |= CefEventFlags.IsRepeat;
+
         host.SendKeyEvent
         (
             new KeyEvent
             {
                 Type           = type,
                 WindowsKeyCode = virtualKeyCode,
-                NativeKeyCode  = nativeKeyCode,
-                Modifiers      = ToCefEventFlags(0, modifiers),
+                NativeKeyCode  = WebViewKeyTranslation.ToNativeKeyCode(nativeKeyCode),
+                Modifiers      = flags,
                 IsSystemKey    = isSystemKey
             }
         );

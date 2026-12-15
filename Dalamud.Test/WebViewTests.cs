@@ -6,12 +6,34 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Interface.WebView;
 using Dalamud.Interface.WebView.Internal;
+using Dalamud.Interface.WebView.Protocol;
 using Xunit;
 
 namespace Dalamud.Test;
 
 public class WebViewTests
 {
+    [Theory]
+    [InlineData(0x00200001, 0x0020)]                 // D down
+    [InlineData(unchecked((int)0xC0200001), 0x0020)] // D up
+    [InlineData(0x40200001, 0x0020)]                 // D auto-repeat
+    [InlineData(0x014B0001, 0xE04B)]                 // ArrowLeft (extended)
+    [InlineData(0x004B0001, 0x004B)]                 // Numpad4 shares the scan code, not extended
+    [InlineData(0x011D0001, 0xE01D)]                 // right Ctrl (extended)
+    [InlineData(0x00360001, 0x0036)]                 // right Shift
+    public void KeyTranslation_NativeKeyCodeIsScanCodeWithExtendedPrefix(int lParam, int expected)
+    {
+        Assert.Equal(expected, WebViewKeyTranslation.ToNativeKeyCode(lParam));
+    }
+
+    [Theory]
+    [InlineData(0x00200001, false)]
+    [InlineData(0x40200001, true)]
+    public void KeyTranslation_AutoRepeatComesFromPreviousKeyState(int lParam, bool expected)
+    {
+        Assert.Equal(expected, WebViewKeyTranslation.IsAutoRepeat(lParam));
+    }
+
     [Fact]
     public void StreamStore_ResizeEmitsRetiredKeysAndPreservesLatestPayload()
     {
