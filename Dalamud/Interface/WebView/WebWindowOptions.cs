@@ -1,5 +1,4 @@
 using System.Numerics;
-
 using Dalamud.Interface.Windowing;
 
 namespace Dalamud.Interface.WebView;
@@ -10,18 +9,18 @@ namespace Dalamud.Interface.WebView;
 /// <param name="Title">Window title and ImGui ID for the created WebView window.</param>
 /// <param name="InitialSize">Initial window size in logical pixels.</param>
 /// <param name="SizeConstraints">Optional minimum and maximum window size limits.</param>
-/// <param name="PreferredMode">Requested rendering tier; defaults to <see cref="WebViewRenderMode.Auto"/>.</param>
 /// <param name="VirtualHostName">Optional virtual host name mapped to <paramref name="VirtualHostFolderPath"/>.</param>
 /// <param name="VirtualHostFolderPath">Optional local folder path served at <paramref name="VirtualHostName"/>.</param>
 /// <param name="BackgroundColorRgba">Packed RGBA background fill used before web content paints.</param>
-public sealed record WebWindowOptions(
-    string Title,
-    Vector2 InitialSize,
-    WindowSizeConstraints? SizeConstraints = null,
-    WebViewRenderMode PreferredMode = WebViewRenderMode.Auto,
-    string? VirtualHostName = null,
-    string? VirtualHostFolderPath = null,
-    uint BackgroundColorRgba = 0x00000000)
+public sealed record WebWindowOptions
+(
+    string                 Title,
+    Vector2                InitialSize,
+    WindowSizeConstraints? SizeConstraints       = null,
+    string?                VirtualHostName       = null,
+    string?                VirtualHostFolderPath = null,
+    uint                   BackgroundColorRgba   = 0x00000000
+)
 {
     /// <summary>Gets a value indicating whether to show the host title bar; false for frameless presentation.</summary>
     public bool ShowTitleBar { get; init; } = true;

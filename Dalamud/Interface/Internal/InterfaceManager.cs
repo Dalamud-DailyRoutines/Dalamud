@@ -1245,8 +1245,8 @@ internal partial class InterfaceManager : IInternalDisposableService
         // and then clicked on an imgui textbox - imgui would swallow the keyup event,
         // so the game would think the key remained pressed continuously until you left
         // imgui and pressed and released the key again
-        var webTextActive = Service<WebViewManager>.GetNullable()?.ActiveImeTarget is not null;
-        if (io.WantTextInput || webTextActive)
+        var externalTextActive = Service<DalamudIme>.GetNullable()?.HasActiveExternalTarget == true;
+        if (io.WantTextInput || externalTextActive)
             keyState.ClearAll();
 
         // TODO: mouse state?

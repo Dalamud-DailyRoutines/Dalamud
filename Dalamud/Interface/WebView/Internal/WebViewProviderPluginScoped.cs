@@ -1,8 +1,4 @@
-using System;
 using System.Collections.Concurrent;
-
-using Dalamud.Interface;
-using Dalamud.Interface.ImGuiBackend.Renderers;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
 using Dalamud.Plugin.Internal.Types;
@@ -21,8 +17,7 @@ namespace Dalamud.Interface.WebView.Internal;
 internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalDisposableService
 {
     private readonly ConcurrentDictionary<IDisposable, byte> trackedResources = new();
-    private readonly ConcurrentDictionary<string, int> registeredShaders = new(StringComparer.OrdinalIgnoreCase);
-    private readonly LocalPlugin plugin;
+    private readonly LocalPlugin                             plugin;
 
     [ServiceManager.ServiceDependency]
     private readonly WebViewManager webViewManager = Service<WebViewManager>.Get();
@@ -34,52 +29,25 @@ internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalD
     /// </summary>
     /// <param name="plugin">The owning plugin instance for UiBuilder visibility rules.</param>
     [ServiceManager.ServiceConstructor]
-    public WebViewProviderPluginScoped(LocalPlugin plugin)
-    {
-        this.plugin = plugin;
-    }
+    public WebViewProviderPluginScoped(LocalPlugin plugin) => this.plugin = plugin;
 
     /// <inheritdoc/>
-    public WebViewBackendCapabilities GetCapabilities(WebViewRenderMode preferredMode = WebViewRenderMode.Auto) =>
-        this.webViewManager.GetCapabilities(preferredMode);
+    public WebViewBackendCapabilities GetCapabilities() =>
+        this.webViewManager.GetCapabilities();
 
     /// <inheritdoc/>
     public IWebWindow CreateWindow(WebWindowOptions options)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
-        var window = this.webViewManager.CreateWindow(
+        var window = this.webViewManager.CreateWindow
+        (
             options,
             this.OnResourceDisposed,
             this.GetUiBuilder,
-            this.plugin.InternalName);
+            this.plugin.InternalName
+        );
         this.trackedResources.TryAdd(window, 0);
         return window;
-    }
-
-    /// <inheritdoc/>
-    public void RegisterBackdropShader(string name, ReadOnlySpan<byte> pixelShaderBytecode)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        var id = BackdropShaderRegistry.Register(name, pixelShaderBytecode);
-        var key = name.Trim().ToLowerInvariant();
-        if (this.registeredShaders.TryGetValue(key, out var previousId))
-            BackdropShaderRegistry.Unregister(key, previousId);
-
-        this.registeredShaders[key] = id;
-    }
-
-    /// <inheritdoc/>
-    public bool UnregisterBackdropShader(string name)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        if (string.IsNullOrWhiteSpace(name))
-            return false;
-
-        var key = name.Trim().ToLowerInvariant();
-        if (!this.registeredShaders.TryRemove(key, out var id))
-            return false;
-
-        return BackdropShaderRegistry.Unregister(key, id);
     }
 
     /// <inheritdoc/>
@@ -89,16 +57,11 @@ internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalD
             return;
 
         this.disposed = true;
+
         foreach (var resource in this.trackedResources.Keys)
         {
             if (this.trackedResources.TryRemove(resource, out _))
                 this.webViewManager.ReleaseResource(resource);
-        }
-
-        foreach (var pair in this.registeredShaders)
-        {
-            if (this.registeredShaders.TryRemove(pair.Key, out var id))
-                BackdropShaderRegistry.Unregister(pair.Key, id);
         }
     }
 

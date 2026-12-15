@@ -6,8 +6,8 @@ namespace Dalamud.Interface.WebView;
 public enum WebStateTransport
 {
     /// <summary>JSON state snapshot delivered over the control NamedPipe / WebView message bridge.</summary>
-    Ipc = 0,
+    IPC = 0,
 
     /// <summary>Binary payload written to shared memory and fetched via <c>https://dalamud.local/stream/</c>.</summary>
-    Stream = 1,
+    Stream = 1
 }

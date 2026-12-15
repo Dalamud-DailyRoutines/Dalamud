@@ -264,7 +264,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
             return;
         }
 
-        var externalTarget = GetActiveExternalTarget();
+        var externalTarget = this.GetActiveExternalTarget();
         var wantExternal = externalTarget is not null;
 
         // Are we not the target of text input?
@@ -293,7 +293,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
 
         if (externalTarget is not null)
         {
-            this.cursorScreenPos = externalTarget.ImeAnchorScreenPos;
+            this.cursorScreenPos = externalTarget.IMEAnchorScreenPos;
             this.associatedViewport = ImGui.GetMainViewport();
         }
 
@@ -430,7 +430,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
 
                 case WM.WM_IME_CHAR:
                     if (externalTarget is not null)
-                        this.HandleExternalImeChar(args, externalTarget);
+                        HandleExternalImeChar(args, externalTarget);
 
                     this.updateImeStatusAgain = true;
                     args.SuppressWithValue(0);
@@ -571,7 +571,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
         }
     }
 
-    private void ReplaceCompositionString(HIMC hImc, bool finalCommit, IExternalImeTarget? externalTarget)
+    private void ReplaceCompositionString(HIMC hImc, bool finalCommit, IExternalIMETarget? externalTarget)
     {
         var newString = finalCommit
                             ? ImmGetCompositionString(hImc, GCS.GCS_RESULTSTR)
@@ -588,14 +588,14 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
             if (finalCommit)
             {
                 if (!string.IsNullOrEmpty(newString))
-                    externalTarget.OnImeCommit(newString);
+                    externalTarget.OnIMECommit(newString);
 
                 this.ClearState(hImc, false, externalTarget);
                 newString = string.Empty;
             }
             else
             {
-                externalTarget.OnImeComposition(newString);
+                externalTarget.OnIMEComposition(newString);
             }
         }
         else
@@ -668,7 +668,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
         this.UpdateCandidates(hImc);
     }
 
-    private void ClearState(HIMC hImc, bool invokeCancel = true, IExternalImeTarget? externalTarget = null)
+    private void ClearState(HIMC hImc, bool invokeCancel = true, IExternalIMETarget? externalTarget = null)
     {
         this.compositionString = string.Empty;
         this.partialConversionFrom = this.partialConversionTo = 0;
@@ -682,7 +682,7 @@ internal sealed unsafe partial class DalamudIme : IInternalDisposableService
         }
         else if (invokeCancel)
         {
-            externalTarget.OnImeCancel();
+            externalTarget.OnIMECancel();
         }
 
         this.candidateStrings.Clear();

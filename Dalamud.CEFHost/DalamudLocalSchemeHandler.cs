@@ -1,67 +1,61 @@
-using System;
 using System.Collections.Concurrent;
-using System.IO;
 using System.IO.MemoryMappedFiles;
-using System.Threading;
-using System.Threading.Tasks;
-
 using CefSharp;
+using Dalamud.Interface.WebView.Protocol;
 
-namespace Dalamud.CefHost;
+namespace Dalamud.CEFHost;
 
-/// <summary>
-/// Serves <c>https://dalamud.local/</c> game icon PNG assets and shared-memory binary streams
-/// directly inside the out-of-process CEF renderer.
-/// </summary>
 internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, IDisposable
 {
-    private const int StreamHeaderSize = 16;
+    private const int STREAM_HEADER_SIZE = 16;
 
-    private readonly string iconCacheDir;
-    private readonly int parentPid;
-    private readonly Func<uint, bool, bool, Task<string?>> requestIconAsync;
-    private readonly ConcurrentDictionary<string, StreamReaderSlot> streamSlots = new(StringComparer.Ordinal);
-    private bool disposed;
+    internal delegate bool SurfaceIdResolver(int browserId, out string surfaceId);
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="DalamudLocalSchemeHandlerFactory"/> class.
-    /// </summary>
-    public DalamudLocalSchemeHandlerFactory(
-        string? iconCacheDir,
-        int parentPid,
-        Func<uint, bool, bool, Task<string?>> requestIconAsync)
+    private readonly int                                                                             parentPid;
+    private readonly SurfaceIdResolver                                                               resolveSurfaceId;
+    private readonly Func<string, string, string, string, Task<WebViewIPC.ResourceResponseCommand?>> requestResourceAsync;
+    private readonly ConcurrentDictionary<string, StreamReaderSlot>                                  streamSlots = new(StringComparer.Ordinal);
+    private          bool                                                                            disposed;
+
+    public DalamudLocalSchemeHandlerFactory
+    (
+        int                                                                             parentPid,
+        SurfaceIdResolver                                                               resolveSurfaceId,
+        Func<string, string, string, string, Task<WebViewIPC.ResourceResponseCommand?>> requestResourceAsync
+    )
     {
-        this.iconCacheDir = string.IsNullOrWhiteSpace(iconCacheDir)
-            ? Path.Combine(AppContext.BaseDirectory, "icons")
-            : iconCacheDir;
-        this.parentPid = parentPid;
-        this.requestIconAsync = requestIconAsync;
+        this.parentPid            = parentPid;
+        this.resolveSurfaceId     = resolveSurfaceId;
+        this.requestResourceAsync = requestResourceAsync;
     }
 
-    /// <inheritdoc/>
-    public IResourceHandler Create(
+    public IResourceHandler Create
+    (
         IBrowser browser,
-        IFrame frame,
-        string schemeName,
-        IRequest request) =>
-        new LocalResourceHandler(this, request.Url);
+        IFrame   frame,
+        string   schemeName,
+        IRequest request
+    )
+    {
+        var surfaceId = this.resolveSurfaceId(browser.Identifier, out var resolved) ?
+                            resolved :
+                            string.Empty;
+        return new LocalResourceHandler(this, surfaceId, request.Url, request.Method);
+    }
 
-    /// <summary>
-    /// Releases any cached shared-memory view mapping for the specified stream key.
-    /// </summary>
     public void ReleaseStream(string effectiveKey)
     {
         if (this.streamSlots.TryRemove(effectiveKey, out var slot))
             slot.ReleaseRef();
     }
 
-    /// <inheritdoc/>
     public void Dispose()
     {
         if (this.disposed)
             return;
 
         this.disposed = true;
+
         foreach (var key in this.streamSlots.Keys)
         {
             if (this.streamSlots.TryRemove(key, out var slot))
@@ -69,19 +63,15 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
         }
     }
 
-    private string? TryFindCachedIconPath(uint iconId, bool isHq, bool hiRes)
-    {
-        var fileName = $"{iconId}{(isHq ? "_hq" : string.Empty)}{(hiRes ? "_hr" : string.Empty)}.png";
-        var path = Path.Combine(this.iconCacheDir, fileName);
-        return File.Exists(path) ? path : null;
-    }
-
     private bool TryReadStream(string effectiveKey, out byte[] payload, out long seq)
     {
         payload = [];
-        seq = 0;
+        seq     = 0;
+
         if (this.disposed || this.parentPid <= 0 || string.IsNullOrWhiteSpace(effectiveKey))
+        {
             return false;
+        }
 
         if (!this.streamSlots.TryGetValue(effectiveKey, out var slot))
         {
@@ -118,9 +108,11 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
     {
         try
         {
-            var mmf = MemoryMappedFile.OpenExisting(
+            var mmf = MemoryMappedFile.OpenExisting
+            (
                 $"Local\\DalamudWebStream_{pid}_{effectiveKey}",
-                MemoryMappedFileRights.Read);
+                MemoryMappedFileRights.Read
+            );
             return new StreamReaderSlot(mmf);
         }
         catch (FileNotFoundException)
@@ -135,15 +127,15 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
 
     private sealed unsafe class StreamReaderSlot
     {
-        private readonly MemoryMappedFile mmf;
+        private readonly MemoryMappedFile         mmf;
         private readonly MemoryMappedViewAccessor accessor;
-        private readonly byte* basePtr;
-        private readonly int capacity;
-        private int refCount = 1;
+        private readonly byte*                    basePtr;
+        private readonly int                      capacity;
+        private          int                      refCount = 1;
 
         public StreamReaderSlot(MemoryMappedFile mmf)
         {
-            this.mmf = mmf;
+            this.mmf      = mmf;
             this.accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
             this.capacity = (int)Math.Min(int.MaxValue, this.accessor.Capacity);
             byte* ptr = null;
@@ -178,7 +170,7 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
 
         public bool TryRead(out byte[] payload, out long readSeq)
         {
-            if (this.basePtr == null || this.capacity < StreamHeaderSize)
+            if (this.basePtr == null || this.capacity < STREAM_HEADER_SIZE)
             {
                 payload = [];
                 readSeq = 0;
@@ -186,9 +178,11 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             }
 
             ref var guard = ref *(int*)this.basePtr;
+
             for (var attempt = 0; attempt < 8; attempt++)
             {
                 var g1 = Volatile.Read(ref guard);
+
                 if ((g1 & 1) != 0)
                 {
                     Thread.SpinWait(16);
@@ -196,20 +190,24 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
                 }
 
                 Thread.MemoryBarrier();
-                var len = *(int*)(this.basePtr + 4);
+                var len = *(int*)(this.basePtr  + 4);
                 var seq = *(long*)(this.basePtr + 8);
-                if (len < 0 || len > this.capacity - StreamHeaderSize)
+
+                if (len < 0 || len > this.capacity - STREAM_HEADER_SIZE)
                 {
                     payload = [];
                     readSeq = 0;
                     return false;
                 }
 
-                var copy = len == 0 ? [] : new byte[len];
+                var copy = len == 0 ?
+                               [] :
+                               new byte[len];
                 if (len > 0)
-                    new ReadOnlySpan<byte>(this.basePtr + StreamHeaderSize, len).CopyTo(copy);
+                    new ReadOnlySpan<byte>(this.basePtr + STREAM_HEADER_SIZE, len).CopyTo(copy);
 
                 Thread.MemoryBarrier();
+
                 if (Volatile.Read(ref guard) == g1)
                 {
                     payload = copy;
@@ -227,12 +225,24 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
     private sealed class LocalResourceHandler : ResourceHandler
     {
         private readonly DalamudLocalSchemeHandlerFactory owner;
-        private readonly string url;
+        private readonly string                           surfaceId;
+        private readonly string                           url;
+        private readonly string                           method;
 
-        public LocalResourceHandler(DalamudLocalSchemeHandlerFactory owner, string url)
+        public LocalResourceHandler
+        (
+            DalamudLocalSchemeHandlerFactory owner,
+            string                           surfaceId,
+            string                           url,
+            string                           method
+        )
         {
-            this.owner = owner;
-            this.url = url;
+            this.owner     = owner;
+            this.surfaceId = surfaceId;
+            this.url       = url;
+            this.method = string.IsNullOrWhiteSpace(method) ?
+                              "GET" :
+                              method;
         }
 
         public override CefReturnValue ProcessRequestAsync(IRequest request, ICallback callback)
@@ -248,14 +258,14 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
                 if (!Uri.TryCreate(this.url, UriKind.Absolute, out var uri))
                 {
                     this.SetNotFound();
-                    callback.Continue();
                     return;
                 }
 
                 var path = uri.AbsolutePath.Trim('/');
-                if (path.StartsWith("icon/", StringComparison.OrdinalIgnoreCase))
+
+                if (path.StartsWith("res/", StringComparison.OrdinalIgnoreCase))
                 {
-                    await this.ServeIconAsync(path["icon/".Length..], uri.Query).ConfigureAwait(false);
+                    await this.ServeCustomResourceAsync(path["res/".Length..], uri.Query).ConfigureAwait(false);
                 }
                 else if (path.StartsWith("stream/", StringComparison.OrdinalIgnoreCase))
                 {
@@ -276,33 +286,45 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
             }
         }
 
-        private async Task ServeIconAsync(string idSegment, string query)
+        private async Task ServeCustomResourceAsync(string resourcePath, string query)
         {
-            if (!uint.TryParse(idSegment, out var iconId) || iconId == 0)
+            if (string.IsNullOrEmpty(this.surfaceId))
             {
                 this.SetNotFound();
                 return;
             }
 
-            var isHq = query.Contains("hq=1", StringComparison.OrdinalIgnoreCase);
-            var hiRes = query.Contains("hr=1", StringComparison.OrdinalIgnoreCase);
-            var cachedPath = this.owner.TryFindCachedIconPath(iconId, isHq, hiRes)
-                ?? await this.owner.requestIconAsync(iconId, isHq, hiRes).ConfigureAwait(false);
+            var response = await this.owner.requestResourceAsync
+                           (
+                               this.surfaceId,
+                               resourcePath,
+                               query,
+                               this.method
+                           ).ConfigureAwait(false);
 
-            if (string.IsNullOrEmpty(cachedPath) || !File.Exists(cachedPath))
+            if (response is null || !response.Found)
             {
                 this.SetNotFound();
                 return;
             }
 
-            var bytes = await File.ReadAllBytesAsync(cachedPath).ConfigureAwait(false);
+            var bytes = string.IsNullOrEmpty(response.BodyBase64) ?
+                            [] :
+                            Convert.FromBase64String(response.BodyBase64);
             this.Stream = new MemoryStream(bytes, writable: false);
-            this.MimeType = "image/png";
-            this.StatusCode = 200;
-            this.StatusText = "OK";
-            this.ResponseLength = bytes.Length;
+            this.MimeType = string.IsNullOrWhiteSpace(response.ContentType) ?
+                                "application/octet-stream" :
+                                response.ContentType;
+            this.StatusCode = response.StatusCode > 0 ?
+                                  response.StatusCode :
+                                  200;
+            this.StatusText = this.StatusCode == 200 ?
+                                  "OK" :
+                                  string.Empty;
+            this.ResponseLength                         = bytes.Length;
             this.Headers["Access-Control-Allow-Origin"] = "*";
-            this.Headers["Cache-Control"] = "public, max-age=86400";
+            if (!string.IsNullOrWhiteSpace(response.CacheControl))
+                this.Headers["Cache-Control"] = response.CacheControl;
         }
 
         private void ServeStream(string keySegment)
@@ -313,23 +335,23 @@ internal sealed class DalamudLocalSchemeHandlerFactory : ISchemeHandlerFactory, 
                 return;
             }
 
-            this.Stream = new MemoryStream(payload, writable: false);
-            this.MimeType = "application/octet-stream";
-            this.StatusCode = 200;
-            this.StatusText = "OK";
-            this.ResponseLength = payload.Length;
-            this.Headers["Access-Control-Allow-Origin"] = "*";
+            this.Stream                                   = new MemoryStream(payload, writable: false);
+            this.MimeType                                 = "application/octet-stream";
+            this.StatusCode                               = 200;
+            this.StatusText                               = "OK";
+            this.ResponseLength                           = payload.Length;
+            this.Headers["Access-Control-Allow-Origin"]   = "*";
             this.Headers["Access-Control-Expose-Headers"] = "X-Dalamud-Seq";
-            this.Headers["Cache-Control"] = "no-store";
-            this.Headers["X-Dalamud-Seq"] = seq.ToString();
+            this.Headers["Cache-Control"]                 = "no-store";
+            this.Headers["X-Dalamud-Seq"]                 = seq.ToString();
         }
 
         private void SetNotFound()
         {
-            this.Stream = null;
-            this.StatusCode = 404;
-            this.StatusText = "Not Found";
-            this.ResponseLength = 0;
+            this.Stream                                 = null;
+            this.StatusCode                             = 404;
+            this.StatusText                             = "Not Found";
+            this.ResponseLength                         = 0;
             this.Headers["Access-Control-Allow-Origin"] = "*";
         }
     }

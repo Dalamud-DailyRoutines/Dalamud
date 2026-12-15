@@ -1,29 +1,21 @@
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
-using Dalamud.Console;
 using Dalamud.Hooking.WndProcHook;
 using Dalamud.Interface.Internal;
-using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.WebView.Protocol;
 using Dalamud.Interface.Windowing;
 using Dalamud.Logging.Internal;
-
 using FFXIVClientStructs.FFXIV.Client.Graphics.Kernel;
-
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
-
 using static TerraFX.Interop.Windows.Windows;
 
 namespace Dalamud.Interface.WebView.Internal;
@@ -36,70 +28,50 @@ internal sealed class WebViewManager : IInternalDisposableService
 {
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewManager>();
 
-    private readonly WndProcHookManager wndProcHookManager;
-    private readonly WebViewCefClient cefClient;
-    private readonly WebViewAssetBridge assetBridge;
-    private readonly WebViewStreamStore streamStore = new();
+    private readonly WndProcHookManager         wndProcHookManager;
+    private readonly WebViewCEFClient           cefClient;
+    private readonly WebViewStreamStore         streamStore         = new();
     private readonly WebViewVirtualHostRegistry virtualHostRegistry = new();
-    private readonly WindowSystem windowSystem = new("Dalamud.WebView");
-    private readonly Lock objectsLock = new();
-    private readonly Lock windowSystemLock = new();
-    private readonly List<WebViewInGameWindow> inGameWindows = [];
+    private readonly WindowSystem               windowSystem        = new("Dalamud.WebView");
+    private readonly Lock                       objectsLock         = new();
+    private readonly Lock                       windowSystemLock    = new();
+    private readonly List<WebViewInGameWindow>  inGameWindows       = [];
 
     private WebViewInGameWindow? focusedInGameWindow;
-#if DEBUG
-    private IWebWindow? demoWindow;
-#endif
-    private long lastFpsSyncTs;
-    private int lastSyncedGameFps;
-    private long lastThemeSyncTs;
-    private string lastThemeSig = string.Empty;
-    private object? latestThemePayload;
-    private bool disposed;
+    private long                 lastFpsSyncTs;
+    private int                  lastSyncedGameFps;
+    private long                 lastThemeSyncTs;
+    private string               lastThemeSig = string.Empty;
+    private object?              latestThemePayload;
+    private bool                 disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WebViewManager"/> class.
     /// </summary>
     /// <param name="dalamud">Core Dalamud instance for config/runtime path lookup.</param>
-    /// <param name="wndProcHookManager">WndProc hook manager for Mode B IME and key routing.</param>
-    /// <param name="consoleManager">Console manager for diagnostic commands.</param>
+    /// <param name="wndProcHookManager">WndProc hook manager for IME and key routing.</param>
     [ServiceManager.ServiceConstructor]
-    private WebViewManager(
-        Dalamud dalamud,
-        WndProcHookManager wndProcHookManager,
-        ConsoleManager consoleManager)
+    private WebViewManager
+    (
+        Dalamud            dalamud,
+        WndProcHookManager wndProcHookManager
+    )
     {
         this.wndProcHookManager = wndProcHookManager;
 
-        var configRoot = Path.GetDirectoryName(dalamud.StartInfo.ConfigurationPath)
-            ?? dalamud.StartInfo.TempDirectory
-            ?? Path.GetTempPath();
-        var loaderFolder = Path.GetDirectoryName(typeof(WebViewManager).Assembly.Location)
-            ?? dalamud.StartInfo.WorkingDirectory
-            ?? string.Empty;
+        var configRoot   = Path.GetDirectoryName(dalamud.StartInfo.ConfigurationPath)      ?? dalamud.StartInfo.TempDirectory    ?? Path.GetTempPath();
+        var loaderFolder = Path.GetDirectoryName(typeof(WebViewManager).Assembly.Location) ?? dalamud.StartInfo.WorkingDirectory ?? string.Empty;
 
-        this.assetBridge = new WebViewAssetBridge(configRoot);
-        this.cefClient = new WebViewCefClient(configRoot, loaderFolder)
-        {
-            IconResolver = (iconId, isHq, hiRes) =>
-                this.assetBridge.TryEnsureIconPng(iconId, isHq, hiRes, out var path) ? path : null,
-        };
-
+        this.cefClient                     =  new WebViewCEFClient(configRoot, loaderFolder);
         this.wndProcHookManager.PreWndProc += this.OnPreWndProc;
-
-#if DEBUG
-        _ = consoleManager.AddCommand(
-            "dalamud.webview.demo",
-            "Open built-in WebView smoke-test window (args: close)",
-            this.HandleDemoCommand);
-#else
-        _ = consoleManager;
-#endif
+        Service<DalamudIme>.GetNullable()?.SetExternalTargetProvider(() => this.ActiveIMETarget);
     }
 
-    /// <summary>Gets the active external IME target when a Mode B WebView owns input focus.</summary>
-    public IExternalImeTarget? ActiveImeTarget =>
-        !this.disposed && this.focusedInGameWindow is { WantsTextInput: true } win ? win : null;
+    /// <summary>Gets the active external IME target when a WebView owns input focus.</summary>
+    public IExternalIMETarget? ActiveIMETarget =>
+        !this.disposed && this.focusedInGameWindow is { WantsTextInput: true } win ?
+            win :
+            null;
 
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
@@ -108,23 +80,17 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         this.disposed = true;
+        Service<DalamudIme>.GetNullable()?.SetExternalTargetProvider(null);
         this.wndProcHookManager.PreWndProc -= this.OnPreWndProc;
-        this.focusedInGameWindow = null;
+        this.focusedInGameWindow           =  null;
 
         List<IDisposable> toDispose;
+
         lock (this.objectsLock)
         {
             toDispose = [.. this.inGameWindows];
             this.inGameWindows.Clear();
         }
-
-#if DEBUG
-        if (this.demoWindow is not null)
-        {
-            toDispose.Add(this.demoWindow);
-            this.demoWindow = null;
-        }
-#endif
 
         foreach (var item in toDispose)
             item.Dispose();
@@ -135,19 +101,18 @@ internal sealed class WebViewManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Resolves capabilities and active render mode for the specified preference.
+    /// Resolves capabilities for the CEF backend.
     /// </summary>
-    /// <param name="preferredMode">Requested render mode.</param>
     /// <returns>Capabilities record describing the CEF backend.</returns>
-    public WebViewBackendCapabilities GetCapabilities(WebViewRenderMode preferredMode = WebViewRenderMode.Auto)
+    public WebViewBackendCapabilities GetCapabilities()
     {
-        _ = preferredMode;
         var cefAvailable = this.cefClient.IsRuntimeAvailable;
-        return new WebViewBackendCapabilities(
-            ActiveMode: WebViewRenderMode.InGameCef,
-            IsCefRuntimeInstalled: cefAvailable,
-            SupportsDx11ZeroCopy: cefAvailable,
-            SupportsImGuiZOrder: true);
+        return new WebViewBackendCapabilities
+        (
+            IsCEFRuntimeInstalled: cefAvailable,
+            SupportsDX11ZeroCopy: cefAvailable,
+            SupportsImGuiZOrder: true
+        );
     }
 
     /// <summary>
@@ -156,46 +121,44 @@ internal sealed class WebViewManager : IInternalDisposableService
     /// <param name="options">Window options and initial bounds.</param>
     /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
     /// <param name="uiBuilderProvider">Optional provider for the owning plugin's UiBuilder visibility rules.</param>
-    /// <returns>A new <see cref="IWebWindow"/> handle.</returns>
-    /// <summary>
-    /// Creates a Dalamud-managed WebView window using the CEF off-screen DX11 backend.
-    /// </summary>
-    /// <param name="options">Window options and initial bounds.</param>
-    /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
-    /// <param name="uiBuilderProvider">Optional provider for the owning plugin's UiBuilder visibility rules.</param>
     /// <param name="pluginScopeId">Optional plugin scope identifier to disambiguate window IDs across plugins.</param>
     /// <returns>A new <see cref="IWebWindow"/> handle.</returns>
-    public IWebWindow CreateWindow(
-        WebWindowOptions options,
-        Action<IDisposable>? onDisposed = null,
-        Func<IUiBuilder?>? uiBuilderProvider = null,
-        string? pluginScopeId = null)
+    public IWebWindow CreateWindow
+    (
+        WebWindowOptions     options,
+        Action<IDisposable>? onDisposed        = null,
+        Func<IUiBuilder?>?   uiBuilderProvider = null,
+        string?              pluginScopeId     = null
+    )
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
+
         if (!this.cefClient.IsRuntimeAvailable)
         {
-            const string msg = "Dalamud CEF WebView runtime is not installed. "
-                + "Expected cefhost\\Dalamud.CefHost.exe and webRuntimes\\cef\\<version>\\libcef.dll "
-                + "(or DALAMUD_CEF_DIR).";
+            const string msg = "Dalamud CEF WebView runtime is not installed. "                                  +
+                               @"Expected cefhost\Dalamud.CEFHost.exe and webRuntimes\cef\<version>\libcef.dll " +
+                               "(or DALAMUD_CEF_DIR).";
             Log.Error("[WebViewManager] {Message}", msg);
             throw new InvalidOperationException(msg);
         }
 
-        var scopedOptions = string.IsNullOrWhiteSpace(pluginScopeId)
-            ? options
-            : options with { Title = ScopeWindowTitle(options.Title, pluginScopeId) };
+        var scopedOptions = string.IsNullOrWhiteSpace(pluginScopeId) ?
+                                options :
+                                options with { Title = ScopeWindowTitle(options.Title, pluginScopeId) };
 
         var handleDisposed = this.CombineDisposeTracker(onDisposed);
-        this.SyncCefFrameRateWithGame(force: true);
+        this.SyncCEFFrameRateWithGame(force: true);
 
-        var width = Math.Max(200, (int)MathF.Round(scopedOptions.InitialSize.X));
-        var height = Math.Max(120, (int)MathF.Round(scopedOptions.InitialSize.Y));
-        var surface = new WebViewCefSurface(this.cefClient, width, height, scopedOptions.BackgroundColorRgba);
+        var width   = Math.Max(200, (int)MathF.Round(scopedOptions.InitialSize.X));
+        var height  = Math.Max(120, (int)MathF.Round(scopedOptions.InitialSize.Y));
+        var surface = new WebViewCEFSurface(this.cefClient, width, height, scopedOptions.BackgroundColorRgba);
 
         WebViewInGameWindow inGame;
+
         try
         {
-            inGame = new WebViewInGameWindow(
+            inGame = new WebViewInGameWindow
+            (
                 surface,
                 this.windowSystem,
                 this.windowSystemLock,
@@ -204,9 +167,10 @@ internal sealed class WebViewManager : IInternalDisposableService
                 this.OnWindowFocusCleared,
                 uiBuilderProvider,
                 this.streamStore,
-                this.ReleaseCefStream,
+                this.ReleaseCEFStream,
                 this.latestThemePayload,
-                this.virtualHostRegistry);
+                this.virtualHostRegistry
+            );
         }
         catch
         {
@@ -225,10 +189,11 @@ internal sealed class WebViewManager : IInternalDisposableService
             return title;
 
         var idx = title.IndexOf("###", StringComparison.Ordinal);
+
         if (idx >= 0)
         {
             var label = title[..idx];
-            var id = title[(idx + 3)..];
+            var id    = title[(idx + 3)..];
             return $"{label}###wv:{pluginScopeId}:{id}";
         }
 
@@ -259,9 +224,9 @@ internal sealed class WebViewManager : IInternalDisposableService
     }
 
     private Action<IDisposable> CombineDisposeTracker(Action<IDisposable>? onDisposed) =>
-        onDisposed is null
-            ? this.UntrackResource
-            : r =>
+        onDisposed is null ?
+            this.UntrackResource :
+            r =>
             {
                 this.UntrackResource(r);
                 onDisposed(r);
@@ -275,44 +240,45 @@ internal sealed class WebViewManager : IInternalDisposableService
     {
         WebViewInGameWindow[] inGameSnapshot;
         lock (this.objectsLock)
-            inGameSnapshot = this.inGameWindows.ToArray();
+            inGameSnapshot = [.. this.inGameWindows];
 
         var surfaces = new List<object>(inGameSnapshot.Length);
         foreach (var win in inGameSnapshot)
             surfaces.Add(DescribeSurface(win.WindowName, win.IsOpen, win.Surface));
 
         using var currentProc = Process.GetCurrentProcess();
-        var wsMb = Math.Round(currentProc.WorkingSet64 / (1024.0 * 1024.0), 1);
-        var privMb = Math.Round(currentProc.PrivateMemorySize64 / (1024.0 * 1024.0), 1);
-        var gcMb = Math.Round(GC.GetTotalMemory(false) / (1024.0 * 1024.0), 1);
+        var       wsMb        = Math.Round(currentProc.WorkingSet64        / (1024.0 * 1024.0), 1);
+        var       privMb      = Math.Round(currentProc.PrivateMemorySize64 / (1024.0 * 1024.0), 1);
+        var       gcMb        = Math.Round(GC.GetTotalMemory(false)        / (1024.0 * 1024.0), 1);
 
-        return JsonSerializer.Serialize(new
-        {
-            cefRuntimeInstalled = this.cefClient.IsRuntimeAvailable,
-            cefHostRunning = this.cefClient.IsHostRunning,
-            targetFrameRate = this.cefClient.TargetFrameRate,
-            ffxivWorkingSetMb = wsMb,
-            ffxivPrivateMb = privMb,
-            managedGcMb = gcMb,
-            inGameWindowCount = inGameSnapshot.Length,
-            surfaces,
-        });
+        return JsonSerializer.Serialize
+        (
+            new
+            {
+                cefRuntimeInstalled = this.cefClient.IsRuntimeAvailable,
+                cefHostRunning      = this.cefClient.IsHostRunning,
+                targetFrameRate     = this.cefClient.TargetFrameRate,
+                ffxivWorkingSetMb   = wsMb,
+                ffxivPrivateMb      = privMb,
+                managedGcMb         = gcMb,
+                inGameWindowCount   = inGameSnapshot.Length,
+                surfaces
+            }
+        );
     }
 
-    private static object DescribeSurface(string name, bool active, IInternalInGameSurface surface) => new
+    private static object DescribeSurface(string name, bool active, WebViewCEFSurface surface) => new
     {
         name,
-        mode = surface.ActiveMode.ToString(),
         active,
-        size = $"{(int)surface.Size.X}x{(int)surface.Size.Y}",
-        intervalMs = surface.CurrentCaptureIntervalMs,
-        lastCaptureMs = Math.Round(surface.LastCaptureMs, 3),
-        avgCaptureMs = Math.Round(surface.AvgCaptureMs, 3),
-        lastUploadMs = Math.Round(surface.LastUploadMs, 3),
+        size           = $"{(int)surface.Size.X}x{(int)surface.Size.Y}",
+        intervalMs     = surface.CurrentCaptureIntervalMs,
+        lastCaptureMs  = Math.Round(surface.LastCaptureMs, 3),
+        avgCaptureMs   = Math.Round(surface.AvgCaptureMs,  3),
+        lastUploadMs   = Math.Round(surface.LastUploadMs,  3),
         capturedFrames = surface.CapturedFrames,
-        skippedUnchangedFrames = surface.SkippedUnchangedFrames,
         uploadedFrames = surface.UploadedFrames,
-        wantsTextInput = surface.WantsTextInput,
+        wantsTextInput = surface.WantsTextInput
     };
 
     /// <summary>
@@ -329,20 +295,24 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         WebViewInGameWindow[] inGameSnapshot;
         lock (this.objectsLock)
-            inGameSnapshot = this.inGameWindows.ToArray();
+            inGameSnapshot = [.. this.inGameWindows];
 
         if (inGameSnapshot.Length == 0)
             return;
 
         var config = Service<DalamudConfiguration>.GetNullable();
+
         foreach (var win in inGameSnapshot)
         {
-            var winVisible = uiVisible && !ShouldHideForUiState(
-                config,
-                win.OwnerUiBuilder,
-                win.HideOnUserUiHide,
-                win.HideInCutscenes,
-                win.HideInGpose);
+            var winVisible = uiVisible &&
+                             !ShouldHideForUiState
+                             (
+                                 config,
+                                 win.OwnerUiBuilder,
+                                 win.HideOnUserUiHide,
+                                 win.HideInCutscenes,
+                                 win.HideInGpose
+                             );
             win.ApplyUiVisibility(winVisible);
         }
     }
@@ -353,41 +323,34 @@ internal sealed class WebViewManager : IInternalDisposableService
             this.focusedInGameWindow = null;
     }
 
-    private static bool ShouldHideForUiState(
+    private static bool ShouldHideForUiState
+    (
         DalamudConfiguration? config,
-        IUiBuilder? uiBuilder,
-        bool? hideUserOverride,
-        bool? hideCutsceneOverride,
-        bool? hideGposeOverride)
+        IUiBuilder?           uiBuilder,
+        bool?                 hideUserOverride,
+        bool?                 hideCutsceneOverride,
+        bool?                 hideGposeOverride
+    )
     {
         var autoHideDisabled = uiBuilder?.DisableAutomaticUiHide == true;
 
         if (UiHideState.GameUiHidden)
         {
-            var hide = hideUserOverride
-                ?? ((config?.ToggleUiHide ?? true)
-                    && !autoHideDisabled
-                    && uiBuilder?.DisableUserUiHide != true);
+            var hide = hideUserOverride ?? ((config?.ToggleUiHide ?? true) && !autoHideDisabled && uiBuilder?.DisableUserUiHide != true);
             if (hide)
                 return true;
         }
 
         if (UiHideState.CutsceneActive)
         {
-            var hide = hideCutsceneOverride
-                ?? ((config?.ToggleUiHideDuringCutscenes ?? true)
-                    && !autoHideDisabled
-                    && uiBuilder?.DisableCutsceneUiHide != true);
+            var hide = hideCutsceneOverride ?? ((config?.ToggleUiHideDuringCutscenes ?? true) && !autoHideDisabled && uiBuilder?.DisableCutsceneUiHide != true);
             if (hide)
                 return true;
         }
 
         if (UiHideState.GPosing)
         {
-            var hide = hideGposeOverride
-                ?? ((config?.ToggleUiHideDuringGpose ?? true)
-                    && !autoHideDisabled
-                    && uiBuilder?.DisableGposeUiHide != true);
+            var hide = hideGposeOverride ?? ((config?.ToggleUiHideDuringGpose ?? true) && !autoHideDisabled && uiBuilder?.DisableGposeUiHide != true);
             if (hide)
                 return true;
         }
@@ -404,11 +367,11 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         if (this.cefClient.IsRuntimeAvailable)
-            this.SyncCefFrameRateWithGame();
+            this.SyncCEFFrameRateWithGame();
 
         WebViewInGameWindow[] windowsSnapshot;
         lock (this.objectsLock)
-            windowsSnapshot = this.inGameWindows.ToArray();
+            windowsSnapshot = [.. this.inGameWindows];
 
         if (windowsSnapshot.Length == 0)
         {
@@ -417,6 +380,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         }
 
         var devicePtr = (ID3D11Device*)(Service<InterfaceManager>.GetNullable()?.Backend?.DeviceHandle ?? 0);
+
         if (devicePtr != null)
         {
             foreach (var win in windowsSnapshot)
@@ -430,6 +394,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             this.windowSystem.Draw();
 
         WebViewInGameWindow? nextFocus = null;
+
         foreach (var win in windowsSnapshot)
         {
             if (win.HasWebFocus)
@@ -440,50 +405,55 @@ internal sealed class WebViewManager : IInternalDisposableService
         }
 
         this.focusedInGameWindow = nextFocus;
-        if (this.ActiveImeTarget is not null)
+        if (this.ActiveIMETarget is not null)
             ImGui.SetNextFrameWantCaptureKeyboard(true);
 
         this.SyncThemeSnapshot(windowsSnapshot);
     }
 
-    private void ReleaseCefStream(string effectiveKey)
+    private void ReleaseCEFStream(string effectiveKey)
     {
         if (!this.disposed && !string.IsNullOrEmpty(effectiveKey) && this.cefClient.IsHostRunning)
-            this.cefClient.SendCommand(new { op = "releaseStream", id = "host", key = effectiveKey });
+        {
+            this.cefClient.SendCommand(new WebViewIPC.ReleaseStreamCommand(effectiveKey));
+        }
     }
 
     private void SyncThemeSnapshot(WebViewInGameWindow[] windowsSnapshot)
     {
-        if (this.lastThemeSyncTs != 0
-            && Stopwatch.GetElapsedTime(this.lastThemeSyncTs).TotalMilliseconds < 500.0)
+        if (this.lastThemeSyncTs != 0 && Stopwatch.GetElapsedTime(this.lastThemeSyncTs).TotalMilliseconds < 500.0)
         {
             return;
         }
 
         this.lastThemeSyncTs = Stopwatch.GetTimestamp();
-        var style = ImGui.GetStyle();
+        var style  = ImGui.GetStyle();
         var colors = style.Colors;
-        var winBg = colors[(int)ImGuiCol.WindowBg];
-        var lum = (0.2126f * winBg.X) + (0.7152f * winBg.Y) + (0.0722f * winBg.Z);
-        var colorScheme = lum < 0.5f ? "dark" : "light";
-        var windowBg = ToCssRgba(winBg);
-        var childBg = ToCssRgba(colors[(int)ImGuiCol.ChildBg]);
-        var text = ToCssRgba(colors[(int)ImGuiCol.Text]);
-        var textMuted = ToCssRgba(colors[(int)ImGuiCol.TextDisabled]);
-        var border = ToCssRgba(colors[(int)ImGuiCol.Border]);
-        var accent = ToCssRgba(colors[(int)ImGuiCol.Button]);
-        var accentHover = ToCssRgba(colors[(int)ImGuiCol.ButtonHovered]);
+        var winBg  = colors[(int)ImGuiCol.WindowBg];
+        var lum    = (0.2126f * winBg.X) + (0.7152f * winBg.Y) + (0.0722f * winBg.Z);
+        var colorScheme = lum < 0.5f ?
+                              "dark" :
+                              "light";
+        var windowBg     = ToCssRgba(winBg);
+        var childBg      = ToCssRgba(colors[(int)ImGuiCol.ChildBg]);
+        var text         = ToCssRgba(colors[(int)ImGuiCol.Text]);
+        var textMuted    = ToCssRgba(colors[(int)ImGuiCol.TextDisabled]);
+        var border       = ToCssRgba(colors[(int)ImGuiCol.Border]);
+        var accent       = ToCssRgba(colors[(int)ImGuiCol.Button]);
+        var accentHover  = ToCssRgba(colors[(int)ImGuiCol.ButtonHovered]);
         var accentActive = ToCssRgba(colors[(int)ImGuiCol.ButtonActive]);
-        var header = ToCssRgba(colors[(int)ImGuiCol.Header]);
-        var frameBg = ToCssRgba(colors[(int)ImGuiCol.FrameBg]);
-        var winRadius = MathF.Round(style.WindowRounding, 1);
-        var frameRadius = MathF.Round(style.FrameRounding, 1);
-        var scale = MathF.Round(ImGuiHelpers.GlobalScale, 2);
-        var fontSize = MathF.Round(ImGui.GetFontSize(), 1);
+        var header       = ToCssRgba(colors[(int)ImGuiCol.Header]);
+        var frameBg      = ToCssRgba(colors[(int)ImGuiCol.FrameBg]);
+        var winRadius    = MathF.Round(style.WindowRounding,     1);
+        var frameRadius  = MathF.Round(style.FrameRounding,      1);
+        var scale        = MathF.Round(ImGuiHelpers.GlobalScale, 2);
+        var fontSize     = MathF.Round(ImGui.GetFontSize(),      1);
 
-        var sig = string.Create(
+        var sig = string.Create
+        (
             CultureInfo.InvariantCulture,
-            $"{colorScheme}|{windowBg}|{text}|{accent}|{border}|{winRadius}|{frameRadius}|{scale}|{fontSize}");
+            $"{colorScheme}|{windowBg}|{text}|{accent}|{border}|{winRadius}|{frameRadius}|{scale}|{fontSize}"
+        );
         if (sig == this.lastThemeSig)
             return;
 
@@ -502,11 +472,12 @@ internal sealed class WebViewManager : IInternalDisposableService
             header,
             frameBg,
             windowRounding = winRadius,
-            frameRounding = frameRadius,
+            frameRounding  = frameRadius,
             scale,
-            fontSize,
+            fontSize
         };
         this.latestThemePayload = payload;
+
         foreach (var win in windowsSnapshot)
         {
             if (win.IsOpen)
@@ -516,18 +487,16 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     private static string ToCssRgba(Vector4 c)
     {
-        var r = Math.Clamp((int)MathF.Round(c.X * 255f), 0, 255);
-        var g = Math.Clamp((int)MathF.Round(c.Y * 255f), 0, 255);
-        var b = Math.Clamp((int)MathF.Round(c.Z * 255f), 0, 255);
-        var a = Math.Clamp(c.W, 0f, 1f);
+        var r = Math.Clamp((int)MathF.Round(c.X * 255f), 0,  255);
+        var g = Math.Clamp((int)MathF.Round(c.Y * 255f), 0,  255);
+        var b = Math.Clamp((int)MathF.Round(c.Z * 255f), 0,  255);
+        var a = Math.Clamp(c.W,                          0f, 1f);
         return string.Create(CultureInfo.InvariantCulture, $"rgba({r}, {g}, {b}, {a:0.###})");
     }
 
-    private unsafe void SyncCefFrameRateWithGame(bool force = false)
+    private unsafe void SyncCEFFrameRateWithGame(bool force = false)
     {
-        if (!force
-            && this.lastFpsSyncTs != 0
-            && Stopwatch.GetElapsedTime(this.lastFpsSyncTs).TotalMilliseconds < 1000.0)
+        if (!force && this.lastFpsSyncTs != 0 && Stopwatch.GetElapsedTime(this.lastFpsSyncTs).TotalMilliseconds < 1000.0)
         {
             return;
         }
@@ -537,7 +506,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (dev == null)
             return;
 
-        var monitorHz = QueryMonitorRefreshHz((HWND)dev->hWnd);
+        var monitorHz     = QueryMonitorRefreshHz((HWND)dev->hWnd);
         var explicitLimit = (int)dev->FrameRateLimitPresent;
         if (explicitLimit <= 0)
             explicitLimit = dev->FrameRateLimit;
@@ -545,12 +514,18 @@ internal sealed class WebViewManager : IInternalDisposableService
         var preset = dev->FrameRateLimitPresetPresent;
         var resolved = preset switch
         {
-            0 => explicitLimit > 0 ? explicitLimit : monitorHz,
-            1 => explicitLimit > 0 ? Math.Min(explicitLimit, monitorHz) : monitorHz,
+            0 => explicitLimit > 0 ?
+                     explicitLimit :
+                     monitorHz,
+            1 => explicitLimit > 0 ?
+                     Math.Min(explicitLimit, monitorHz) :
+                     monitorHz,
             2 => Math.Max(30, monitorHz / 2),
             3 => Math.Max(30, monitorHz / 3),
             4 => Math.Max(30, monitorHz / 4),
-            _ => explicitLimit > 0 ? explicitLimit : monitorHz,
+            _ => explicitLimit > 0 ?
+                     explicitLimit :
+                     monitorHz
         };
         resolved = Math.Clamp(resolved, 30, 240);
 
@@ -558,13 +533,15 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         this.lastSyncedGameFps = resolved;
-        Log.Debug(
+        Log.Debug
+        (
             "[WebViewManager] Synced CEF WindowlessFrameRate={Fps}Hz " +
             "(preset={Preset}, limit={Limit}, monitor={MonitorHz}Hz)",
             resolved,
             preset,
             explicitLimit,
-            monitorHz);
+            monitorHz
+        );
         this.cefClient.SetTargetFrameRate(resolved);
     }
 
@@ -574,7 +551,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             return 60;
 
         const uint MonitorDefaultToNearest = 2u;
-        const uint EnumCurrentSettings = unchecked((uint)-1);
+        const uint EnumCurrentSettings     = unchecked((uint)-1);
 
         var hMonitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
         if (hMonitor == HMONITOR.NULL)
@@ -587,10 +564,10 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         var devMode = new DEVMODEW
         {
-            dmSize = (ushort)sizeof(DEVMODEW),
+            dmSize = (ushort)sizeof(DEVMODEW)
         };
-        if (!EnumDisplaySettingsW((char*)&monInfo.szDevice, EnumCurrentSettings, &devMode)
-            || devMode.dmDisplayFrequency < 24)
+
+        if (!EnumDisplaySettingsW((char*)&monInfo.szDevice, EnumCurrentSettings, &devMode) || devMode.dmDisplayFrequency < 24)
         {
             return 60;
         }
@@ -609,13 +586,12 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         if (!focusedWin.HasWebFocus)
         {
-            focusedWin.ClearWebFocusAndIme();
+            focusedWin.ClearWebFocusAndIME();
             return;
         }
 
         // Let Windows IME consume VK_PROCESSKEY and candidate selection keys without leaking to DOM.
-        if ((int)args.WParam == VK.VK_PROCESSKEY
-            || Service<DalamudIme>.GetNullable()?.IsComposingExternal == true)
+        if ((int)args.WParam == VK.VK_PROCESSKEY || Service<DalamudIme>.GetNullable()?.IsComposingExternal == true)
         {
             return;
         }
@@ -632,103 +608,4 @@ internal sealed class WebViewManager : IInternalDisposableService
                 return;
         }
     }
-
-#if DEBUG
-    private bool HandleDemoCommand(string arg)
-    {
-        var modeArg = arg.Trim().ToLowerInvariant();
-        if (modeArg == "close")
-        {
-            if (this.demoWindow is not null)
-            {
-                this.ReleaseResource(this.demoWindow);
-                this.demoWindow = null;
-            }
-
-            return true;
-        }
-
-        if (this.demoWindow is null)
-        {
-            this.demoWindow = this.CreateWindow(new WebWindowOptions(
-                Title: "Dalamud WebView Demo (CEF)",
-                InitialSize: new Vector2(560f, 420f),
-                PreferredMode: WebViewRenderMode.InGameCef,
-                BackgroundColorRgba: 0x201E24FF));
-
-            this.demoWindow.MessageReceived += msg =>
-            {
-                Log.Information("[WebViewDemo] MessageReceived: {Json}", msg);
-                this.demoWindow?.PostMessage(JsonSerializer.Serialize(new { echo = msg }));
-            };
-            this.demoWindow.NavigateToString(BuildDemoHtml(WebViewRenderMode.InGameCef));
-        }
-
-        this.demoWindow.IsOpen = true;
-        this.demoWindow.BringToFront();
-        return true;
-    }
-
-    private static string BuildDemoHtml(WebViewRenderMode mode) =>
-        $$"""
-        <!doctype html>
-        <html lang="zh-CN">
-        <head>
-        <meta charset="utf-8" />
-        <style>
-          body {
-            margin:0; padding:18px;
-            font-family:"Microsoft YaHei UI",system-ui,sans-serif;
-            background:#1b1920; color:#f4eef2;
-          }
-          .card { border:1px solid #3c3442; border-radius:10px; padding:14px; background:#24202b; }
-          .badge {
-            display:inline-block; padding:3px 9px; border-radius:999px;
-            background:#e05688; color:#fff; font-size:12px; font-weight:600;
-          }
-          button {
-            margin-top:10px; padding:7px 14px; border-radius:7px;
-            border:0; background:#e05688; color:#fff; cursor:pointer;
-          }
-          input {
-            width:100%; box-sizing:border-box; margin-top:10px; padding:8px 10px;
-            border-radius:6px; border:1px solid #52475a; background:#151319; color:#fff;
-          }
-          pre {
-            margin-top:10px; padding:8px; border-radius:6px;
-            background:#151319; font-size:12px; color:#d8cdd4; min-height:42px;
-          }
-        </style>
-        </head>
-        <body>
-          <div class="card">
-            <span class="badge">{{mode}}</span>
-            <h3>Dalamud-CN WebView M1 验证页</h3>
-            <div id="clock">Tick: 0</div>
-            <input id="ime" placeholder="点击此处测试中文/英文输入法..." />
-            <button id="ping">发送 PostMessage 测试</button>
-            <pre id="log">等待交互...</pre>
-          </div>
-          <script>
-            let ticks = 0;
-            setInterval(() => {
-              ticks++;
-              document.getElementById('clock').textContent = 'Tick: ' + ticks + ' | ' + new Date().toLocaleTimeString();
-            }, 250);
-            document.getElementById('ping').addEventListener('click', () => {
-              const val = document.getElementById('ime').value;
-              if (window.chrome && window.chrome.webview) {
-                window.chrome.webview.postMessage({ type: 'demo_ping', text: val, ticks });
-              }
-            });
-            if (window.chrome && window.chrome.webview) {
-              window.chrome.webview.addEventListener('message', e => {
-                document.getElementById('log').textContent = 'Host Echo: ' + JSON.stringify(e.data);
-              });
-            }
-          </script>
-        </body>
-        </html>
-        """;
-#endif
 }

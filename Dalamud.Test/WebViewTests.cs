@@ -4,10 +4,8 @@ using System.IO.MemoryMappedFiles;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Interface.WebView;
 using Dalamud.Interface.WebView.Internal;
-
 using Xunit;
 
 namespace Dalamud.Test;
@@ -17,7 +15,7 @@ public class WebViewTests
     [Fact]
     public void StreamStore_ResizeEmitsRetiredKeysAndPreservesLatestPayload()
     {
-        using var store = new WebViewStreamStore();
+        using var    store      = new WebViewStreamStore();
         const string logicalKey = "wtest_chan";
 
         var payload32 = CreatePattern(32 * 1024, 0x11);
@@ -31,14 +29,14 @@ public class WebViewTests
         Assert.True(store.Publish(logicalKey, payload96, out var seq2, out var key2, out var retired2));
         Assert.Equal(2, seq2);
         Assert.EndsWith("_g1", key2, StringComparison.Ordinal);
-        Assert.Equal(key1, retired2);
+        Assert.Equal(key1,      retired2);
         Assert.Equal(payload96, ReadStreamFromMmf(key2));
 
         var payload160 = CreatePattern(160 * 1024, 0x33);
         Assert.True(store.Publish(logicalKey, payload160, out var seq3, out var key3, out var retired3));
         Assert.Equal(3, seq3);
         Assert.EndsWith("_g2", key3, StringComparison.Ordinal);
-        Assert.Equal(key2, retired3);
+        Assert.Equal(key2,       retired3);
         Assert.Equal(payload160, ReadStreamFromMmf(key3));
 
         var released = store.ReleasePrefix("wtest_");
@@ -49,31 +47,36 @@ public class WebViewTests
     [Fact]
     public async Task StreamStore_ConcurrentWriteAndReadAcrossResizesStaysConsistent()
     {
-        using var store = new WebViewStreamStore();
+        using var    store      = new WebViewStreamStore();
         const string logicalKey = "wconcurrent_chan";
-        var sizes = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
+        var          sizes      = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        string? latestKey = null;
-        var initial = CreatePattern(sizes[0], 0x42);
-        Assert.True(store.Publish(logicalKey, initial, out _, out latestKey, out _));
+        using var cts     = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var       token   = cts.Token;
+        var       initial = CreatePattern(sizes[0], 0x42);
+        Assert.True(store.Publish(logicalKey, initial, out _, out var initialKey, out _));
+        var latestKeyBox = new[] { initialKey };
 
-        var writer = Task.Run(() =>
-        {
-            for (var i = 0; i < 60 && !cts.IsCancellationRequested; i++)
+        var writer = Task.Run
+        (
+            () =>
             {
-                var size = sizes[i % sizes.Length];
-                var tag = (byte)((i & 0x7F) + 1);
-                var data = CreatePattern(size, tag);
-                Assert.True(store.Publish(logicalKey, data, out _, out var key, out _));
-                Volatile.Write(ref latestKey, key);
-                Thread.Yield();
-            }
-        });
+                for (var i = 0; i < 60 && !token.IsCancellationRequested; i++)
+                {
+                    var size = sizes[i % sizes.Length];
+                    var tag  = (byte)((i & 0x7F) + 1);
+                    var data = CreatePattern(size, tag);
+                    Assert.True(store.Publish(logicalKey, data, out _, out var key, out _));
+                    Volatile.Write(ref latestKeyBox[0], key);
+                    Thread.Yield();
+                }
+            },
+            TestContext.Current.CancellationToken
+        );
 
-        while (!writer.IsCompleted && !cts.IsCancellationRequested)
+        while (!writer.IsCompleted && !token.IsCancellationRequested)
         {
-            var key = Volatile.Read(ref latestKey);
+            var key = Volatile.Read(ref latestKeyBox[0]);
             if (string.IsNullOrEmpty(key))
                 continue;
 
@@ -83,7 +86,7 @@ public class WebViewTests
                 if (bytes.Length > 0)
                     Assert.Equal(bytes[0], bytes[^1]);
             }
-            catch (System.IO.FileNotFoundException)
+            catch (FileNotFoundException)
             {
                 // Writer replaced generation concurrently.
             }
@@ -112,8 +115,8 @@ public class WebViewTests
     [Fact]
     public void ScopeWindowTitle_DisambiguatesAcrossPlugins()
     {
-        var a = WebViewManager.ScopeWindowTitle("Settings", "PluginA");
-        var b = WebViewManager.ScopeWindowTitle("Settings", "PluginB");
+        var a = WebViewManager.ScopeWindowTitle("Settings",        "PluginA");
+        var b = WebViewManager.ScopeWindowTitle("Settings",        "PluginB");
         var c = WebViewManager.ScopeWindowTitle("Settings###Main", "PluginA");
         var d = WebViewManager.ScopeWindowTitle("Settings###Main", "PluginB");
 
@@ -126,9 +129,9 @@ public class WebViewTests
     public void VirtualHostRegistry_SharesSameFolderUntilLastOwnerReleases()
     {
         var registry = new WebViewVirtualHostRegistry();
-        var folder = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_shared");
+        var folder   = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_shared");
 
-        Assert.True(registry.Register("win1", "shared.dalamud.local", folder));
+        Assert.True(registry.Register("win1",  "shared.dalamud.local", folder));
         Assert.False(registry.Register("win2", "SHARED.DALAMUD.LOCAL", folder + Path.DirectorySeparatorChar));
 
         Assert.Empty(registry.ReleaseOwner("win1"));
@@ -141,8 +144,8 @@ public class WebViewTests
     public void VirtualHostRegistry_RejectsConflictingFolderUntilOwnersRelease()
     {
         var registry = new WebViewVirtualHostRegistry();
-        var folderA = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_a");
-        var folderB = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_b");
+        var folderA  = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_a");
+        var folderB  = Path.Combine(Path.GetTempPath(), "dalamud_wv_host_b");
 
         Assert.True(registry.Register("win1", "app.dalamud.local", folderA));
         Assert.Throws<InvalidOperationException>(() => registry.Register("win2", "app.dalamud.local", folderB));
@@ -152,55 +155,56 @@ public class WebViewTests
     }
 
     [Fact]
-    public void CefClient_ResolveRuntimePaths_SupportsEnvOverrideVersionedAndLocalFallback()
+    public void CEFClient_ResolveRuntimePaths_SupportsEnvOverrideVersionedAndLocalFallback()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), $"dalamud_wv_paths_{Guid.NewGuid():N}");
+
         try
         {
-            var loaderDir = Path.Combine(tempRoot, "hooks");
-            var hostDir = Path.Combine(loaderDir, "cefhost");
-            var configDir = Path.Combine(tempRoot, "config");
-            var cefRoot = Path.Combine(configDir, "webRuntimes", "cef");
-            var versionedCefDir = Path.Combine(cefRoot, "158.0.7");
-            var explicitCefDir = Path.Combine(tempRoot, "explicit-cef");
+            var loaderDir       = Path.Combine(tempRoot,  "hooks");
+            var hostDir         = Path.Combine(loaderDir, "cefhost");
+            var configDir       = Path.Combine(tempRoot,  "config");
+            var cefRoot         = Path.Combine(configDir, "webRuntimes", "cef");
+            var versionedCefDir = Path.Combine(cefRoot,   "158.0.7");
+            var explicitCefDir  = Path.Combine(tempRoot,  "explicit-cef");
 
             Directory.CreateDirectory(hostDir);
             Directory.CreateDirectory(versionedCefDir);
             Directory.CreateDirectory(explicitCefDir);
 
-            var wrapperExe = Path.Combine(hostDir, "Dalamud.CefHost.exe");
-            File.WriteAllText(wrapperExe, string.Empty);
+            var wrapperExe = Path.Combine(hostDir, "Dalamud.CEFHost.exe");
+            File.WriteAllText(wrapperExe,                                   string.Empty);
             File.WriteAllText(Path.Combine(hostDir, "cef-runtime.version"), "158.0.7\n");
 
             // Missing libcef.dll yields null runtime dir even when wrapper exists.
-            var (h0, c0) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
+            var (h0, c0) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h0);
             Assert.Null(c0);
 
             // Unversioned cefRoot must not be matched when cef-runtime.version is declared.
             File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
-            var (h1, c1) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
+            var (h1, c1) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
             Assert.Null(c1);
 
             // Exact versioned directory from cefhost/cef-runtime.version resolves.
             File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
-            var (h2, c2) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
-            Assert.Equal(wrapperExe, h2);
+            var (h2, c2) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
+            Assert.Equal(wrapperExe,      h2);
             Assert.Equal(versionedCefDir, c2);
 
             // Explicit DALAMUD_CEF_DIR takes precedence over default webRuntimes directory.
             File.WriteAllText(Path.Combine(explicitCefDir, "libcef.dll"), string.Empty);
-            var (h3, c3) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
-            Assert.Equal(wrapperExe, h3);
+            var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
+            Assert.Equal(wrapperExe,     h3);
             Assert.Equal(explicitCefDir, c3);
 
-            // Local debugging fallback: libcef.dll placed next to Dalamud.CefHost.exe works when versioned dir is absent.
+            // Local debugging fallback: libcef.dll placed next to Dalamud.CEFHost.exe works when versioned dir is absent.
             File.Delete(Path.Combine(versionedCefDir, "libcef.dll"));
-            File.WriteAllText(Path.Combine(hostDir, "libcef.dll"), string.Empty);
-            var (h4, c4) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
+            File.WriteAllText(Path.Combine(hostDir,   "libcef.dll"), string.Empty);
+            var (h4, c4) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h4);
-            Assert.Equal(hostDir, c4);
+            Assert.Equal(hostDir,    c4);
         }
         finally
         {
@@ -218,13 +222,17 @@ public class WebViewTests
 
     private static byte[] ReadStreamFromMmf(string effectiveKey)
     {
-        using var mmf = MemoryMappedFile.OpenExisting(
+        using var mmf = MemoryMappedFile.OpenExisting
+        (
             WebViewStreamStore.BuildMmfName(Environment.ProcessId, effectiveKey),
-            MemoryMappedFileRights.Read);
+            MemoryMappedFileRights.Read
+        );
         using var accessor = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+
         for (var attempt = 0; attempt < 32; attempt++)
         {
             var g1 = accessor.ReadInt32(0);
+
             if ((g1 & 1) != 0)
             {
                 Thread.SpinWait(16);
@@ -232,7 +240,7 @@ public class WebViewTests
             }
 
             Thread.MemoryBarrier();
-            var len = accessor.ReadInt32(4);
+            var len  = accessor.ReadInt32(4);
             var copy = new byte[len];
             if (len > 0)
                 accessor.ReadArray(WebViewStreamStore.HeaderSize, copy, 0, len);

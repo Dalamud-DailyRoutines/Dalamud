@@ -1,9 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Interface.Windowing;
 
 namespace Dalamud.Interface.WebView;
@@ -87,17 +85,11 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets or sets the window size in logical pixels.</summary>
     Vector2? Size { get; set; }
 
-    /// <summary>Gets the active FFXIV addon anchor, or null when unanchored.</summary>
-    WebAddonAnchor? AddonAnchor { get; }
-
-    /// <summary>Gets the active rendering mode backing this window.</summary>
-    WebViewRenderMode ActiveMode { get; }
-
     /// <summary>Gets a value indicating whether the underlying WebView backend is ready.</summary>
     bool IsReady { get; }
 
-    /// <summary>Occurs when the web page posts a JSON message to managed code.</summary>
-    event Action<string>? MessageReceived;
+    /// <summary>Gets the bidirectional messaging, reactive state, stream, and RPC bridge for this window.</summary>
+    IWebViewBridge Bridge { get; }
 
     /// <summary>Occurs when the underlying WebView backend finishes initialization.</summary>
     event Action? Ready;
@@ -119,26 +111,6 @@ public interface IWebWindow : IDisposable
     /// <summary>Initiates a frameless resize gesture along the specified edge on left drag.</summary>
     /// <param name="edge">Edge token (`n`, `s`, `e`, `w`, `ne`, `nw`, `se`, `sw`).</param>
     void BeginResize(string edge = "se");
-
-    /// <summary>Binds this window to follow an in-game FFXIV addon's screen position and visibility.</summary>
-    /// <param name="anchor">Addon anchor specification.</param>
-    void AnchorToAddon(WebAddonAnchor anchor);
-
-    /// <summary>Binds this window to follow an in-game FFXIV addon by name.</summary>
-    /// <param name="addonName">Exact FFXIV addon name (for example <c>PartyList</c>).</param>
-    /// <param name="offset">Offset from the chosen anchor point in logical pixels.</param>
-    /// <param name="anchor">Reference corner or center on the target addon.</param>
-    /// <param name="index">1-based addon instance index.</param>
-    /// <param name="hideWhenAddonHidden">Hide the web window when the addon is hidden or closed.</param>
-    void AnchorToAddon(
-        string addonName,
-        Vector2 offset = default,
-        WebAddonAnchorPoint anchor = WebAddonAnchorPoint.TopLeft,
-        int index = 1,
-        bool hideWhenAddonHidden = true);
-
-    /// <summary>Detaches any active FFXIV addon anchor and restores free positioning.</summary>
-    void ClearAddonAnchor();
 
     /// <summary>Opens the Chromium developer inspector window for this web view.</summary>
     void OpenDevTools();
@@ -163,48 +135,19 @@ public interface IWebWindow : IDisposable
     /// <param name="folderPath">Local filesystem directory to expose read-only.</param>
     void MapVirtualHost(string hostName, string folderPath);
 
-    /// <summary>Posts a JSON payload from managed code into the web document.</summary>
-    /// <param name="json">JSON string payload.</param>
-    void PostMessage(string json);
+    /// <summary>
+    /// Registers a custom resource handler serving requests under <c>https://dalamud.local/res/&lt;prefix&gt;/...</c>.
+    /// </summary>
+    /// <param name="prefix">Logical path prefix (for example <c>textures</c> or <c>assets</c>).</param>
+    /// <param name="handler">Async callback returning a response, or null for HTTP 404.</param>
+    void RegisterResourceHandler
+    (
+        string                                                                       prefix,
+        Func<WebResourceRequest, CancellationToken, ValueTask<WebResourceResponse?>> handler
+    );
 
-    /// <summary>Emits a stateless one-shot event to JavaScript listeners (<c>window.dalamud.events</c>).</summary>
-    /// <param name="eventName">Event name.</param>
-    /// <param name="payload">Optional JSON-serializable payload.</param>
-    void Emit(string eventName, object? payload = null);
-
-    /// <summary>Subscribes to stateless events emitted by JavaScript via <c>window.dalamud.events.emit</c>.</summary>
-    /// <param name="eventName">Event name to listen for.</param>
-    /// <param name="handler">Callback invoked with the cloned JSON payload.</param>
-    /// <returns>An <see cref="IDisposable"/> handle that unsubscribes on disposal.</returns>
-    IDisposable Listen(string eventName, Action<JsonElement> handler);
-
-    /// <summary>Updates a named reactive state channel cached by the host and hydrated on reload.</summary>
-    /// <param name="channel">Logical channel name exposed under window.dalamud.state.</param>
-    /// <param name="value">JSON-serializable payload value, or null to clear the channel.</param>
-    void SetState(string channel, object? value);
-
-    /// <summary>Updates a binary shared-memory stream channel fetched via <c>window.dalamud.stream</c>.</summary>
-    /// <param name="channel">Logical channel name.</param>
-    /// <param name="payload">Raw binary payload bytes.</param>
-    void PublishStream(string channel, ReadOnlySpan<byte> payload);
-
-    /// <summary>Updates a named channel selecting either JSON IPC or binary Stream transport.</summary>
-    /// <param name="channel">Logical channel name.</param>
-    /// <param name="payload">UTF-8 JSON or raw binary payload bytes.</param>
-    /// <param name="transport">Transport mechanism to use.</param>
-    void SetState(string channel, ReadOnlySpan<byte> payload, WebStateTransport transport);
-
-    /// <summary>Registers an async RPC command handler invoked via window.dalamud.invoke.</summary>
-    /// <param name="name">Command name.</param>
-    /// <param name="handler">Async handler returning an optional JSON-serializable result.</param>
-    void RegisterCommand(string name, Func<JsonElement, Task<object?>> handler);
-
-    /// <summary>Registers a synchronous RPC command handler invoked via window.dalamud.invoke.</summary>
-    /// <param name="name">Command name.</param>
-    /// <param name="handler">Synchronous handler returning an optional JSON-serializable result.</param>
-    void RegisterCommand(string name, Func<JsonElement, object?> handler);
-
-    /// <summary>Unregisters a previously registered RPC command handler.</summary>
-    /// <param name="name">Command name to remove.</param>
-    void UnregisterCommand(string name);
+    /// <summary>Unregisters a previously registered custom resource handler prefix.</summary>
+    /// <param name="prefix">Logical path prefix to remove.</param>
+    /// <returns><c>true</c> if a matching handler was removed.</returns>
+    bool UnregisterResourceHandler(string prefix);
 }

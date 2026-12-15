@@ -81,7 +81,7 @@
   <Project Path="Dalamud.Injector/Dalamud.Injector.csproj">
     <Platform Project="x64" />
   </Project>
-  <Project Path="Dalamud.CefHost/Dalamud.CefHost.csproj">
+  <Project Path="Dalamud.CEFHost/Dalamud.CEFHost.csproj">
     <Platform Project="x64" />
   </Project>
   <Project Path="Dalamud/Dalamud.csproj">

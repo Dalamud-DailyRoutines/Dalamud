@@ -130,6 +130,13 @@
             <WithCulture>false</WithCulture>
           <LogicalName>blur-noise.png</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="Interface\WebView\Internal\Resources\webview-runtime.js">
+          <WithCulture>false</WithCulture>
+          <LogicalName>webview-runtime.js</LogicalName>
+        </EmbeddedResource>
+    </ItemGroup>
+    <ItemGroup>
+        <Compile Include="..\Dalamud.CEFHost\Protocol\*.cs" Link="Interface\WebView\Internal\Protocol\%(Filename)%(Extension)" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Dalamud.Common\Dalamud.Common.csproj" />
