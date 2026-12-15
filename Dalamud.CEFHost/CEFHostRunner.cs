@@ -287,6 +287,10 @@ internal static class CEFHostRunner
                     if (Surfaces.TryGetValue(active.Id, out var actInst))
                         actInst.SetActive(active.Active);
                     break;
+                case WebViewIPC.SetAudioMutedCommand audio:
+                    if (Surfaces.TryGetValue(audio.Id, out var audioInst))
+                        audioInst.SetAudioMuted(audio.Muted);
+                    break;
                 case WebViewIPC.SetFrameRateCommand fps:
                     foreach (var surface in Surfaces.Values)
                         surface.SetFrameRate(fps.FrameRate);

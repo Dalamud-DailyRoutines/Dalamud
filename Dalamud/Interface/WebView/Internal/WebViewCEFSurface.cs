@@ -48,6 +48,7 @@ internal sealed class WebViewCEFSurface : IDisposable
     private int             lastClickButton = -1;
     private int             currentClickCount;
     private int             captureRequested = 1;
+    private int             audioMuted;
     private int             readyFiredOnce;
     private string?         lastNavigateUrl;
     private string?         lastNavigateHtml;
@@ -194,6 +195,20 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public bool TryGetFrameSnapshot(out ImTextureID handle, out Vector2 contentSize, out Vector2 uvMax) =>
         this.textureWrap.TryGetFrameSnapshot(out handle, out contentSize, out uvMax);
+
+    public void SetAudioMuted(bool muted)
+    {
+        if (Volatile.Read(ref this.detached) != 0)
+            return;
+
+        var requested = muted ?
+                            1 :
+                            0;
+        if (Interlocked.Exchange(ref this.audioMuted, requested) == requested)
+            return;
+
+        this.client.SendCommand(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, muted));
+    }
 
     public void SetCaptureActive(bool active)
     {
@@ -605,6 +620,9 @@ internal sealed class WebViewCEFSurface : IDisposable
 
         if (Volatile.Read(ref this.captureRequested) == 0)
             this.client.SendCommand(new WebViewIPC.SetActiveCommand(this.surfaceId, false));
+
+        if (Volatile.Read(ref this.audioMuted) != 0)
+            this.client.SendCommand(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, true));
 
         if (!string.IsNullOrWhiteSpace(url))
             this.client.SendCommand(new WebViewIPC.NavigateCommand(this.surfaceId, url));

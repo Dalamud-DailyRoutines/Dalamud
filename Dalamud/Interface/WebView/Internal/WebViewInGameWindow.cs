@@ -33,6 +33,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     private WebHitRect[]?        interactiveRegions;
     private WebHitRect[]?        passthroughRegions;
     private bool                 devToolsOpen;
+    private bool                 audioMuted;
     private bool                 disposed;
 
     public WebViewInGameWindow
@@ -309,6 +310,20 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         }
     }
 
+    public bool IsAudioMuted
+    {
+        get => this.audioMuted;
+        set
+        {
+            if (this.disposed || this.audioMuted == value)
+                return;
+
+            this.audioMuted = value;
+            this.Surface.SetAudioMuted(value);
+            this.NotifyWindowStateChanged();
+        }
+    }
+
     public bool? HideOnUserUiHide { get; set; }
 
     public bool? HideInCutscenes { get; set; }
@@ -359,6 +374,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         if (this.innerWindow.IsOpen)
             this.BringToFront();
     }
+
+    public void ToggleAudioMute() => this.IsAudioMuted = !this.IsAudioMuted;
 
     public void BringToFront()
     {
@@ -520,6 +537,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         isFocused            = this.innerWindow.IsFocused,
         isExternalViewport   = this.innerWindow.IsExternalViewport,
         isDevToolsOpen       = this.devToolsOpen,
+        isAudioMuted         = this.audioMuted,
         width                = this.Size?.X                        ?? 0f,
         height               = this.Size?.Y                        ?? 0f,
         minWidth             = this.SizeConstraints?.MinimumSize.X ?? 0f,

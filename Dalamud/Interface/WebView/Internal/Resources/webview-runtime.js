@@ -21,6 +21,7 @@
     isFocused: false,
     isExternalViewport: false,
     isDevToolsOpen: false,
+    isAudioMuted: false,
     width: 0,
     height: 0,
     minWidth: 0,

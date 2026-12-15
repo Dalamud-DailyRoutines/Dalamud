@@ -67,6 +67,12 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets or sets whether the host window suppresses its default opaque background.</summary>
     bool TransparentBackground { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether audio from this window's page is muted. The page keeps running
+    /// while the window is closed or hidden, so mute it here if it should not be heard in the background.
+    /// </summary>
+    bool IsAudioMuted { get; set; }
+
     /// <summary>Gets or sets an optional override for user UI hide; null inherits plugin UiBuilder.</summary>
     bool? HideOnUserUiHide { get; set; }
 
@@ -101,6 +107,9 @@ public interface IWebWindow : IDisposable
 
     /// <summary>Toggles window visibility, bringing an opened window to the front.</summary>
     void Toggle();
+
+    /// <summary>Toggles <see cref="IsAudioMuted"/>.</summary>
+    void ToggleAudioMute();
 
     /// <summary>Raises the window above peer windows.</summary>
     void BringToFront();

@@ -112,6 +112,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
     private int     pendingHeight;
     private int     resizeQueued;
     private int     desiredActive = 1;
+    private int     desiredAudioMuted;
     private bool    browserReady;
     private bool    loggedAccel;
     private bool    loggedSoft;
@@ -332,6 +333,21 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         host.WasHidden(!active);
         if (active)
             host.Invalidate(PaintElementType.View);
+    }
+
+    public void SetAudioMuted(bool muted)
+    {
+        if (this.disposed)
+            return;
+
+        Volatile.Write
+        (
+            ref this.desiredAudioMuted,
+            muted ?
+                1 :
+                0
+        );
+        this.browser.GetBrowserHost()?.SetAudioMuted(muted);
     }
 
     public void PostMessageToJs(string json)
@@ -700,6 +716,8 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             host.WindowlessFrameRate = Volatile.Read(ref this.targetFrameRate);
             if (Volatile.Read(ref this.desiredActive) == 0)
                 host.WasHidden(true);
+            if (Volatile.Read(ref this.desiredAudioMuted) != 0)
+                host.SetAudioMuted(true);
         }
 
         this.ApplyPendingResize();

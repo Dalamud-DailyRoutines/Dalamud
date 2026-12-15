@@ -4,7 +4,7 @@ namespace Dalamud.Interface.WebView.Protocol;
 
 internal static class WebViewIPC
 {
-    public const int PROTOCOL_VERSION = 2;
+    public const int PROTOCOL_VERSION = 3;
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "op")]
     [JsonDerivedType(typeof(CreateSurfaceCommand),       "create")]
@@ -14,6 +14,7 @@ internal static class WebViewIPC
     [JsonDerivedType(typeof(ResizeCommand),              "resize")]
     [JsonDerivedType(typeof(SetActiveCommand),           "setActive")]
     [JsonDerivedType(typeof(SetFrameRateCommand),        "setFrameRate")]
+    [JsonDerivedType(typeof(SetAudioMutedCommand),       "setAudioMuted")]
     [JsonDerivedType(typeof(OpenDevToolsCommand),        "openDevTools")]
     [JsonDerivedType(typeof(CloseDevToolsCommand),       "closeDevTools")]
     [JsonDerivedType(typeof(ReleaseStreamCommand),       "releaseStream")]
@@ -69,6 +70,12 @@ internal static class WebViewIPC
     (
         string Id,
         bool   Active
+    ) : HostCommand;
+
+    public sealed record SetAudioMutedCommand
+    (
+        string Id,
+        bool   Muted
     ) : HostCommand;
 
     public sealed record SetFrameRateCommand
