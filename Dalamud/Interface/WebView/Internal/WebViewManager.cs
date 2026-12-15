@@ -175,7 +175,8 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (!this.cefClient.IsRuntimeAvailable)
         {
             const string msg = "Dalamud CEF WebView runtime is not installed. "
-                + "Expected Dalamud.CefHost.exe and addon\\WebRuntimes\\cef\\libcef.dll.";
+                + "Expected cefhost\\Dalamud.CefHost.exe and webRuntimes\\cef\\<version>\\libcef.dll "
+                + "(or DALAMUD_CEF_DIR).";
             Log.Error("[WebViewManager] {Message}", msg);
             throw new InvalidOperationException(msg);
         }

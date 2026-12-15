@@ -160,16 +160,16 @@ internal sealed class WebViewCefClient : IDisposable
 
     internal static (string? HostExePath, string? CefRuntimeDir) ResolveRuntimePaths(
         string configRoot,
-        string loaderFolder)
+        string loaderFolder,
+        string? explicitCefDir = null)
     {
         string? hostExe = null;
         if (!string.IsNullOrWhiteSpace(loaderFolder))
         {
             string[] wrapperCandidates =
             [
-                Path.Combine(loaderFolder, HostExeName),
                 Path.Combine(loaderFolder, "cefhost", HostExeName),
-                Path.Combine(loaderFolder, "cef", HostExeName),
+                Path.Combine(loaderFolder, HostExeName),
             ];
             foreach (var candidate in wrapperCandidates)
             {
@@ -181,44 +181,40 @@ internal sealed class WebViewCefClient : IDisposable
             }
         }
 
-        if (hostExe is null && !string.IsNullOrWhiteSpace(configRoot))
-        {
-            var legacyCandidate = Path.Combine(configRoot, "addon", "WebRuntimes", "cef", HostExeName);
-            if (File.Exists(legacyCandidate))
-                hostExe = legacyCandidate;
-        }
-
         if (hostExe is null)
             return (null, null);
 
-        string? expectedVersion = null;
-        if (!string.IsNullOrWhiteSpace(loaderFolder))
-        {
-            var versionFile = Path.Combine(loaderFolder, "cef-runtime.version");
-            if (File.Exists(versionFile))
-                expectedVersion = File.ReadAllText(versionFile).Trim();
-        }
-
+        var hostDir = Path.GetDirectoryName(hostExe);
         string? cefDir = null;
-        if (!string.IsNullOrWhiteSpace(configRoot))
-        {
-            var cefRoot = Path.Combine(configRoot, "addon", "WebRuntimes", "cef");
-            if (!string.IsNullOrWhiteSpace(expectedVersion))
-            {
-                var versionedDir = Path.Combine(cefRoot, expectedVersion);
-                if (File.Exists(Path.Combine(versionedDir, "libcef.dll")))
-                    cefDir = versionedDir;
-            }
 
-            if (cefDir is null && File.Exists(Path.Combine(cefRoot, "libcef.dll")))
-                cefDir = cefRoot;
+        var configuredCefDir = explicitCefDir ?? Environment.GetEnvironmentVariable("DALAMUD_CEF_DIR");
+        if (!string.IsNullOrWhiteSpace(configuredCefDir))
+        {
+            var fullConfiguredDir = Path.GetFullPath(configuredCefDir.Trim());
+            if (File.Exists(Path.Combine(fullConfiguredDir, "libcef.dll")))
+                cefDir = fullConfiguredDir;
         }
 
-        if (cefDir is null)
+        if (cefDir is null && !string.IsNullOrWhiteSpace(configRoot) && !string.IsNullOrEmpty(hostDir))
         {
-            var hostDir = Path.GetDirectoryName(hostExe);
-            if (!string.IsNullOrEmpty(hostDir) && File.Exists(Path.Combine(hostDir, "libcef.dll")))
-                cefDir = hostDir;
+            var versionFile = Path.Combine(hostDir, "cef-runtime.version");
+            if (File.Exists(versionFile))
+            {
+                var expectedVersion = File.ReadAllText(versionFile).Trim();
+                if (!string.IsNullOrWhiteSpace(expectedVersion))
+                {
+                    var versionedDir = Path.Combine(configRoot, "webRuntimes", "cef", expectedVersion);
+                    if (File.Exists(Path.Combine(versionedDir, "libcef.dll")))
+                        cefDir = versionedDir;
+                }
+            }
+        }
+
+        if (cefDir is null
+            && !string.IsNullOrEmpty(hostDir)
+            && File.Exists(Path.Combine(hostDir, "libcef.dll")))
+        {
+            cefDir = hostDir;
         }
 
         return (hostExe, cefDir);

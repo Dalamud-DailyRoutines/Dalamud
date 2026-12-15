@@ -152,40 +152,55 @@ public class WebViewTests
     }
 
     [Fact]
-    public void CefClient_ResolveRuntimePaths_SupportsVersionedUnversionedAndFallbackLayouts()
+    public void CefClient_ResolveRuntimePaths_SupportsEnvOverrideVersionedAndLocalFallback()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), $"dalamud_wv_paths_{Guid.NewGuid():N}");
         try
         {
             var loaderDir = Path.Combine(tempRoot, "hooks");
+            var hostDir = Path.Combine(loaderDir, "cefhost");
             var configDir = Path.Combine(tempRoot, "config");
-            var cefRoot = Path.Combine(configDir, "addon", "WebRuntimes", "cef");
+            var cefRoot = Path.Combine(configDir, "webRuntimes", "cef");
             var versionedCefDir = Path.Combine(cefRoot, "158.0.7");
+            var explicitCefDir = Path.Combine(tempRoot, "explicit-cef");
 
-            Directory.CreateDirectory(loaderDir);
-            Directory.CreateDirectory(cefRoot);
+            Directory.CreateDirectory(hostDir);
             Directory.CreateDirectory(versionedCefDir);
+            Directory.CreateDirectory(explicitCefDir);
 
-            var wrapperExe = Path.Combine(loaderDir, "Dalamud.CefHost.exe");
+            var wrapperExe = Path.Combine(hostDir, "Dalamud.CefHost.exe");
             File.WriteAllText(wrapperExe, string.Empty);
-            File.WriteAllText(Path.Combine(loaderDir, "cef-runtime.version"), "158.0.7\n");
+            File.WriteAllText(Path.Combine(hostDir, "cef-runtime.version"), "158.0.7\n");
 
             // Missing libcef.dll yields null runtime dir even when wrapper exists.
-            var (h0, c0) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            var (h0, c0) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
             Assert.Equal(wrapperExe, h0);
             Assert.Null(c0);
 
-            // Unversioned cefRoot works before versioned dir exists.
+            // Unversioned cefRoot must not be matched when cef-runtime.version is declared.
             File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
-            var (h1, c1) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            var (h1, c1) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
-            Assert.Equal(cefRoot, c1);
+            Assert.Null(c1);
 
-            // Exact versioned directory from cef-runtime.version takes precedence.
+            // Exact versioned directory from cefhost/cef-runtime.version resolves.
             File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
-            var (h2, c2) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            var (h2, c2) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
             Assert.Equal(wrapperExe, h2);
             Assert.Equal(versionedCefDir, c2);
+
+            // Explicit DALAMUD_CEF_DIR takes precedence over default webRuntimes directory.
+            File.WriteAllText(Path.Combine(explicitCefDir, "libcef.dll"), string.Empty);
+            var (h3, c3) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
+            Assert.Equal(wrapperExe, h3);
+            Assert.Equal(explicitCefDir, c3);
+
+            // Local debugging fallback: libcef.dll placed next to Dalamud.CefHost.exe works when versioned dir is absent.
+            File.Delete(Path.Combine(versionedCefDir, "libcef.dll"));
+            File.WriteAllText(Path.Combine(hostDir, "libcef.dll"), string.Empty);
+            var (h4, c4) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir: string.Empty);
+            Assert.Equal(wrapperExe, h4);
+            Assert.Equal(hostDir, c4);
         }
         finally
         {
