@@ -30,6 +30,7 @@ internal sealed class WebViewCefClient : IDisposable
     private readonly string cacheDirectory;
     private readonly string iconCacheDirectory;
     private readonly string? hostExePath;
+    private readonly string? cefRuntimeDir;
     private readonly Lock lifecycleLock = new();
     private readonly ConcurrentDictionary<string, WebViewCefSurface> surfaces = new(StringComparer.Ordinal);
     private readonly Channel<string> outboundChannel = Channel.CreateUnbounded<string>();
@@ -63,13 +64,19 @@ internal sealed class WebViewCefClient : IDisposable
         this.cacheDirectory = Path.Combine(instancesRoot, $"pid_{Environment.ProcessId}");
         CleanupStaleInstanceCaches(instancesRoot, Environment.ProcessId);
 
-        this.hostExePath = FindHostExecutable(configRoot, loaderFolder);
-        if (this.hostExePath is not null)
-            Log.Information("[WebViewCefClient] Found optional CEF host path={Path}", this.hostExePath);
+        (this.hostExePath, this.cefRuntimeDir) = ResolveRuntimePaths(configRoot, loaderFolder);
+        if (this.IsRuntimeAvailable)
+        {
+            Log.Information(
+                "[WebViewCefClient] Found CEF wrapper={HostPath} runtimeDir={CefDir}",
+                this.hostExePath,
+                this.cefRuntimeDir);
+        }
     }
 
-    /// <summary>Gets a value indicating whether the optional out-of-process CEF host is installed.</summary>
-    public bool IsRuntimeAvailable => !this.disposed && this.hostExePath is not null;
+    /// <summary>Gets a value indicating whether the optional out-of-process CEF runtime is installed.</summary>
+    public bool IsRuntimeAvailable =>
+        !this.disposed && this.hostExePath is not null && this.cefRuntimeDir is not null;
 
     /// <summary>Gets or sets the delegate resolving game icon PNG paths for CefHost.</summary>
     public Func<uint, bool, bool, string?>? IconResolver
@@ -116,7 +123,7 @@ internal sealed class WebViewCefClient : IDisposable
     /// <summary>Starts the out-of-process CEF host asynchronously in the background if not already running.</summary>
     public void PreWarmAsync()
     {
-        if (this.disposed || this.hostExePath is null)
+        if (!this.IsRuntimeAvailable)
             return;
 
         this.EnsureHostStartedAsync();
@@ -125,7 +132,7 @@ internal sealed class WebViewCefClient : IDisposable
     /// <summary>Queues a JSON command to the CEF host, starting the process asynchronously on first demand.</summary>
     public void SendCommand(object payload)
     {
-        if (this.disposed || this.hostExePath is null)
+        if (!this.IsRuntimeAvailable)
             return;
 
         _ = this.outboundChannel.Writer.TryWrite(JsonSerializer.Serialize(payload));
@@ -151,20 +158,70 @@ internal sealed class WebViewCefClient : IDisposable
         TryDeleteDirectory(this.cacheDirectory);
     }
 
-    private static string? FindHostExecutable(string configRoot, string loaderFolder)
+    internal static (string? HostExePath, string? CefRuntimeDir) ResolveRuntimePaths(
+        string configRoot,
+        string loaderFolder)
     {
-        var addonCandidate = Path.Combine(configRoot, "addon", "WebRuntimes", "cef", HostExeName);
-        if (File.Exists(addonCandidate))
-            return addonCandidate;
-
+        string? hostExe = null;
         if (!string.IsNullOrWhiteSpace(loaderFolder))
         {
-            var localCandidate = Path.Combine(loaderFolder, "cef", HostExeName);
-            if (File.Exists(localCandidate))
-                return localCandidate;
+            string[] wrapperCandidates =
+            [
+                Path.Combine(loaderFolder, HostExeName),
+                Path.Combine(loaderFolder, "cefhost", HostExeName),
+                Path.Combine(loaderFolder, "cef", HostExeName),
+            ];
+            foreach (var candidate in wrapperCandidates)
+            {
+                if (File.Exists(candidate))
+                {
+                    hostExe = candidate;
+                    break;
+                }
+            }
         }
 
-        return null;
+        if (hostExe is null && !string.IsNullOrWhiteSpace(configRoot))
+        {
+            var legacyCandidate = Path.Combine(configRoot, "addon", "WebRuntimes", "cef", HostExeName);
+            if (File.Exists(legacyCandidate))
+                hostExe = legacyCandidate;
+        }
+
+        if (hostExe is null)
+            return (null, null);
+
+        string? expectedVersion = null;
+        if (!string.IsNullOrWhiteSpace(loaderFolder))
+        {
+            var versionFile = Path.Combine(loaderFolder, "cef-runtime.version");
+            if (File.Exists(versionFile))
+                expectedVersion = File.ReadAllText(versionFile).Trim();
+        }
+
+        string? cefDir = null;
+        if (!string.IsNullOrWhiteSpace(configRoot))
+        {
+            var cefRoot = Path.Combine(configRoot, "addon", "WebRuntimes", "cef");
+            if (!string.IsNullOrWhiteSpace(expectedVersion))
+            {
+                var versionedDir = Path.Combine(cefRoot, expectedVersion);
+                if (File.Exists(Path.Combine(versionedDir, "libcef.dll")))
+                    cefDir = versionedDir;
+            }
+
+            if (cefDir is null && File.Exists(Path.Combine(cefRoot, "libcef.dll")))
+                cefDir = cefRoot;
+        }
+
+        if (cefDir is null)
+        {
+            var hostDir = Path.GetDirectoryName(hostExe);
+            if (!string.IsNullOrEmpty(hostDir) && File.Exists(Path.Combine(hostDir, "libcef.dll")))
+                cefDir = hostDir;
+        }
+
+        return (hostExe, cefDir);
     }
 
     private void EnsureHostStartedAsync()
@@ -180,6 +237,7 @@ internal sealed class WebViewCefClient : IDisposable
 
             if (this.disposed
                 || this.hostExePath is null
+                || this.cefRuntimeDir is null
                 || this.starting
                 || this.restartScheduled
                 || this.restartSuspended
@@ -203,7 +261,8 @@ internal sealed class WebViewCefClient : IDisposable
         try
         {
             var exePath = this.hostExePath;
-            if (this.disposed || exePath is null)
+            var cefDir = this.cefRuntimeDir;
+            if (this.disposed || exePath is null || cefDir is null)
                 return;
 
             Directory.CreateDirectory(this.cacheDirectory);
@@ -231,6 +290,8 @@ internal sealed class WebViewCefClient : IDisposable
             startInfo.ArgumentList.Add(this.cacheDirectory);
             startInfo.ArgumentList.Add("--icon-cache");
             startInfo.ArgumentList.Add(this.iconCacheDirectory);
+            startInfo.ArgumentList.Add("--cef-dir");
+            startInfo.ArgumentList.Add(cefDir);
 
             var debugPort = ResolveOptInDebugPort();
             if (debugPort > 0)

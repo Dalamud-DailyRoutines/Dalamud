@@ -5,6 +5,8 @@ using System.IO;
 using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -17,22 +19,14 @@ using CefSharp.OffScreen;
 namespace Dalamud.CefHost;
 
 /// <summary>
-/// Out-of-process Tier B2 CEF off-screen host bridging shared DX11 frames to Dalamud over a NamedPipe.
+/// Entrypoint for out-of-process Tier B2 CEF host; configures native search paths before loading CefSharp.
 /// </summary>
 internal static class Program
 {
-    internal const int ProtocolVersion = 1;
-
-    private static readonly ConcurrentDictionary<string, CefSurfaceInstance> Surfaces = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<long, TaskCompletionSource<string?>> PendingIconRequests = new();
-    private static readonly Channel<string> OutboundChannel = Channel.CreateUnbounded<string>(
-        new UnboundedChannelOptions { SingleReader = true });
     private static readonly Lock LogLock = new();
-    private static long nextIconReqId;
-    private static DalamudLocalSchemeHandlerFactory? localSchemeHandler;
     private static string logFilePath = Path.Combine(AppContext.BaseDirectory, "cefhost.log");
 
-    internal static int RemoteDebuggingPort { get; private set; }
+    internal static int RemoteDebuggingPort { get; set; }
 
     internal static void Log(string message)
     {
@@ -55,6 +49,7 @@ internal static class Program
         string? pipeName = null;
         string? cachePath = null;
         string? iconCachePath = null;
+        string? cefDir = null;
         var parentPid = 0;
         var requestedDebugPort = 0;
 
@@ -74,6 +69,9 @@ internal static class Program
                 case "--icon-cache":
                     iconCachePath = args[++i];
                     break;
+                case "--cef-dir":
+                    cefDir = args[++i];
+                    break;
                 case "--remote-debugging-port":
                     _ = int.TryParse(args[++i], out requestedDebugPort);
                     break;
@@ -91,16 +89,85 @@ internal static class Program
         TaskScheduler.UnobservedTaskException += (_, ev) =>
             Log($"UNOBSERVED_TASK: {ev.Exception}");
 
-        Log($"start pid={Environment.ProcessId} pipe={pipeName} parentPid={parentPid} cache={cachePath}");
+        Log(
+            $"start pid={Environment.ProcessId} pipe={pipeName} parentPid={parentPid} " +
+            $"cache={cachePath} cefDir={cefDir}");
         if (string.IsNullOrWhiteSpace(pipeName))
             return 2;
+
+        var resolvedCefDir = string.IsNullOrWhiteSpace(cefDir)
+            ? AppContext.BaseDirectory
+            : Path.GetFullPath(cefDir);
+        if (!File.Exists(Path.Combine(resolvedCefDir, "libcef.dll")))
+        {
+            Log($"libcef.dll missing in cefDir={resolvedCefDir}");
+            return 3;
+        }
+
+        var sameDir = string.Equals(
+            resolvedCefDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
+        if (!sameDir)
+        {
+            var currentPath = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            Environment.SetEnvironmentVariable("PATH", $"{resolvedCefDir}{Path.PathSeparator}{currentPath}");
+            if (!SetDllDirectory(resolvedCefDir))
+                Log($"SetDllDirectory failed err={Marshal.GetLastWin32Error()} dir={resolvedCefDir}");
+        }
+
+        return CefHostRunner.Run(
+            pipeName,
+            resolvedCefDir,
+            sameDir,
+            cachePath,
+            iconCachePath,
+            parentPid,
+            requestedDebugPort);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetDllDirectory(string lpPathName);
+}
+
+/// <summary>
+/// Delayed CefSharp runner kept separate from <see cref="Program"/> until DLL paths are configured.
+/// </summary>
+internal static class CefHostRunner
+{
+    internal const int ProtocolVersion = 1;
+
+    private static readonly ConcurrentDictionary<string, CefSurfaceInstance> Surfaces =
+        new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<long, TaskCompletionSource<string?>> PendingIconRequests = new();
+    private static readonly Channel<string> OutboundChannel = Channel.CreateUnbounded<string>(
+        new UnboundedChannelOptions { SingleReader = true });
+    private static long nextIconReqId;
+    private static DalamudLocalSchemeHandlerFactory? localSchemeHandler;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static int Run(
+        string pipeName,
+        string cefDir,
+        bool sameDir,
+        string? cachePath,
+        string? iconCachePath,
+        int parentPid,
+        int requestedDebugPort)
+    {
+        if (!File.Exists(Path.Combine(cefDir, "icudtl.dat"))
+            || !File.Exists(Path.Combine(cefDir, "resources.pak")))
+        {
+            Log($"Missing required CEF resource files in {cefDir}");
+            return 3;
+        }
 
         using var cts = new CancellationTokenSource();
         if (parentPid > 0)
             StartParentWatchdog(parentPid, cts);
 
         var subprocessPath = Path.Combine(AppContext.BaseDirectory, "CefSharp.BrowserSubprocess.exe");
-        RemoteDebuggingPort = requestedDebugPort > 0 ? FindFreeLoopbackPort(requestedDebugPort) : 0;
+        Program.RemoteDebuggingPort = requestedDebugPort > 0 ? FindFreeLoopbackPort(requestedDebugPort) : 0;
         var settings = new CefSettings
         {
             WindowlessRenderingEnabled = true,
@@ -108,13 +175,21 @@ internal static class Program
             LogSeverity = LogSeverity.Warning,
             BrowserSubprocessPath = subprocessPath,
         };
-        if (RemoteDebuggingPort > 0)
-            settings.RemoteDebuggingPort = RemoteDebuggingPort;
+        if (!sameDir)
+        {
+            settings.ResourcesDirPath = cefDir;
+            settings.LocalesDirPath = Path.Combine(cefDir, "locales");
+        }
+
+        if (Program.RemoteDebuggingPort > 0)
+            settings.RemoteDebuggingPort = Program.RemoteDebuggingPort;
         if (!string.IsNullOrWhiteSpace(cachePath))
             settings.RootCachePath = cachePath;
 
-        Log($"cef.init subprocess={subprocessPath} exists={File.Exists(subprocessPath)} port={RemoteDebuggingPort}");
-        if (!Cef.Initialize(settings, performDependencyCheck: true, browserProcessHandler: null))
+        Log(
+            $"cef.init subprocess={subprocessPath} exists={File.Exists(subprocessPath)} " +
+            $"cefDir={cefDir} port={Program.RemoteDebuggingPort}");
+        if (!Cef.Initialize(settings, performDependencyCheck: sameDir, browserProcessHandler: null))
         {
             Log("cef.init failed");
             return 3;
@@ -161,6 +236,8 @@ internal static class Program
 
         return 0;
     }
+
+    private static void Log(string message) => Program.Log(message);
 
     private static async Task RunPipeLoopAsync(
         string pipeName,

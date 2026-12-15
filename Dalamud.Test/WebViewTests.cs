@@ -151,6 +151,49 @@ public class WebViewTests
         Assert.True(registry.Register("win2", "app.dalamud.local", folderB));
     }
 
+    [Fact]
+    public void CefClient_ResolveRuntimePaths_SupportsVersionedUnversionedAndFallbackLayouts()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"dalamud_wv_paths_{Guid.NewGuid():N}");
+        try
+        {
+            var loaderDir = Path.Combine(tempRoot, "hooks");
+            var configDir = Path.Combine(tempRoot, "config");
+            var cefRoot = Path.Combine(configDir, "addon", "WebRuntimes", "cef");
+            var versionedCefDir = Path.Combine(cefRoot, "158.0.7");
+
+            Directory.CreateDirectory(loaderDir);
+            Directory.CreateDirectory(cefRoot);
+            Directory.CreateDirectory(versionedCefDir);
+
+            var wrapperExe = Path.Combine(loaderDir, "Dalamud.CefHost.exe");
+            File.WriteAllText(wrapperExe, string.Empty);
+            File.WriteAllText(Path.Combine(loaderDir, "cef-runtime.version"), "158.0.7\n");
+
+            // Missing libcef.dll yields null runtime dir even when wrapper exists.
+            var (h0, c0) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            Assert.Equal(wrapperExe, h0);
+            Assert.Null(c0);
+
+            // Unversioned cefRoot works before versioned dir exists.
+            File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
+            var (h1, c1) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            Assert.Equal(wrapperExe, h1);
+            Assert.Equal(cefRoot, c1);
+
+            // Exact versioned directory from cef-runtime.version takes precedence.
+            File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
+            var (h2, c2) = WebViewCefClient.ResolveRuntimePaths(configDir, loaderDir);
+            Assert.Equal(wrapperExe, h2);
+            Assert.Equal(versionedCefDir, c2);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
     private static byte[] CreatePattern(int length, byte marker)
     {
         var data = new byte[length];
