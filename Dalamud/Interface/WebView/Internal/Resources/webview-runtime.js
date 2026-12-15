@@ -10,6 +10,7 @@
 
   let windowState = Object.freeze({
     isOpen: true,
+    isVisible: true,
     isTopMost: false,
     isPinned: false,
     isClickthrough: false,

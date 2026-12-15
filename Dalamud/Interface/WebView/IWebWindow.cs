@@ -94,11 +94,36 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets a value indicating whether the underlying WebView backend is ready.</summary>
     bool IsReady { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the window is currently visible in game (open and permitted by UI hide,
+    /// cutscene, and GPose visibility rules).
+    /// </summary>
+    bool IsVisible { get; }
+
+    /// <summary>Gets a value indicating whether the window currently holds keyboard/input focus.</summary>
+    bool IsFocused { get; }
+
     /// <summary>Gets the bidirectional messaging, reactive state, stream, and RPC bridge for this window.</summary>
     IWebViewBridge Bridge { get; }
 
     /// <summary>Occurs when the underlying WebView backend finishes initialization.</summary>
     event Action? Ready;
+
+    /// <summary>
+    /// Occurs when <see cref="IsOpen"/> transitions from <see langword="false"/> to <see langword="true"/>.
+    /// </summary>
+    event Action? Opened;
+
+    /// <summary>
+    /// Occurs when <see cref="IsOpen"/> transitions from <see langword="true"/> to <see langword="false"/>.
+    /// </summary>
+    event Action? Closed;
+
+    /// <summary>Occurs when <see cref="IsVisible"/> changes.</summary>
+    event Action<bool>? VisibilityChanged;
+
+    /// <summary>Occurs when <see cref="IsFocused"/> changes.</summary>
+    event Action<bool>? FocusChanged;
 
     /// <summary>
     /// Occurs when authoritative host window state (pinned, clickthrough, open, opacity, blur) changes.

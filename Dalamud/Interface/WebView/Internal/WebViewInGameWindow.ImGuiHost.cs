@@ -223,10 +223,7 @@ internal sealed partial class WebViewInGameWindow
             this.isDragging = false;
             this.isResizing = false;
             this.owner.ClearWebFocusAndIME();
-            var changed = this.lastObservedOpen;
-            this.lastObservedOpen = false;
-            if (changed)
-                this.owner.NotifyWindowStateChanged();
+            this.owner.SyncLifecycleState();
 
             if (!this.captureActive)
                 return;
@@ -457,8 +454,7 @@ internal sealed partial class WebViewInGameWindow
                 !NullableFloatEquals(this.lastObservedAlpha,      currentAlpha) ||
                 !NullableFloatEquals(this.lastObservedBlurFactor, currentBlur))
             {
-                this.SyncObservedState();
-                this.owner.NotifyWindowStateChanged();
+                this.owner.SyncLifecycleState(forceNotifyWindowState: true);
             }
 
             if (!this.captureActive)

@@ -235,6 +235,29 @@ public class WebViewTests
         }
     }
 
+    [Fact]
+    public void LifecycleTracker_EmitsExactTransitionsWithoutDuplicates()
+    {
+        var tracker = new WebViewLifecycleTracker(isOpen: false, isVisible: false, isFocused: false);
+
+        var openDelta = tracker.Update(isOpen: true, isVisible: true, isFocused: false);
+        Assert.Equal(new WebViewLifecycleDelta(true, true, false), openDelta);
+        Assert.False(tracker.Update(isOpen: true, isVisible: true, isFocused: false).HasAnyChange);
+
+        var focusDelta = tracker.Update(isOpen: true, isVisible: true, isFocused: true);
+        Assert.Equal(new WebViewLifecycleDelta(false, false, true), focusDelta);
+
+        // UI hide (e.g. Scroll Lock or cutscene): remains open, loses visibility and focus.
+        var hideDelta = tracker.Update(isOpen: true, isVisible: false, isFocused: false);
+        Assert.Equal(new WebViewLifecycleDelta(false, true, true), hideDelta);
+
+        var restoreDelta = tracker.Update(isOpen: true, isVisible: true, isFocused: false);
+        Assert.Equal(new WebViewLifecycleDelta(false, true, false), restoreDelta);
+
+        var closeDelta = tracker.Update(isOpen: false, isVisible: false, isFocused: false);
+        Assert.Equal(new WebViewLifecycleDelta(true, true, false), closeDelta);
+    }
+
     private static byte[] CreatePattern(int length, byte marker)
     {
         var data = new byte[length];

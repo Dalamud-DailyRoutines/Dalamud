@@ -4,11 +4,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Windowing;
+using Dalamud.Logging.Internal;
 
 namespace Dalamud.Interface.WebView.Internal;
 
 internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarget
 {
+    private static readonly ModuleLog Log = ModuleLog.Create<WebViewInGameWindow>();
+
     private readonly WebViewBridge                bridge;
     private readonly InnerImGuiWebWindow          innerWindow;
     private readonly WindowSystem                 windowSystem;
@@ -32,9 +35,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     private WebBackdropRegion[]? domBackdropRegions;
     private WebHitRect[]?        interactiveRegions;
     private WebHitRect[]?        passthroughRegions;
-    private bool                 devToolsOpen;
-    private bool                 audioMuted;
-    private bool                 disposed;
+    private bool                    devToolsOpen;
+    private bool                    audioMuted;
+    private bool                    disposed;
+    private WebViewLifecycleTracker lifecycleTracker;
 
     public WebViewInGameWindow
     (
@@ -95,6 +99,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
             this.windowHost.InternalBlurFactorOverride = options.BackgroundBlurFactor;
 
         this.innerWindow.SyncObservedState();
+        this.lifecycleTracker = new WebViewLifecycleTracker(this.IsOpen, this.IsVisible, this.IsFocused);
     }
 
     public WebViewCEFSurface Surface { get; }
@@ -126,6 +131,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
             this.Surface.SetCaptureActive(value && this.innerWindow.AllowDrawForUiState);
             if (!value)
                 this.ClearWebFocusAndIME();
+            this.SyncLifecycleState();
         }
     }
 
@@ -350,11 +356,23 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public bool IsReady => !this.disposed && this.Surface.IsReady;
 
+    public bool IsVisible => !this.disposed && this.innerWindow.IsOpen && this.innerWindow.AllowDrawForUiState;
+
+    public bool IsFocused => !this.disposed && this.innerWindow.IsFocused;
+
     public event Action? Ready
     {
         add => this.Surface.Ready += value;
         remove => this.Surface.Ready -= value;
     }
+
+    public event Action? Opened;
+
+    public event Action? Closed;
+
+    public event Action<bool>? VisibilityChanged;
+
+    public event Action<bool>? FocusChanged;
 
     public event Action? WindowStateChanged;
 
@@ -369,9 +387,11 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public void Toggle()
     {
-        this.innerWindow.Toggle();
-        this.Surface.SetCaptureActive(this.innerWindow.IsOpen);
-        if (this.innerWindow.IsOpen)
+        if (this.disposed)
+            return;
+
+        this.IsOpen = !this.IsOpen;
+        if (this.IsOpen)
             this.BringToFront();
     }
 
@@ -483,6 +503,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
         this.disposed = true;
         this.ClearWebFocusAndIME();
+        this.Opened = null;
+        this.Closed = null;
+        this.VisibilityChanged = null;
+        this.FocusChanged = null;
         this.WindowStateChanged = null;
         this.bridge.Dispose();
         this.virtualHostRegistry?.ReleaseOwner(this.ownerId);
@@ -501,6 +525,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.innerWindow.ResetFocus();
         this.Surface.ClearInputFocus();
         this.onFocusCleared?.Invoke(this);
+        this.SyncLifecycleState();
     }
 
     internal void ApplyUiVisibility(bool visible)
@@ -510,6 +535,32 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.Surface.SetCaptureActive(shouldCapture);
         if (!visible)
             this.ClearWebFocusAndIME();
+        this.SyncLifecycleState();
+    }
+
+    internal void SyncLifecycleState(bool forceNotifyWindowState = false)
+    {
+        if (this.disposed)
+            return;
+
+        var isOpen = this.IsOpen;
+        var isVisible = this.IsVisible;
+        var isFocused = this.IsFocused;
+        var delta = this.lifecycleTracker.Update(isOpen, isVisible, isFocused);
+        if (!delta.HasAnyChange && !forceNotifyWindowState)
+            return;
+
+        this.innerWindow.SyncObservedState();
+        this.NotifyWindowStateChanged();
+
+        if (delta.OpenChanged)
+            InvokeHandlers(isOpen ? this.Opened : this.Closed, isOpen ? nameof(this.Opened) : nameof(this.Closed));
+
+        if (delta.VisibleChanged)
+            InvokeHandlers(this.VisibilityChanged, isVisible, nameof(this.VisibilityChanged));
+
+        if (delta.FocusChanged)
+            InvokeHandlers(this.FocusChanged, isFocused, nameof(this.FocusChanged));
     }
 
     internal void ApplyThemeSnapshot(object themePayload) =>
@@ -520,12 +571,49 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         if (!this.disposed)
             this.bridge.PushWindowState(this.BuildWindowStatePayload());
 
-        this.WindowStateChanged?.Invoke();
+        InvokeHandlers(this.WindowStateChanged, nameof(this.WindowStateChanged));
+    }
+
+    private static void InvokeHandlers(Action? multicast, string eventName)
+    {
+        if (multicast is null)
+            return;
+
+        foreach (var entry in multicast.GetInvocationList())
+        {
+            try
+            {
+                ((Action)entry).Invoke();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[WebViewInGameWindow] Lifecycle handler {EventName} threw", eventName);
+            }
+        }
+    }
+
+    private static void InvokeHandlers(Action<bool>? multicast, bool value, string eventName)
+    {
+        if (multicast is null)
+            return;
+
+        foreach (var entry in multicast.GetInvocationList())
+        {
+            try
+            {
+                ((Action<bool>)entry).Invoke(value);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "[WebViewInGameWindow] Lifecycle handler {EventName} threw", eventName);
+            }
+        }
     }
 
     private object BuildWindowStatePayload() => new
     {
         isOpen               = this.IsOpen,
+        isVisible            = this.IsVisible,
         isTopMost            = this.IsTopMost,
         isPinned             = this.IsPinned,
         isClickthrough       = this.IsClickthrough,
