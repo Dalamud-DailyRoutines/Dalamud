@@ -60,6 +60,9 @@ internal static class CEFHostRunner
             BrowserSubprocessPath      = subprocessPath
         };
 
+        // CefSharp.OffScreen adds --mute-audio by default, which silences WebAudio and media elements in every window.
+        settings.EnableAudio();
+
         if (!sameDir)
         {
             settings.ResourcesDirPath = cefDir;
