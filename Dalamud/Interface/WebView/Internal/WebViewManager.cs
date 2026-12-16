@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
+using Dalamud.Game.ClientState.Keys;
 using Dalamud.Hooking.WndProcHook;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Utility;
@@ -29,6 +30,8 @@ internal sealed class WebViewManager : IInternalDisposableService
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewManager>();
 
     private readonly WndProcHookManager         wndProcHookManager;
+    private readonly DalamudIme                 ime;
+    private readonly KeyState                   keyState;
     private readonly WebViewCEFClient           cefClient;
     private readonly WebViewStreamStore         streamStore         = new();
     private readonly WebViewVirtualHostRegistry virtualHostRegistry = new();
@@ -50,21 +53,27 @@ internal sealed class WebViewManager : IInternalDisposableService
     /// </summary>
     /// <param name="dalamud">Core Dalamud instance for config/runtime path lookup.</param>
     /// <param name="wndProcHookManager">WndProc hook manager for IME and key routing.</param>
+    /// <param name="ime">Input method service for the focused web document.</param>
+    /// <param name="keyState">Game keys to release when keyboard input moves to a WebView.</param>
     [ServiceManager.ServiceConstructor]
     private WebViewManager
     (
         Dalamud            dalamud,
-        WndProcHookManager wndProcHookManager
+        WndProcHookManager wndProcHookManager,
+        DalamudIme         ime,
+        KeyState           keyState
     )
     {
         this.wndProcHookManager = wndProcHookManager;
+        this.ime                = ime;
+        this.keyState           = keyState;
 
         var configRoot   = Path.GetDirectoryName(dalamud.StartInfo.ConfigurationPath)      ?? dalamud.StartInfo.TempDirectory    ?? Path.GetTempPath();
         var loaderFolder = Path.GetDirectoryName(typeof(WebViewManager).Assembly.Location) ?? dalamud.StartInfo.WorkingDirectory ?? string.Empty;
 
         this.cefClient                     =  new WebViewCEFClient(configRoot, loaderFolder);
         this.wndProcHookManager.PreWndProc += this.OnPreWndProc;
-        Service<DalamudIme>.GetNullable()?.SetExternalTargetProvider(() => this.ActiveIMETarget);
+        this.ime.SetExternalTargetProvider(() => this.ActiveIMETarget);
     }
 
     /// <summary>Gets the active external IME target when a WebView owns input focus.</summary>
@@ -80,7 +89,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         this.disposed = true;
-        Service<DalamudIme>.GetNullable()?.SetExternalTargetProvider(null);
+        this.ime.SetExternalTargetProvider(null);
         this.wndProcHookManager.PreWndProc -= this.OnPreWndProc;
         this.focusedInGameWindow           =  null;
 
@@ -404,9 +413,16 @@ internal sealed class WebViewManager : IInternalDisposableService
             }
         }
 
-        this.focusedInGameWindow = nextFocus;
-        if (this.ActiveIMETarget is not null)
+        if (nextFocus is not null)
+        {
+            // The game will miss key-up messages for keys held before the WebView took focus.
+            if (this.focusedInGameWindow is null)
+                this.keyState.ClearAll();
+
             ImGui.SetNextFrameWantCaptureKeyboard(true);
+        }
+
+        this.focusedInGameWindow = nextFocus;
 
         this.SyncThemeSnapshot(windowsSnapshot);
     }
@@ -591,7 +607,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         }
 
         // Let Windows IME consume VK_PROCESSKEY and candidate selection keys without leaking to DOM.
-        if ((int)args.WParam == VK.VK_PROCESSKEY || Service<DalamudIme>.GetNullable()?.IsComposingExternal == true)
+        if ((int)args.WParam == VK.VK_PROCESSKEY || this.ime.IsComposingExternal)
         {
             return;
         }

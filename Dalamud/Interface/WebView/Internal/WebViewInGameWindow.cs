@@ -24,17 +24,17 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     private readonly string                       ownerId;
     private readonly uint                         backgroundColorRgba;
 
-    private uint                 domBackgroundColorRgba;
-    private int                  hasDomBackgroundColor;
-    private bool                 showTitleBar = true;
-    private bool                 showBorder   = true;
-    private bool                 allowResize  = true;
-    private bool?                showResizeGrip;
-    private bool                 transparentBackground;
-    private WebBlurRegion[]?     blurRegions;
-    private WebBackdropRegion[]? domBackdropRegions;
-    private WebHitRect[]?        interactiveRegions;
-    private WebHitRect[]?        passthroughRegions;
+    private uint                    domBackgroundColorRgba;
+    private int                     hasDomBackgroundColor;
+    private bool                    showTitleBar = true;
+    private bool                    showBorder   = true;
+    private bool                    allowResize  = true;
+    private bool?                   showResizeGrip;
+    private bool                    transparentBackground;
+    private WebBlurRegion[]?        blurRegions;
+    private WebBackdropRegion[]?    domBackdropRegions;
+    private WebHitRect[]?           interactiveRegions;
+    private WebHitRect[]?           passthroughRegions;
     private bool                    devToolsOpen;
     private bool                    audioMuted;
     private bool                    disposed;
@@ -107,8 +107,9 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     public IWebViewBridge Bridge => this.bridge;
 
     public bool HasWebFocus =>
-        !this.disposed && this.innerWindow.IsOpen && this.innerWindow.AllowDrawForUiState && this.innerWindow.HasWebFocus;
+        this.IsFocused && this.innerWindow.HasWebFocus;
 
+    // The DOM can keep the same editable element across hides without another focusin event.
     public bool WantsTextInput => this.HasWebFocus && this.Surface.WantsTextInput;
 
     internal IUiBuilder? OwnerUiBuilder => this.uiBuilderProvider?.Invoke();
@@ -128,10 +129,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
                 return;
 
             this.innerWindow.IsOpen = value;
-            this.Surface.SetCaptureActive(value && this.innerWindow.AllowDrawForUiState);
-            if (!value)
-                this.ClearWebFocusAndIME();
-            this.SyncLifecycleState();
+            this.SyncVisibility();
         }
     }
 
@@ -358,7 +356,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public bool IsVisible => !this.disposed && this.innerWindow.IsOpen && this.innerWindow.AllowDrawForUiState;
 
-    public bool IsFocused => !this.disposed && this.innerWindow.IsFocused;
+    public bool IsFocused => this.IsVisible && this.innerWindow.IsFocused;
 
     public event Action? Ready
     {
@@ -503,10 +501,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
         this.disposed = true;
         this.ClearWebFocusAndIME();
-        this.Opened = null;
-        this.Closed = null;
-        this.VisibilityChanged = null;
-        this.FocusChanged = null;
+        this.Opened             = null;
+        this.Closed             = null;
+        this.VisibilityChanged  = null;
+        this.FocusChanged       = null;
         this.WindowStateChanged = null;
         this.bridge.Dispose();
         this.virtualHostRegistry?.ReleaseOwner(this.ownerId);
@@ -523,7 +521,6 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     internal void ClearWebFocusAndIME()
     {
         this.innerWindow.ResetFocus();
-        this.Surface.ClearInputFocus();
         this.onFocusCleared?.Invoke(this);
         this.SyncLifecycleState();
     }
@@ -531,11 +528,18 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     internal void ApplyUiVisibility(bool visible)
     {
         this.innerWindow.AllowDrawForUiState = visible;
-        var shouldCapture = visible && this.innerWindow.IsOpen;
-        this.Surface.SetCaptureActive(shouldCapture);
-        if (!visible)
+        this.SyncVisibility();
+    }
+
+    private void SyncVisibility()
+    {
+        var visible = this.IsVisible;
+        this.Surface.SetCaptureActive(visible);
+
+        if (!visible && this.innerWindow.HasWebFocus)
             this.ClearWebFocusAndIME();
-        this.SyncLifecycleState();
+        else
+            this.SyncLifecycleState();
     }
 
     internal void SyncLifecycleState(bool forceNotifyWindowState = false)
@@ -543,10 +547,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         if (this.disposed)
             return;
 
-        var isOpen = this.IsOpen;
+        var isOpen    = this.IsOpen;
         var isVisible = this.IsVisible;
         var isFocused = this.IsFocused;
-        var delta = this.lifecycleTracker.Update(isOpen, isVisible, isFocused);
+        var delta     = this.lifecycleTracker.Update(isOpen, isVisible, isFocused);
         if (!delta.HasAnyChange && !forceNotifyWindowState)
             return;
 
@@ -554,7 +558,15 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.NotifyWindowStateChanged();
 
         if (delta.OpenChanged)
-            InvokeHandlers(isOpen ? this.Opened : this.Closed, isOpen ? nameof(this.Opened) : nameof(this.Closed));
+            InvokeHandlers
+            (
+                isOpen ?
+                    this.Opened :
+                    this.Closed,
+                isOpen ?
+                    nameof(this.Opened) :
+                    nameof(this.Closed)
+            );
 
         if (delta.VisibleChanged)
             InvokeHandlers(this.VisibilityChanged, isVisible, nameof(this.VisibilityChanged));
@@ -622,7 +634,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         showTitleBar         = this.ShowTitleBar,
         showBorder           = this.ShowBorder,
         allowResize          = this.AllowResize,
-        isFocused            = this.innerWindow.IsFocused,
+        isFocused            = this.IsFocused,
         isExternalViewport   = this.innerWindow.IsExternalViewport,
         isDevToolsOpen       = this.devToolsOpen,
         isAudioMuted         = this.audioMuted,

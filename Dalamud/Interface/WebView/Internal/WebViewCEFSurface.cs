@@ -238,8 +238,7 @@ internal sealed class WebViewCEFSurface : IDisposable
             this.lastNavigateHtml = null;
         }
 
-        Volatile.Write(ref this.wantsTextInput, 0);
-        Volatile.Write(ref this.hasIMECaret,    0);
+        this.ClearInputFocus();
         this.client.SendCommand(new WebViewIPC.NavigateCommand(this.surfaceId, url));
     }
 
@@ -256,8 +255,7 @@ internal sealed class WebViewCEFSurface : IDisposable
             this.lastNavigateUrl  = null;
         }
 
-        Volatile.Write(ref this.wantsTextInput, 0);
-        Volatile.Write(ref this.hasIMECaret,    0);
+        this.ClearInputFocus();
         this.client.SendCommand(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
     }
 
@@ -495,7 +493,7 @@ internal sealed class WebViewCEFSurface : IDisposable
             this.client.SendCommand(new WebViewIPC.CloseDevToolsCommand(this.surfaceId));
     }
 
-    public void ClearInputFocus()
+    private void ClearInputFocus()
     {
         Volatile.Write(ref this.wantsTextInput, 0);
         Volatile.Write(ref this.hasIMECaret,    0);

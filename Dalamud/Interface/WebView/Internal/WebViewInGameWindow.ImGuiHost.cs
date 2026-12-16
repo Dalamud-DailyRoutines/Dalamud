@@ -51,6 +51,7 @@ internal sealed partial class WebViewInGameWindow
         private          bool                    clearPosNextPostDraw;
         private          bool                    clearSizeNextPostDraw;
         private          bool                    captureActive;
+        private          bool                    canvasDrawn;
 
         public InnerImGuiWebWindow(WebViewInGameWindow owner, WebWindowOptions options)
             : base
@@ -223,7 +224,6 @@ internal sealed partial class WebViewInGameWindow
             this.isDragging = false;
             this.isResizing = false;
             this.owner.ClearWebFocusAndIME();
-            this.owner.SyncLifecycleState();
 
             if (!this.captureActive)
                 return;
@@ -234,6 +234,8 @@ internal sealed partial class WebViewInGameWindow
 
         public override void PreDraw()
         {
+            this.canvasDrawn = false;
+
             var io           = ImGui.GetIO();
             var anyMouseDown = ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
 
@@ -420,6 +422,10 @@ internal sealed partial class WebViewInGameWindow
             this.preDrawColors?.Dispose();
             this.preDrawColors = null;
 
+            // A collapsed window skips Draw but still runs PostDraw after WindowHost updates focus.
+            if (this.HasWebFocus && (!this.canvasDrawn || !this.IsFocused))
+                this.owner.ClearWebFocusAndIME();
+
             if (this.clearPosNextPostDraw)
             {
                 this.clearPosNextPostDraw = false;
@@ -466,10 +472,7 @@ internal sealed partial class WebViewInGameWindow
             var avail = ImGui.GetContentRegionAvail();
 
             if (avail.X < 64f || avail.Y < 64f)
-            {
-                this.HasWebFocus = false;
                 return;
-            }
 
             var targetW = (int)MathF.Floor(avail.X);
             var targetH = (int)MathF.Floor(avail.Y);
@@ -548,14 +551,10 @@ internal sealed partial class WebViewInGameWindow
                 ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle
             );
 
+            this.canvasDrawn = true;
             var hovered = ImGui.IsItemHovered();
-            var focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
 
-            if (!focused)
-            {
-                this.HasWebFocus = false;
-            }
-            else if (ImGui.IsItemActivated() || (hovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right))))
+            if (ImGui.IsItemActivated() || (hovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right))))
             {
                 this.HasWebFocus = true;
             }
