@@ -43,6 +43,7 @@ internal sealed class WebViewManager : IInternalDisposableService
     private WebViewInGameWindow? focusedInGameWindow;
     private long                 lastFpsSyncTs;
     private int                  lastSyncedGameFps;
+    private float                observedGameFps;
     private long                 lastThemeSyncTs;
     private string               lastThemeSig = string.Empty;
     private object?              latestThemePayload;
@@ -376,7 +377,10 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         if (this.cefClient.IsRuntimeAvailable)
+        {
+            this.observedGameFps = ImGui.GetIO().Framerate;
             this.SyncCEFFrameRateWithGame();
+        }
 
         WebViewInGameWindow[] windowsSnapshot;
         lock (this.objectsLock)
@@ -543,6 +547,14 @@ internal sealed class WebViewManager : IInternalDisposableService
                      explicitLimit :
                      monitorHz
         };
+
+        // The game's own settings do not see frame limiters outside of them (plugins, driver or overlay caps),
+        // nor a game that simply cannot reach its cap. Frames rendered faster than the game presents are never
+        // shown, so cap the target at the observed frame rate, rounded up to a multiple of 5 to avoid churn.
+        var observed = this.observedGameFps;
+        if (observed > 0f && float.IsFinite(observed))
+            resolved = Math.Min(resolved, (int)MathF.Ceiling(observed / 5f) * 5);
+
         resolved = Math.Clamp(resolved, 30, 240);
 
         if (resolved == this.lastSyncedGameFps)
@@ -552,11 +564,12 @@ internal sealed class WebViewManager : IInternalDisposableService
         Log.Debug
         (
             "[WebViewManager] Synced CEF WindowlessFrameRate={Fps}Hz " +
-            "(preset={Preset}, limit={Limit}, monitor={MonitorHz}Hz)",
+            "(preset={Preset}, limit={Limit}, monitor={MonitorHz}Hz, observed={ObservedFps:F1}fps)",
             resolved,
             preset,
             explicitLimit,
-            monitorHz
+            monitorHz,
+            observed
         );
         this.cefClient.SetTargetFrameRate(resolved);
     }
