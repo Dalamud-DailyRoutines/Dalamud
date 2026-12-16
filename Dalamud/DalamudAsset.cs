@@ -131,13 +131,6 @@ public enum DalamudAsset
     NotoSansCjkMedium = 2000,
 
     /// <summary>
-    /// <see cref="DalamudAssetPurpose.TextureFromPng"/>: Atlas containing badges.
-    /// </summary>
-    [DalamudAsset(DalamudAssetPurpose.TextureFromPng)]
-    [DalamudAssetPath("UIRes", "badgeAtlasV2.png")]
-    BadgeAtlas = 1015,
-
-    /// <summary>
     /// <see cref="DalamudAssetPurpose.Font"/>: Noto Sans CJK Regular.
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font)]

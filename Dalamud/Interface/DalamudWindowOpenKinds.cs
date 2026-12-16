@@ -28,7 +28,7 @@ public enum PluginInstallerOpenKind
     /// <summary>
     /// Open to the "Dalamud Changelogs" page.
     /// </summary>
-    DalamudChangelogs,
+    DalamudChangelogs
 }
 
 /// <summary>
@@ -46,9 +46,6 @@ public enum SettingsOpenKind
     /// </summary>
     LookAndFeel,
 
-    /// <summary>
-    /// Open to the "Auto Updates" page.
-    /// </summary>
     // REGION TODO: 国服 Dalamud 修改
     // AutoUpdates,
 
@@ -57,16 +54,14 @@ public enum SettingsOpenKind
     /// </summary>
     ServerInfoBar,
 
-    /// <summary>
-    /// Open to the "Badges" page.
-    /// </summary>
-    Badge,
+    // REGION TODO: 国服 Dalamud 修改
+    // Badge,
 
     /// <summary>
     /// Open to the "Experimental" page.
     /// </summary>
     Experimental,
-    
+
     /// <summary>
     /// Open to the "Plugin" page.
     /// </summary>
@@ -76,5 +71,5 @@ public enum SettingsOpenKind
     /// <summary>
     /// Open to the "About" page.
     /// </summary>
-    About,
+    About
 }

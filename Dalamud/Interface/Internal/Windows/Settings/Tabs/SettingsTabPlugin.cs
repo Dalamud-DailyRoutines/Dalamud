@@ -10,7 +10,6 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.ImGuiFileDialog;
-using Dalamud.Interface.Internal.Badge;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -168,8 +167,6 @@ internal class SettingsTabPlugin : SettingsTab
             );
             devPluginLocationsChanged = true;
             devPluginTempLocation     = string.Empty;
-
-            Service<BadgeManager>.Get().TryUnlockBadge("badge_plugindev", BadgeUnlockMethod.Internal, out _);
         }
     }
 

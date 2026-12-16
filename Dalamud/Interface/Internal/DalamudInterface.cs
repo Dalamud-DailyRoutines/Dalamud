@@ -20,9 +20,6 @@ using Dalamud.Game.Gui;
 using Dalamud.Hooking;
 using Dalamud.Interface.Animation.EasingFunctions;
 using Dalamud.Interface.Colors;
-using Dalamud.Interface.ImGuiNotification;
-using Dalamud.Interface.ImGuiNotification.Internal;
-using Dalamud.Interface.Internal.Badge;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows;
 using Dalamud.Interface.Internal.Windows.Data;
@@ -506,22 +503,6 @@ internal class DalamudInterface : IInternalDisposableService
     /// <param name="widget">Widget to set current.</param>
     public void SetDataWindowWidget(IDataWindowWidget widget) => dataWindow.CurrentWidget = widget;
 
-    /// <summary>
-    ///     Play an animation when a badge has been unlocked.
-    /// </summary>
-    /// <param name="badge">The badge that has been unlocked.</param>
-    // TODO: Make it more fancy?
-    public void StartBadgeUnlockAnimation(BadgeInfo badge)
-        => Service<NotificationManager>.Get().AddNotification
-        (
-            new Notification
-            {
-                Title   = "Badge unlocked!",
-                Content = $"You unlocked the badge '{badge.Name()}'",
-                Type    = NotificationType.Success
-            }
-        );
-
     private void OnDraw()
     {
         FrameCount++;
@@ -547,7 +528,6 @@ internal class DalamudInterface : IInternalDisposableService
             {
                 DrawHiddenDevMenuOpener();
                 DrawDevMenu();
-                DrawTitleScreenBadges();
 
                 if (gameGui.GameUiHidden)
                     return;
@@ -644,104 +624,6 @@ internal class DalamudInterface : IInternalDisposableService
                     })
             ]
         );
-
-        ImGui.End();
-    }
-
-    private void DrawTitleScreenBadges()
-    {
-        if (!titleScreenMenuWindow.IsOpen)
-            return;
-
-        var badgeManager = Service<BadgeManager>.Get();
-        if (!configuration.ShowBadgesOnTitleScreen || !badgeManager.UnlockedBadges.Any())
-            return;
-
-        var vp = ImGui.GetMainViewport();
-        ImGui.SetNextWindowPos(vp.Pos);
-        ImGui.SetNextWindowSize(vp.Size);
-        ImGuiHelpers.ForceNextWindowMainViewport();
-        ImGui.SetNextWindowBgAlpha(0f);
-
-        ImGui.Begin
-        (
-            "###TitleScreenBadgeWindow"u8,
-            ImGuiWindowFlags.NoInputs              |
-            ImGuiWindowFlags.NoDocking             |
-            ImGuiWindowFlags.NoTitleBar            |
-            ImGuiWindowFlags.NoMove                |
-            ImGuiWindowFlags.NoResize              |
-            ImGuiWindowFlags.NoFocusOnAppearing    |
-            ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav                 |
-            ImGuiWindowFlags.NoScrollbar
-        );
-
-        var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
-        var badgeSize  = ImGuiHelpers.GlobalScale * 80;
-
-        var iconSize = BadgeInfo.GetIconSize(badgeSize);
-        var overhang = (iconSize - new Vector2(badgeSize)) / 2;
-
-        var         spacing = ImGuiHelpers.GlobalScale * 45;
-        const float MARGIN  = 60f;
-
-        var corner = configuration.TitleScreenBadgeCorner;
-        var isLeft = corner is BadgeCorner.TopLeft or BadgeCorner.BottomLeft;
-        var isTop  = corner is BadgeCorner.TopLeft or BadgeCorner.TopRight;
-        var startPos = new Vector2
-        (
-            isLeft ?
-                MARGIN :
-                vp.Size.X - MARGIN - badgeSize,
-            isTop ?
-                MARGIN :
-                vp.Size.Y - MARGIN - badgeSize
-        );
-        var step = isLeft ?
-                       badgeSize + spacing :
-                       -(badgeSize + spacing);
-
-        // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
-        // don't work with this full-viewport overlay window setup.
-        var mouse = ImGui.GetMousePos();
-
-        foreach (var badge in badgeManager.UnlockedBadges)
-        {
-            var uvs = badge.GetIconUv(badgeAtlas.Width, badgeAtlas.Height);
-
-            ImGui.SetCursorPos(startPos - overhang);
-            ImGui.Image(badgeAtlas.Handle, iconSize, uvs.Uv0, uvs.Uv1);
-
-            // Get the actual screen-space bounds of the badge body we just drew
-            var badgeMin = ImGui.GetItemRectMin() + overhang;
-            var badgeMax = ImGui.GetItemRectMax() - overhang;
-
-            startPos.X += step;
-
-            // Manual hit test using mouse position
-            if (mouse.X >= badgeMin.X && mouse.X <= badgeMax.X && mouse.Y >= badgeMin.Y && mouse.Y <= badgeMax.Y)
-            {
-                ImGui.BeginTooltip();
-                ImGui.PushTextWrapPos(300 * ImGuiHelpers.GlobalScale);
-                ImGui.TextWrapped(badge.Name());
-                ImGui.Separator();
-                ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, badge.Description());
-                ImGui.PopTextWrapPos();
-
-                var trimmed     = badge.GetTrimmedIconUv(badgeAtlas.Size);
-                var previewSize = (trimmed.Uv1 - trimmed.Uv0) * badgeAtlas.Size * 0.5f;
-                ImGui.Separator();
-                ImGui.Image(badgeAtlas.Handle, previewSize, trimmed.Uv0, trimmed.Uv1);
-
-                if (!string.IsNullOrEmpty(badge.Artist))
-                {
-                    ImGui.TextColored(ImGuiColors.DalamudGrey, string.Format(Loc.Localize("DalamudBadgeArtist", "Art by {0}"), badge.Artist));
-                }
-
-                ImGui.EndTooltip();
-            }
-        }
 
         ImGui.End();
     }
