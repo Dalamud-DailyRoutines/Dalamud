@@ -1,9 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-
 using CheapLoc;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Console;
@@ -89,41 +87,49 @@ internal class AutoUpdateManager : IServiceType
     [ServiceManager.ServiceConstructor]
     public AutoUpdateManager(ConsoleManager console)
     {
-        Service<ClientState>.GetAsync().ContinueWith(
-            t =>
+        Service<ClientState>.GetAsync().ContinueWith
+        (t =>
             {
-                t.Result.Login += this.OnLogin;
+                t.Result.Login  += this.OnLogin;
                 t.Result.Logout += (int type, int code) => this.OnLogout();
-            });
+            }
+        );
         Service<Framework>.GetAsync().ContinueWith(t => { t.Result.Update += this.OnUpdate; });
 
         this.openInstallerWindowLinkTask =
-            Service<ChatGui>.GetAsync().ContinueWith(
-                chatGuiTask => chatGuiTask.Result.AddChatLinkHandler(
-                    (_, _) =>
-                     {
-                         Service<DalamudInterface>.GetNullable()?.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins);
-                     }));
+            Service<ChatGui>.GetAsync().ContinueWith
+            (chatGuiTask => chatGuiTask.Result.AddChatLinkHandler
+                 ((_, _) => { Service<DalamudInterface>.GetNullable()?.OpenPluginInstallerTo(PluginInstallerOpenKind.InstalledPlugins); })
+            );
 
         this.isDryRun = console.AddVariable("dalamud.autoupdate.dry_run", "Simulate updates instead", false);
-        console.AddCommand("dalamud.autoupdate.trigger_login", "Trigger a login event", () =>
-        {
-            this.hasStartedInitialUpdateThisSession = false;
-            this.OnLogin();
-            return true;
-        });
-        console.AddCommand("dalamud.autoupdate.force_check", "Force a check for updates", () =>
-        {
-            this.nextUpdateCheckTime = DateTime.Now + TimeSpan.FromSeconds(5);
-            return true;
-        });
+        console.AddCommand
+        (
+            "dalamud.autoupdate.trigger_login",
+            "Trigger a login event",
+            () =>
+            {
+                this.hasStartedInitialUpdateThisSession = false;
+                this.OnLogin();
+                return true;
+            }
+        );
+        console.AddCommand
+        (
+            "dalamud.autoupdate.force_check",
+            "Force a check for updates",
+            () =>
+            {
+                this.nextUpdateCheckTime = DateTime.Now + TimeSpan.FromSeconds(5);
+                return true;
+            }
+        );
     }
 
     private enum UpdateListingRestriction
     {
         Unrestricted,
-        AllowNone,
-        AllowMainRepo,
+        AllowNone
     }
 
     /// <summary>
@@ -143,6 +149,7 @@ internal class AutoUpdateManager : IServiceType
 
     private static UpdateListingRestriction DecideUpdateListingRestriction(AutoUpdateBehavior behavior)
     {
+#pragma warning disable CS0618
         return behavior switch
         {
             // We don't generally allow any updates in this mode, but specific opt-ins.
@@ -151,10 +158,11 @@ internal class AutoUpdateManager : IServiceType
             // If we're only notifying, I guess it's fine to list all plugins.
             AutoUpdateBehavior.OnlyNotify => UpdateListingRestriction.Unrestricted,
 
-            AutoUpdateBehavior.UpdateMainRepo => UpdateListingRestriction.AllowMainRepo,
-            AutoUpdateBehavior.UpdateAll => UpdateListingRestriction.Unrestricted,
-            _ => throw new ArgumentOutOfRangeException(nameof(behavior), behavior, null),
+            AutoUpdateBehavior.UpdateMainRepo => UpdateListingRestriction.Unrestricted,
+            AutoUpdateBehavior.UpdateAll      => UpdateListingRestriction.Unrestricted,
+            _                                 => throw new ArgumentOutOfRangeException(nameof(behavior), behavior, null)
         };
+#pragma warning restore CS0618
     }
 
     private static void DrawOpenInstallerNotificationButton(bool primary, PluginInstallerOpenKind kind, IActiveNotification notification)
@@ -175,7 +183,7 @@ internal class AutoUpdateManager : IServiceType
             return;
 
         var autoUpdateTaskInProgress = this.autoUpdateTask is not null && !this.autoUpdateTask.IsCompleted;
-        var isUnblocked = this.CanUpdateOrNag() && !autoUpdateTaskInProgress;
+        var isUnblocked              = this.CanUpdateOrNag()           && !autoUpdateTaskInProgress;
 
         if (this.unblockedSince == null && isUnblocked)
         {
@@ -214,10 +222,11 @@ internal class AutoUpdateManager : IServiceType
             this.hasStartedInitialUpdateThisSession = true;
 
             var currentlyUpdatablePlugins = this.GetAvailablePluginUpdates(DecideUpdateListingRestriction(behavior));
+
             if (currentlyUpdatablePlugins.Count == 0)
             {
                 this.IsAutoUpdateComplete = true;
-                this.nextUpdateCheckTime = DateTime.Now + TimeBetweenUpdateChecks;
+                this.nextUpdateCheckTime  = DateTime.Now + TimeBetweenUpdateChecks;
 
                 return;
             }
@@ -239,15 +248,15 @@ internal class AutoUpdateManager : IServiceType
 
         // 2. Continuously check for updates while the game is running. We run these every once in a while and
         //    will only show a notification here that lets people start the update or open the installer.
-        if (this.config.CheckPeriodicallyForUpdates &&
-            this.nextUpdateCheckTime != null &&
-            DateTime.Now > this.nextUpdateCheckTime &&
-            this.updateNotification == null)
+        if (this.config.CheckPeriodicallyForUpdates             &&
+            this.nextUpdateCheckTime != null                    &&
+            DateTime.Now             > this.nextUpdateCheckTime &&
+            this.updateNotification  == null)
         {
             Log.Verbose("Starting periodic update check");
             this.pluginManager.ReloadAllReposAsync()
-                .ContinueWith(
-                    t =>
+                .ContinueWith
+                (t =>
                     {
                         if (t.IsFaulted || t.IsCanceled)
                         {
@@ -255,8 +264,10 @@ internal class AutoUpdateManager : IServiceType
                         }
 
                         Log.Verbose($"Available Updates: {string.Join(", ", this.pluginManager.UpdatablePlugins.Select(s => s.UpdateManifest.InternalName))}");
-                        var updatable = this.GetAvailablePluginUpdates(
-                            DecideUpdateListingRestriction(behavior));
+                        var updatable = this.GetAvailablePluginUpdates
+                        (
+                            DecideUpdateListingRestriction(behavior)
+                        );
 
                         if (updatable.Count > 0)
                         {
@@ -265,11 +276,14 @@ internal class AutoUpdateManager : IServiceType
                         else
                         {
                             this.nextUpdateCheckTime = DateTime.Now + TimeBetweenUpdateChecks;
-                            Log.Verbose(
+                            Log.Verbose
+                            (
                                 "Auto update found nothing to do, next update at {Time}",
-                                this.nextUpdateCheckTime);
+                                this.nextUpdateCheckTime
+                            );
                         }
-                    });
+                    }
+                );
         }
     }
 
@@ -295,20 +309,22 @@ internal class AutoUpdateManager : IServiceType
     {
         this.autoUpdateTask =
             Task.Run(() => this.RunAutoUpdates(updatablePlugins, notification))
-                .ContinueWith(t =>
-                {
-                    if (t.IsFaulted)
+                .ContinueWith
+                (t =>
                     {
-                        Log.Error(t.Exception!, "Failed to run auto-updates");
-                    }
-                    else if (t.IsCanceled)
-                    {
-                        Log.Warning("Auto-update task was canceled");
-                    }
+                        if (t.IsFaulted)
+                        {
+                            Log.Error(t.Exception!, "Failed to run auto-updates");
+                        }
+                        else if (t.IsCanceled)
+                        {
+                            Log.Warning("Auto-update task was canceled");
+                        }
 
-                    this.autoUpdateTask = null;
-                    this.IsAutoUpdateComplete = true;
-                });
+                        this.autoUpdateTask       = null;
+                        this.IsAutoUpdateComplete = true;
+                    }
+                );
     }
 
     private async Task RunAutoUpdates(ICollection<AvailablePluginUpdate> updatablePlugins, IActiveNotification? notification = null)
@@ -318,30 +334,30 @@ internal class AutoUpdateManager : IServiceType
         if (updatablePlugins.Count == 0)
             return;
 
-        notification ??= this.GetBaseNotification(new Notification());
-        notification.Title = Locs.NotificationTitleUpdatingPlugins;
-        notification.Content = Locs.NotificationContentPreparingToUpdate(updatablePlugins.Count);
-        notification.Type = NotificationType.Info;
-        notification.InitialDuration = TimeSpan.MaxValue;
-        notification.ShowIndeterminateIfNoExpiry = false;
-        notification.UserDismissable = false;
-        notification.Progress = 0;
-        notification.Icon = INotificationIcon.From(FontAwesomeIcon.Download);
-        notification.Minimized = false;
+        notification                             ??= this.GetBaseNotification(new Notification());
+        notification.Title                       =   Locs.NotificationTitleUpdatingPlugins;
+        notification.Content                     =   Locs.NotificationContentPreparingToUpdate(updatablePlugins.Count);
+        notification.Type                        =   NotificationType.Info;
+        notification.InitialDuration             =   TimeSpan.MaxValue;
+        notification.ShowIndeterminateIfNoExpiry =   false;
+        notification.UserDismissable             =   false;
+        notification.Progress                    =   0;
+        notification.Icon                        =   INotificationIcon.From(FontAwesomeIcon.Download);
+        notification.Minimized                   =   false;
 
         var progress = new Progress<PluginManager.PluginUpdateProgress>();
         progress.ProgressChanged += (_, updateProgress) =>
         {
-            notification.Content = Locs.NotificationContentUpdating(updateProgress.CurrentPluginManifest.Name);
+            notification.Content  = Locs.NotificationContentUpdating(updateProgress.CurrentPluginManifest.Name);
             notification.Progress = (float)updateProgress.PluginsProcessed / updateProgress.TotalPlugins;
         };
 
         var pluginStates = (await this.pluginManager.UpdatePluginsAsync(updatablePlugins, this.isDryRun.Value, true, progress)).ToList();
         this.pluginManager.PrintUpdatedPlugins(pluginStates, "自动更新了插件。");
 
-        notification.Progress = 1;
+        notification.Progress        = 1;
         notification.UserDismissable = true;
-        notification.HardExpiry = DateTime.Now.AddSeconds(30);
+        notification.HardExpiry      = DateTime.Now.AddSeconds(30);
 
         notification.DrawActions += _ =>
         {
@@ -357,17 +373,17 @@ internal class AutoUpdateManager : IServiceType
             // Janky way to make sure the notification does not change before it's minimized...
             await Task.Delay(500);
 
-            notification.Title = Locs.NotificationTitleUpdatesSuccessful;
+            notification.Title         = Locs.NotificationTitleUpdatesSuccessful;
             notification.MinimizedText = Locs.NotificationContentUpdatesSuccessfulMinimized;
-            notification.Type = NotificationType.Success;
-            notification.Content = Locs.NotificationContentUpdatesSuccessful;
+            notification.Type          = NotificationType.Success;
+            notification.Content       = Locs.NotificationContentUpdatesSuccessful;
         }
         else
         {
-            notification.Title = Locs.NotificationTitleUpdatesFailed;
+            notification.Title         = Locs.NotificationTitleUpdatesFailed;
             notification.MinimizedText = Locs.NotificationContentUpdatesFailedMinimized;
-            notification.Type = NotificationType.Error;
-            notification.Content = Locs.NotificationContentUpdatesFailed;
+            notification.Type          = NotificationType.Error;
+            notification.Content       = Locs.NotificationContentUpdatesFailed;
 
             var failedPlugins = pluginStates
                                 .Where(x => x.Status != PluginUpdateStatus.StatusKind.Success)
@@ -382,16 +398,19 @@ internal class AutoUpdateManager : IServiceType
         if (updatablePlugins.Count == 0)
             return;
 
-        var notification = this.GetBaseNotification(new Notification
-        {
-            Title = Locs.NotificationTitleUpdatesAvailable,
-            Content = Locs.NotificationContentUpdatesAvailable(updatablePlugins),
-            MinimizedText = Locs.NotificationContentUpdatesAvailableMinimized(updatablePlugins.Count),
-            Type = NotificationType.Info,
-            InitialDuration = TimeSpan.MaxValue,
-            ShowIndeterminateIfNoExpiry = false,
-            Icon = INotificationIcon.From(FontAwesomeIcon.Download),
-        });
+        var notification = this.GetBaseNotification
+        (
+            new Notification
+            {
+                Title                       = Locs.NotificationTitleUpdatesAvailable,
+                Content                     = Locs.NotificationContentUpdatesAvailable(updatablePlugins),
+                MinimizedText               = Locs.NotificationContentUpdatesAvailableMinimized(updatablePlugins.Count),
+                Type                        = NotificationType.Info,
+                InitialDuration             = TimeSpan.MaxValue,
+                ShowIndeterminateIfNoExpiry = false,
+                Icon                        = INotificationIcon.From(FontAwesomeIcon.Download),
+            }
+        );
 
         void DrawNotificationContent(INotificationDrawArgs args)
         {
@@ -424,28 +443,35 @@ internal class AutoUpdateManager : IServiceType
             return;
 
         var chatGui = Service<ChatGui>.GetNullable();
+
         if (chatGui == null)
         {
             Log.Verbose("Unable to get chat gui, discard notification for chat.");
             return;
         }
 
-        chatGui.Print(new XivChatEntry
-        {
-            Message = new SeString(new List<Payload>
+        chatGui.Print
+        (
+            new XivChatEntry
             {
-                new TextPayload(Locs.NotificationContentUpdatesAvailableMinimized(updatablePlugins.Count)),
-                new TextPayload("  ["),
-                new UIForegroundPayload(500),
-                this.openInstallerWindowLinkTask.Result,
-                new TextPayload(Loc.Localize("DalamudInstallerHelp", "Open the plugin installer")),
-                RawPayload.LinkTerminator,
-                new UIForegroundPayload(0),
-                new TextPayload("]"),
-            }),
+                Message = new SeString
+                (
+                    new List<Payload>
+                    {
+                        new TextPayload(Locs.NotificationContentUpdatesAvailableMinimized(updatablePlugins.Count)),
+                        new TextPayload("  ["),
+                        new UIForegroundPayload(500),
+                        this.openInstallerWindowLinkTask.Result,
+                        new TextPayload(Loc.Localize("DalamudInstallerHelp", "Open the plugin installer")),
+                        RawPayload.LinkTerminator,
+                        new UIForegroundPayload(0),
+                        new TextPayload("]"),
+                    }
+                ),
 
-            Type = XivChatType.Urgent,
-        });
+                Type = XivChatType.Urgent,
+            }
+        );
     }
 
     private List<AvailablePluginUpdate> GetAvailablePluginUpdates(UpdateListingRestriction restriction)
@@ -454,11 +480,13 @@ internal class AutoUpdateManager : IServiceType
 
         // Get all of our updatable plugins and do some initial filtering that must apply to all plugins.
         var updateablePlugins = this.pluginManager.UpdatablePlugins
-                                    .Where(
-                                        p =>
-                                            !p.InstalledPlugin.IsDev && // Never update dev-plugins
-                                            (p.InstalledPlugin.IsWantedByAnyProfile || this.config.UpdateDisabledPlugins) && // Never update plugins that are not wanted by any profile(not enabled)
-                                            !p.InstalledPlugin.Manifest.ScheduledForDeletion); // Never update plugins that we want to get rid of
+                                    .Where
+                                    (p =>
+                                         !p.InstalledPlugin.IsDev && // Never update dev-plugins
+                                         (p.InstalledPlugin.IsWantedByAnyProfile ||
+                                          this.config.UpdateDisabledPlugins) && // Never update plugins that are not wanted by any profile(not enabled)
+                                         !p.InstalledPlugin.Manifest.ScheduledForDeletion
+                                    ); // Never update plugins that we want to get rid of
 
         return updateablePlugins.Where(FilterPlugin).ToList();
 
@@ -470,13 +498,8 @@ internal class AutoUpdateManager : IServiceType
             if (optIn is { Kind: AutoUpdatePreference.OptKind.NeverUpdate })
                 return false;
 
-            if (restriction == UpdateListingRestriction.AllowNone && optIn is not { Kind: AutoUpdatePreference.OptKind.AlwaysUpdate })
-                return false;
-
-            if (restriction == UpdateListingRestriction.AllowMainRepo && availablePluginUpdate.InstalledPlugin.IsThirdParty)
-                return false;
-
-            return true;
+            return restriction != UpdateListingRestriction.AllowNone ||
+                   optIn is { Kind: AutoUpdatePreference.OptKind.AlwaysUpdate };
         }
     }
 
@@ -493,9 +516,9 @@ internal class AutoUpdateManager : IServiceType
     private bool CanUpdateOrNag()
     {
         var clientState = Service<ClientState>.Get();
-        return this.IsPluginManagerReady() &&
-            !this.dalamudInterface.IsPluginInstallerOpen &&
-            clientState.IsClientIdle();
+        return this.IsPluginManagerReady()                  &&
+               !this.dalamudInterface.IsPluginInstallerOpen &&
+               clientState.IsClientIdle();
     }
 
     private bool IsPluginManagerReady()
@@ -517,25 +540,35 @@ internal class AutoUpdateManager : IServiceType
 
         public static string NotificationTitleUpdatesFailed => Loc.Localize("AutoUpdateUpdatesFailed", "Updates failed!");
 
-        public static string NotificationContentUpdatesSuccessful => Loc.Localize("AutoUpdateUpdatesSuccessfulContent", "All plugins have been updated successfully.");
+        public static string NotificationContentUpdatesSuccessful => Loc.Localize
+            ("AutoUpdateUpdatesSuccessfulContent", "All plugins have been updated successfully.");
 
-        public static string NotificationContentUpdatesSuccessfulMinimized => Loc.Localize("AutoUpdateUpdatesSuccessfulContentMinimized", "Plugins updated successfully.");
+        public static string NotificationContentUpdatesSuccessfulMinimized => Loc.Localize
+            ("AutoUpdateUpdatesSuccessfulContentMinimized", "Plugins updated successfully.");
 
-        public static string NotificationContentUpdatesFailed => Loc.Localize("AutoUpdateUpdatesFailedContent", "Some plugins failed to update. Please check the plugin installer for more information.");
+        public static string NotificationContentUpdatesFailed => Loc.Localize
+            ("AutoUpdateUpdatesFailedContent", "Some plugins failed to update. Please check the plugin installer for more information.");
 
         public static string NotificationContentUpdatesFailedMinimized => Loc.Localize("AutoUpdateUpdatesFailedContentMinimized", "Plugins failed to update.");
 
         public static string NotificationContentUpdatesAvailable(ICollection<AvailablePluginUpdate> updatablePlugins)
-            => (updatablePlugins.Count == 1
-                    ? Loc.Localize(
+            => (updatablePlugins.Count == 1 ?
+                    Loc.Localize
+                    (
                         "AutoUpdateUpdatesAvailableContentSingular",
-                        "There is a plugin that can be updated:")
-                    : string.Format(
-                        Loc.Localize(
+                        "There is a plugin that can be updated:"
+                    ) :
+                    string.Format
+                    (
+                        Loc.Localize
+                        (
                             "AutoUpdateUpdatesAvailableContentPlural",
-                            "There are {0} plugins that can be updated:"),
-                        updatablePlugins.Count))
-               + "\n\n" + string.Join(", ", updatablePlugins.Select(x => x.InstalledPlugin.Manifest.Name));
+                            "There are {0} plugins that can be updated:"
+                        ),
+                        updatablePlugins.Count
+                    )) +
+               "\n\n"  +
+               string.Join(", ", updatablePlugins.Select(x => x.InstalledPlugin.Manifest.Name));
 
         public static string NotificationContentUpdatesAvailableMinimized(int numUpdates)
             => numUpdates == 1 ?

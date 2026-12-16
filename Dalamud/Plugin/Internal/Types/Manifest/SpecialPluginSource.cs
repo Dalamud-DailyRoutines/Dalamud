@@ -6,8 +6,9 @@ namespace Dalamud.Plugin.Internal.Types.Manifest;
 public static class SpecialPluginSource
 {
     /// <summary>
-    /// Indication that this plugin came from the official Dalamud repository. 
+    /// Legacy indication that this plugin came from the official Dalamud repository.
     /// </summary>
+    [Obsolete("主库与第三方库已统一，不再使用此标记。")]
     public const string MainRepo = "OFFICIAL";
 
     /// <summary>

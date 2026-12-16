@@ -57,6 +57,7 @@ public interface IExposedPlugin
     /// Gets a value indicating whether this manifest is associated with a plugin that was installed from a third party
     /// repo.
     /// </summary>
+    [Obsolete("主库与第三方库已统一，此属性恒返回 false。")]
     bool IsThirdParty { get; }
 
     /// <summary>
@@ -96,7 +97,10 @@ public interface IExposedPlugin
 /// Internal representation of an installed plugin, to be exposed to other plugins.
 /// </summary>
 /// <param name="plugin">The plugin.</param>
-internal sealed class ExposedPlugin(LocalPlugin plugin) : IExposedPlugin
+internal sealed class ExposedPlugin
+(
+    LocalPlugin plugin
+) : IExposedPlugin
 {
     /// <inheritdoc/>
     public string Name => plugin.Name;
@@ -135,7 +139,8 @@ internal sealed class ExposedPlugin(LocalPlugin plugin) : IExposedPlugin
     public bool IsDev => plugin.IsDev;
 
     /// <inheritdoc/>
-    public bool IsThirdParty => plugin.IsThirdParty;
+    [Obsolete("主库与第三方库已统一，此属性恒返回 false。")]
+    public bool IsThirdParty => false;
 
     /// <inheritdoc/>
     public ILocalPluginManifest Manifest => plugin.Manifest;

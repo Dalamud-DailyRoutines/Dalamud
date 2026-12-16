@@ -619,7 +619,7 @@ internal class ProfileManagerWidget
                 if (pmPlugin != null)
                 {
                     var cursorBeforeIcon = ImGui.GetCursorPos();
-                    pic.TryGetIcon(pmPlugin, pmPlugin.Manifest, pmPlugin.IsThirdParty, out var icon, out _);
+                    pic.TryGetIcon(pmPlugin, pmPlugin.Manifest, out var icon, out _);
                     icon ??= pic.DefaultIcon;
 
                     ImGui.Image(icon.Handle, new Vector2(pluginLineHeight));
@@ -658,7 +658,7 @@ internal class ProfileManagerWidget
 
                     var firstAvailableInstalled = pm.InstalledPlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName);
                     var installable =
-                        pm.AvailablePlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName && !x.SourceRepo.IsThirdParty);
+                        pm.AvailablePlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName);
 
                     if (firstAvailableInstalled != null)
                     {

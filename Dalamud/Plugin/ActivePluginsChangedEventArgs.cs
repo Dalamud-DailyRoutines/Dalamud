@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-
 using Dalamud.Plugin.Internal.Types;
 
 namespace Dalamud.Plugin;
@@ -16,7 +15,7 @@ public class ActivePluginsChangedEventArgs : EventArgs, IActivePluginsChangedEve
     /// <param name="affectedPlugins">The plugins affected by the change.</param>
     internal ActivePluginsChangedEventArgs(PluginListInvalidationKind kind, IEnumerable<IActivePluginsChangedEventArgs.IAffectedPlugin> affectedPlugins)
     {
-        this.Kind = kind;
+        this.Kind            = kind;
         this.AffectedPlugins = affectedPlugins;
     }
 
@@ -31,7 +30,11 @@ public class ActivePluginsChangedEventArgs : EventArgs, IActivePluginsChangedEve
     public IEnumerable<IActivePluginsChangedEventArgs.IAffectedPlugin> AffectedPlugins { get; }
 
     /// <inheritdoc/>
-    internal sealed class AffectedPlugin(LocalPlugin plugin, Version? version) : IActivePluginsChangedEventArgs.IAffectedPlugin
+    internal sealed class AffectedPlugin
+    (
+        LocalPlugin plugin,
+        Version?    version
+    ) : IActivePluginsChangedEventArgs.IAffectedPlugin
     {
         /// <inheritdoc/>
         public string Name { get; } = plugin.Name;
@@ -52,7 +55,8 @@ public class ActivePluginsChangedEventArgs : EventArgs, IActivePluginsChangedEve
         public bool IsDev { get; } = plugin.IsDev;
 
         /// <inheritdoc/>
-        public bool IsThirdParty { get; } = plugin.IsThirdParty;
+        [Obsolete("主库与第三方库已统一，此属性恒返回 false。")]
+        public bool IsThirdParty => false;
 
         /// <inheritdoc/>
         public bool IsTesting { get; } = plugin.IsTesting;

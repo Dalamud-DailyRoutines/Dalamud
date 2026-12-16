@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -17,11 +18,14 @@ using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
+using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Storage;
 using Dalamud.Utility;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using Serilog.Events;
 using Windows.Win32.UI.WindowsAndMessaging;
+using AutoUpdateBehaviorEnum = Dalamud.Plugin.Internal.AutoUpdate.AutoUpdateBehavior;
 
 namespace Dalamud.Configuration.Internal;
 
@@ -41,6 +45,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     {
         TypeNameHandling               = TypeNameHandling.All,
         TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
+        SerializationBinder            = new LegacyConfigSerializationBinder(),
         Formatting                     = Formatting.Indented
     };
 
@@ -64,12 +69,19 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public event DalamudConfigurationSavedDelegate? DalamudConfigurationSaved;
 
     /// <summary>
-    /// Gets or sets main Repo Url for Dalamud Plugin init. Default is PluginRepository.MainRepoUrlDailyRoutines
+    /// 仅用于从旧配置迁移主库地址。
     /// </summary>
-    public string MainRepoUrl { get; set; } = PluginRepository.MainRepoUrlSoil;
+    [JsonProperty("MainRepoUrl")]
+    public string? LegacyMainRepoUrl { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether gets or sets main Repo Url for Dalamud Plugin init. Default is PluginRepository.MainRepoUrlDailyRoutines
+    /// 仅用于运行期将旧插件清单中的 OFFICIAL 还原为迁移前的主库地址。
+    /// </summary>
+    [JsonIgnore]
+    public string MigratedFromMainRepoUrl { get; private set; } = PluginRepository.DEFAULT_SOIL_REPO_URL;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to group plugins by repository in the installer.
     /// </summary>
     public bool UseSoilPluginManager { get; set; } = true;
 
@@ -119,14 +131,26 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool DoPluginTest { get; set; }
 
     /// <summary>
-    /// Gets or sets a list of custom repos.
+    /// 插件仓库列表。
     /// </summary>
-    public List<ThirdPartyRepoSettings> ThirdRepoList { get; set; } = [];
+    public List<PluginRepoSettings> RepoList { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets a value indicating weather some preset third repos should be added by default
+    /// 已合入过的预置插件仓库地址集合。
     /// </summary>
-    public bool AddPresetThirdRepos { get; set; } = true;
+    public HashSet<string> KnownPresetRepoUrls { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 仅用于从旧配置迁移第三方仓库列表。
+    /// </summary>
+    [JsonProperty("ThirdRepoList")]
+    public List<PluginRepoSettings>? LegacyThirdRepoList { get; set; }
+
+    /// <summary>
+    /// 仅用于从旧配置迁移是否添加预置仓库的选项。
+    /// </summary>
+    [JsonProperty("AddPresetThirdRepos")]
+    public bool? LegacyAddPresetThirdRepos { get; set; }
 
     /// <summary>
     /// Gets or sets a list of hidden plugins.
@@ -509,7 +533,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating how auto-updating should behave.
     /// </summary>
-    public AutoUpdateBehavior? AutoUpdateBehavior { get; set; }
+    public AutoUpdateBehaviorEnum? AutoUpdateBehavior { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether users should be notified regularly about pending updates.
@@ -668,15 +692,168 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 
         // Migrate old auto-update setting to new auto-update behavior
         this.AutoUpdateBehavior ??= this.AutoUpdatePlugins ?
-                                        Plugin.Internal.AutoUpdate.AutoUpdateBehavior.UpdateAll :
-                                        Plugin.Internal.AutoUpdate.AutoUpdateBehavior.OnlyNotify;
+                                        AutoUpdateBehaviorEnum.UpdateAll :
+                                        AutoUpdateBehaviorEnum.OnlyNotify;
+
+        if (this.AutoUpdateBehavior == AutoUpdateBehaviorEnum.UpdateMainRepo)
+            this.AutoUpdateBehavior = AutoUpdateBehaviorEnum.UpdateAll;
+
+        this.MigrateAndMergeRepos();
 
         this.DevMode ??= this.DevPluginLoadLocations.Count != 0 || this.DevBarOpenAtStartup;
 #pragma warning restore CS0618
     }
 
+    public bool ShouldSerializeLegacyMainRepoUrl() => false;
+
+    public bool ShouldSerializeLegacyThirdRepoList() => false;
+
+    public bool ShouldSerializeLegacyAddPresetThirdRepos() => false;
+
+    private void MigrateAndMergeRepos()
+    {
+        this.KnownPresetRepoUrls = new HashSet<string>(this.KnownPresetRepoUrls, StringComparer.OrdinalIgnoreCase);
+
+        var modified = false;
+
+        var effectiveLegacyMainRepo = this.LegacyMainRepoUrl;
+
+        if (effectiveLegacyMainRepo.IsNullOrWhitespace() ||
+            PluginRepository.InvalidLegacyMainRepos.Any(x => effectiveLegacyMainRepo.Contains(x, StringComparison.OrdinalIgnoreCase)))
+        {
+            effectiveLegacyMainRepo = PluginRepository.DEFAULT_SOIL_REPO_URL;
+        }
+
+        this.MigratedFromMainRepoUrl = effectiveLegacyMainRepo;
+
+        var hasLegacyConfig = this.LegacyMainRepoUrl         != null ||
+                              this.LegacyThirdRepoList       != null ||
+                              this.LegacyAddPresetThirdRepos != null;
+
+        if (hasLegacyConfig)
+        {
+            var merged = new List<PluginRepoSettings>();
+            var seen   = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void TryAddRepo(string? url, bool isEnabled)
+            {
+                if (url.IsNullOrWhitespace())
+                    return;
+
+                var trimmed = url.Trim();
+                if (!seen.Add(trimmed))
+                    return;
+
+                merged.Add
+                (
+                    new PluginRepoSettings
+                    {
+                        Url       = trimmed,
+                        IsEnabled = isEnabled
+                    }
+                );
+            }
+
+            foreach (var repo in this.RepoList)
+                TryAddRepo(repo.Url, repo.IsEnabled);
+
+            TryAddRepo(effectiveLegacyMainRepo, true);
+
+            if (this.LegacyThirdRepoList != null)
+            {
+                foreach (var repo in this.LegacyThirdRepoList)
+                    TryAddRepo(repo.Url, repo.IsEnabled);
+            }
+
+            this.RepoList = merged;
+
+            if (this.LegacyAddPresetThirdRepos == false)
+            {
+                foreach (var presetUrl in PluginRepository.PresetRepos)
+                    this.KnownPresetRepoUrls.Add(presetUrl);
+            }
+
+            MigratePinnedRepoList(this.PinnedRepoUrls,       effectiveLegacyMainRepo);
+            MigratePinnedRepoList(this.BottomPinnedRepoUrls, effectiveLegacyMainRepo);
+
+            this.LegacyMainRepoUrl         = null;
+            this.LegacyThirdRepoList       = null;
+            this.LegacyAddPresetThirdRepos = null;
+            modified                       = true;
+        }
+
+        var existingUrls = new HashSet<string>
+        (
+            this.RepoList.Where(r => !r.Url.IsNullOrWhitespace()).Select(r => r.Url.Trim()),
+            StringComparer.OrdinalIgnoreCase
+        );
+
+        foreach (var presetUrl in PluginRepository.PresetRepos)
+        {
+            if (!this.KnownPresetRepoUrls.Add(presetUrl))
+                continue;
+
+            modified = true;
+
+            if (!existingUrls.Add(presetUrl))
+                continue;
+
+            this.RepoList.Add
+            (
+                new PluginRepoSettings
+                {
+                    Url       = presetUrl,
+                    IsEnabled = true
+                }
+            );
+        }
+
+        if (modified)
+            this.QueueSave();
+    }
+
+    private static void MigratePinnedRepoList(List<string> list, string migratedMainRepoUrl)
+    {
+        var seen    = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var updated = new List<string>(list.Count);
+
+        foreach (var item in list)
+        {
+#pragma warning disable CS0618
+            var mapped = item is SpecialPluginSource.MainRepo or "主库" ?
+                             migratedMainRepoUrl :
+                             item;
+#pragma warning restore CS0618
+            if (seen.Add(mapped))
+                updated.Add(mapped);
+        }
+
+        list.Clear();
+        list.AddRange(updated);
+    }
+
     // Unsure of the cause, but a null URL repo is possible
-    private void Cleanup() => this.ThirdRepoList.RemoveAll(repo => repo.Url.IsNullOrEmpty());
+    private void Cleanup() => this.RepoList.RemoveAll(repo => repo.Url.IsNullOrEmpty());
+
+    private sealed class LegacyConfigSerializationBinder : DefaultSerializationBinder
+    {
+        private const string LEGACY_THIRD_PARTY_REPO_TYPE = "Dalamud.Configuration.ThirdPartyRepoSettings";
+
+        public override Type BindToType(string? assemblyName, string typeName)
+        {
+            if (typeName.Contains(LEGACY_THIRD_PARTY_REPO_TYPE, StringComparison.Ordinal))
+            {
+                typeName = typeName.Replace
+                (
+                    LEGACY_THIRD_PARTY_REPO_TYPE,
+                    typeof(PluginRepoSettings).FullName!,
+                    StringComparison.Ordinal
+                );
+            }
+
+            return base.BindToType(assemblyName, typeName);
+        }
+    }
 
     private void Save()
     {

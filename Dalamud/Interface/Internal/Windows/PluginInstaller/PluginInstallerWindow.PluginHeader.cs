@@ -36,15 +36,13 @@ internal partial class PluginInstallerWindow
     private enum PluginHeaderFlags
     {
         None                  = 0,
-        IsThirdParty          = 1 << 0,
-        HasTrouble            = 1 << 1,
-        UpdateAvailable       = 1 << 2,
-        MainRepoCrossUpdate   = 1 << 3,
-        IsNew                 = 1 << 4,
-        IsInstallableOutdated = 1 << 5,
-        IsOrphan              = 1 << 6,
-        IsTesting             = 1 << 7,
-        IsIncompatible        = 1 << 8
+        HasTrouble            = 1 << 0,
+        UpdateAvailable       = 1 << 1,
+        IsNew                 = 1 << 2,
+        IsInstallableOutdated = 1 << 3,
+        IsOrphan              = 1 << 4,
+        IsTesting             = 1 << 5,
+        IsIncompatible        = 1 << 6
     }
 
     private bool DrawPluginCollapsingHeader
@@ -173,7 +171,7 @@ internal partial class PluginInstallerWindow
         if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
         {
             var iconTex = this.imageCache.DefaultIcon;
-            var hasIcon = this.imageCache.TryGetIcon(plugin, manifest, flags.HasFlag(PluginHeaderFlags.IsThirdParty), out var cachedIconTex, out var loadedSince);
+            var hasIcon = this.imageCache.TryGetIcon(plugin, manifest, out var cachedIconTex, out var loadedSince);
 
             if (hasIcon && cachedIconTex != null)
             {
@@ -225,12 +223,6 @@ internal partial class PluginInstallerWindow
             ImGui.Image(this.imageCache.OutdatedInstallableIcon.Handle, iconSize);
         else if (pluginDisabled)
             ImGui.Image(this.imageCache.DisabledIcon.Handle, iconSize);
-        /* NOTE: Replaced by the checkmarks for now, let's see if that is fine
-        else if (isLoaded && isThirdParty)
-            ImGui.Image(this.imageCache.ThirdInstalledIcon.ImGuiHandle, iconSize);
-        else if (isThirdParty)
-            ImGui.Image(this.imageCache.ThirdIcon.ImGuiHandle, iconSize);
-        */
         else if (isLoaded)
             ImGui.Image(this.imageCache.InstalledIcon.Handle, iconSize);
         else
@@ -247,36 +239,20 @@ internal partial class PluginInstallerWindow
         // Name
         ImGui.Text(label);
 
-        // Verified Checkmark or dev plugin wrench
+        // Dev plugin wrench
+        if (plugin is LocalDevPlugin)
         {
             ImGui.SameLine();
             ImGui.Text(" "u8);
             ImGui.SameLine();
 
-            var verifiedOutlineColor   = KnownColor.White.Vector() with { W = 0.75f };
-            var unverifiedOutlineColor = KnownColor.Black.Vector();
-            var verifiedIconColor      = KnownColor.RoyalBlue.Vector() with { W = 0.75f };
-            var unverifiedIconColor    = KnownColor.Orange.Vector();
-            var devIconOutlineColor    = KnownColor.White.Vector();
-            var devIconColor           = KnownColor.MediumOrchid.Vector();
+            var devIconOutlineColor = KnownColor.White.Vector();
+            var devIconColor        = KnownColor.MediumOrchid.Vector();
 
-            const string TOOLTIP_IDENTIFIER = "VerifiedCheckmarkIcon";
+            const string TOOLTIP_IDENTIFIER = "DevPluginIcon";
 
-            if (plugin is LocalDevPlugin)
-            {
-                DrawFontawesomeIconOutlined(FontAwesomeIcon.Wrench, devIconOutlineColor, devIconColor);
-                this.IconFadeTooltip(label, TOOLTIP_IDENTIFIER, "这是手动添加的开发版插件。");
-            }
-            else if (!flags.HasFlag(PluginHeaderFlags.IsThirdParty))
-            {
-                DrawFontawesomeIconOutlined(FontAwesomeIcon.CheckCircle, verifiedOutlineColor, verifiedIconColor);
-                this.IconFadeTooltip(label, TOOLTIP_IDENTIFIER, "已验证");
-            }
-            else
-            {
-                DrawFontawesomeIconOutlined(FontAwesomeIcon.ExclamationCircle, unverifiedOutlineColor, unverifiedIconColor);
-                this.IconFadeTooltip(label, TOOLTIP_IDENTIFIER, "未验证");
-            }
+            DrawFontawesomeIconOutlined(FontAwesomeIcon.Wrench, devIconOutlineColor, devIconColor);
+            this.IconFadeTooltip(label, TOOLTIP_IDENTIFIER, "这是手动添加的开发版插件。");
         }
 
         // Pinned indicator
@@ -365,14 +341,12 @@ internal partial class PluginInstallerWindow
             {
                 { IsBanned: true } =>
                     $"{(plugin.BanReason.IsNullOrEmpty() ? "此插件因不兼容而被自动禁用，目前不可用。" : $"此插件已被自动禁用：{plugin.BanReason}。")}\n{(flags.HasFlag(PluginHeaderFlags.UpdateAvailable) ? "有可用更新可安装。" : "请等待作者更新。")}",
-                { IsOrphaned: true }                                                                                     => "此插件的源仓库不再可用，请尝试重新添加仓库或从其他仓库安装。",
-                { IsDecommissioned: true, IsThirdParty: false }                                                          => "此插件已停止维护，可以继续使用，但不会再更新，也无法重新安装。",
-                { IsDecommissioned: true, IsThirdParty: true } when flags.HasFlag(PluginHeaderFlags.MainRepoCrossUpdate) => "此插件的原仓库已停止维护，可更新为官方仓库提供的版本。",
-                { IsDecommissioned: true, IsThirdParty: true }                                                           => "此插件的原仓库已停止维护，可尝试从其他仓库获取更新。",
-                not null when !plugin.CheckPolicy()                                                                      => "此类型的插件已被手动禁止加载。",
-                { State: PluginState.LoadError or PluginState.DependencyResolutionFailed }                               => "此插件加载失败，请查看日志。",
-                { State: PluginState.UnloadError }                                                                       => "此插件卸载失败，请查看日志。",
-                _                                                                                                        => null
+                { IsOrphaned: true }                                                       => "此插件的源仓库不再可用，请尝试重新添加仓库或从其他仓库安装。",
+                { IsDecommissioned: true }                                                 => "此插件的原仓库已停止维护，可尝试从其他仓库获取更新。",
+                not null when !plugin.CheckPolicy()                                        => "此类型的插件已被手动禁止加载。",
+                { State: PluginState.LoadError or PluginState.DependencyResolutionFailed } => "此插件加载失败，请查看日志。",
+                { State: PluginState.UnloadError }                                         => "此插件卸载失败，请查看日志。",
+                _                                                                          => null
             };
 
             if (warning != null)

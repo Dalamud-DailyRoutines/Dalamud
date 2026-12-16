@@ -46,9 +46,7 @@ internal partial class PluginInstallerWindow
 
         foreach (var manifest in this.categoryManager.GetCurrentCategoryContent(available).Cast<RemotePluginManifest>())
         {
-            var source = manifest.SourceRepo.IsThirdParty ?
-                             manifest.SourceRepo.PluginMasterUrl :
-                             SpecialPluginSource.MainRepo;
+            var source = manifest.SourceRepo.PluginMasterUrl;
             var plugin = installedBySource[(source, manifest.InternalName)].FirstOrDefault();
             if (plugin != null)
                 consumed.Add(plugin);
@@ -114,14 +112,10 @@ internal partial class PluginInstallerWindow
                           (p =>
                               {
                                   if (p.LocalPlugin is { IsDev: false })
-                                      return p.LocalPlugin.Manifest.InstalledFromUrl == SpecialPluginSource.MainRepo ?
-                                                 "主库" :
-                                                 p.LocalPlugin.Manifest.InstalledFromUrl;
-                                  if (p.RemoteManifest != null)
-                                      return p.RemoteManifest.SourceRepo.IsThirdParty ?
-                                                 p.RemoteManifest.SourceRepo.PluginMasterUrl :
-                                                 "主库";
-                                  return "开发版插件";
+                                      return p.LocalPlugin.Manifest.InstalledFromUrl;
+                                  return p.RemoteManifest != null ?
+                                             p.RemoteManifest.SourceRepo.PluginMasterUrl :
+                                             "开发版插件";
                               }
                           )
                           .ToList();
@@ -402,11 +396,9 @@ internal partial class PluginInstallerWindow
                 continue;
 
             var remote = this.FindAvailableManifest(plugin);
-            var source = plugin.Manifest.InstalledFromUrl;
-            if (plugin.IsDev)
-                source = "开发版插件";
-            else if (source == SpecialPluginSource.MainRepo || source == configuration.MainRepoUrl)
-                source = "主库";
+            var source = plugin.IsDev ?
+                             "开发版插件" :
+                             plugin.Manifest.InstalledFromUrl;
 
             entries.Add((plugin, remote, update, source));
         }

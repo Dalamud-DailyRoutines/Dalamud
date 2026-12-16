@@ -2,16 +2,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-
 using Dalamud.Configuration;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
-
 using Newtonsoft.Json;
-
 using Serilog;
 
 namespace Dalamud.Support;
@@ -42,8 +39,8 @@ public static class Troubleshooting
             var payload = new ExceptionPayload
             {
                 Context = fixedContext,
-                When = DateTime.Now,
-                Info = exception.ToString(),
+                When    = DateTime.Now,
+                Info    = exception.ToString(),
             };
 
             var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(payload)));
@@ -60,36 +57,43 @@ public static class Troubleshooting
     /// </summary>
     internal static void LogTroubleshooting()
     {
-        var startInfo = Service<Dalamud>.Get().StartInfo;
-        var configuration = Service<DalamudConfiguration>.Get();
+        var startInfo        = Service<Dalamud>.Get().StartInfo;
+        var configuration    = Service<DalamudConfiguration>.Get();
         var interfaceManager = Service<InterfaceManager>.GetNullable();
-        var pluginManager = Service<PluginManager>.GetNullable();
+        var pluginManager    = Service<PluginManager>.GetNullable();
 
         try
         {
             var payload = new TroubleshootingPayload
             {
-                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                Timestamp     = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 LoadedPlugins = pluginManager?.InstalledPlugins?.Select(x => x.Manifest as LocalPluginManifest)?.OrderByDescending(x => x.InternalName).ToArray(),
-                PluginStates = pluginManager?.InstalledPlugins?.Where(x => !x.IsDev).ToDictionary(x => x.Manifest.InternalName, x => x.IsBanned ? "Banned" : x.State.ToString()),
+                PluginStates = pluginManager?.InstalledPlugins?.Where(x => !x.IsDev).ToDictionary
+                (
+                    x => x.Manifest.InternalName,
+                    x => x.IsBanned ?
+                             "Banned" :
+                             x.State.ToString()
+                ),
                 EverStartedLoadingPlugins = pluginManager?.InstalledPlugins.Where(x => x.HasEverStartedLoad).Select(x => x.InternalName).ToList(),
-                DalamudVersion = Versioning.GetScmVersion(),
-                DalamudGitHash = Versioning.GetGitHash() ?? "Unknown",
-                GameVersion = startInfo.GameVersion?.ToString() ?? "Unknown",
-                Language = startInfo.Language.ToString(),
-                BetaKey = Versioning.GetActiveTrack(),
-                DoPluginTest = configuration.DoPluginTest,
-                LoadAllApiLevels = false,
-                InterfaceLoaded = interfaceManager?.IsReady ?? false,
-                HasThirdRepo = configuration.ThirdRepoList is { Count: > 0 },
-                UsingSafetyHook = EnvironmentConfiguration.DalamudUseSafetyHook,
+                DalamudVersion            = Versioning.GetScmVersion(),
+                DalamudGitHash            = Versioning.GetGitHash()           ?? "Unknown",
+                GameVersion               = startInfo.GameVersion?.ToString() ?? "Unknown",
+                Language                  = startInfo.Language.ToString(),
+                BetaKey                   = Versioning.GetActiveTrack(),
+                DoPluginTest              = configuration.DoPluginTest,
+                LoadAllApiLevels          = false,
+                InterfaceLoaded           = interfaceManager?.IsReady ?? false,
+                HasThirdRepo              = configuration.RepoList is { Count: > 0 },
+                UsingSafetyHook           = EnvironmentConfiguration.DalamudUseSafetyHook,
             };
 
             var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(payload)));
             Log.Information($"TROUBLESHOOTING:{encodedPayload}");
 
             var targetPath = Path.Join(startInfo.LogPath, "dalamud.troubleshooting.json");
-            var tempPath = targetPath + "." + Guid.NewGuid().ToString("N");
+            var tempPath   = targetPath + "." + Guid.NewGuid().ToString("N");
+
             try
             {
                 File.WriteAllText(tempPath, JsonConvert.SerializeObject(payload, Formatting.Indented));
@@ -145,7 +149,7 @@ public static class Troubleshooting
 
         public bool UsingSafetyHook { get; set; }
 
-        public List<ThirdPartyRepoSettings> ThirdRepo => [];
+        public List<PluginRepoSettings> ThirdRepo => [];
 
         public bool HasThirdRepo { get; set; }
     }

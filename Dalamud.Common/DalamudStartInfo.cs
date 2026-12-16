@@ -64,7 +64,7 @@ public record DalamudStartInfo
     /// Gets or sets the language of the game client.
     /// </summary>
     public ClientLanguage Language => DefaultLanguage;
-    
+
     // REGION TODO: 非国际服需要更新此处的默认 Excel 语言
     public const ClientLanguage DefaultLanguage = ClientLanguage.ChineseSimplified;
 
@@ -98,6 +98,7 @@ public record DalamudStartInfo
     /// <summary>
     /// Gets or sets a value indicating whether no third-party plugins should be loaded.
     /// </summary>
+    [Obsolete("主库与第三方库已统一，此选项不再产生作用。")]
     public bool NoLoadThirdPartyPlugins { get; set; }
 
     /// <summary>
