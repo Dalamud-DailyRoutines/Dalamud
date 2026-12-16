@@ -9,6 +9,7 @@ using Dalamud.Game.Text;
 using Dalamud.Interface;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.Internal;
+using Dalamud.Interface.Internal.Badge;
 using Dalamud.Interface.Internal.ReShadeHandling;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Windowing.Persistence;
@@ -41,7 +42,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     {
         TypeNameHandling               = TypeNameHandling.All,
         TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
-        Formatting                     = Formatting.Indented,
+        Formatting                     = Formatting.Indented
     };
 
     [JsonIgnore]
@@ -91,12 +92,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets the language code to load Dalamud localization with.
     /// </summary>
-    public string? LanguageOverride { get; set; } = null;
+    public string? LanguageOverride { get; set; }
 
     /// <summary>
     /// Gets or sets the last loaded Dalamud version.
     /// </summary>
-    public string? LastVersion { get; set; } = null;
+    public string? LastVersion { get; set; }
 
     /// <summary>
     /// Gets or sets a dictionary of seen FTUE levels.
@@ -106,7 +107,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets the last loaded Dalamud version.
     /// </summary>
-    public string? LastChangelogMajorMinor { get; set; } = null;
+    public string? LastChangelogMajorMinor { get; set; }
 
     /// <summary>
     /// Gets or sets the chat type used by default for plugin messages.
@@ -116,7 +117,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether plugin testing builds should be shown.
     /// </summary>
-    public bool DoPluginTest { get; set; } = false;
+    public bool DoPluginTest { get; set; }
 
     /// <summary>
     /// Gets or sets a list of custom repos.
@@ -243,7 +244,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether to write to log files synchronously.
     /// </summary>
-    public bool LogSynchronously { get; set; } = false;
+    public bool LogSynchronously { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the debug log should scroll automatically.
@@ -286,7 +287,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets the "sigma" value passed into the shader for Windows. 0 == disabled.
     /// </summary>
     [JsonProperty("PluginUiBackgroundBlurStrengthExperimental")]
-    public float PluginUiBackgroundBlurStrength { get; set; } = 0f;
+    public float PluginUiBackgroundBlurStrength { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether an additional button allowing pinning and clickthrough options should be shown
@@ -307,7 +308,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether gamepad navigation turns off once the last navigable window closes.
     /// </summary>
-    public bool AutoExitGamepadNavigation { get; set; } = false;
+    public bool AutoExitGamepadNavigation { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether focus management is enabled.
@@ -317,7 +318,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether to resume game main thread after plugins load.
     /// </summary>
-    public bool IsResumeGameAfterPluginLoad { get; set; } = false;
+    public bool IsResumeGameAfterPluginLoad { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether any plugin should be loaded when the game is started.
@@ -339,7 +340,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a list of saved styles.
     /// </summary>
-    [JsonProperty("SavedStyles")]
+    [JsonProperty(nameof(SavedStyles))]
     public List<StyleModelV1>? SavedStylesOld { get; set; }
 
     /// <summary>
@@ -371,12 +372,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether profiles are enabled.
     /// </summary>
-    public bool ProfilesEnabled { get; set; } = false;
+    public bool ProfilesEnabled { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the user has seen the profiles tutorial.
     /// </summary>
-    public bool ProfilesHasSeenTutorial { get; set; } = false;
+    public bool ProfilesHasSeenTutorial { get; set; }
 
     /// <summary>
     /// Gets or sets the default UI preset.
@@ -405,7 +406,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// the left side of the Server Info bar, and continue leftwards.
     /// True indicates the opposite.
     /// </summary>
-    public bool DtrSwapDirection { get; set; } = false;
+    public bool DtrSwapDirection { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the title screen menu is shown.
@@ -469,7 +470,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.
     /// </summary>
-    public bool WindowIsImmersive { get; set; } = false;
+    public bool WindowIsImmersive { get; set; }
 
     /// <summary>Gets or sets the mode specifying how to handle ReShade.</summary>
     [JsonProperty("ReShadeHandlingModeV2")]
@@ -519,17 +520,17 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether users should be notified about updates in chat.
     /// </summary>
-    public bool SendUpdateNotificationToChat { get; set; } = false;
+    public bool SendUpdateNotificationToChat { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether disabled plugins should be auto-updated.
     /// </summary>
-    public bool UpdateDisabledPlugins { get; set; } = false;
+    public bool UpdateDisabledPlugins { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether disabled plugins should be updated when updating manually.
     /// </summary>
-    public bool UpdateDisabledPluginsOnManualUpdate { get; set; } = false;
+    public bool UpdateDisabledPluginsOnManualUpdate { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating where notifications are anchored to on the screen.
@@ -544,7 +545,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 #pragma warning disable SA1600
 #pragma warning disable SA1516
     // XLCore/XoM compatibility until they move it out
-    public string? DalamudBetaKey  { get; set; } = null;
+    public string? DalamudBetaKey  { get; set; }
     public string? DalamudBetaKind { get; set; }
 #pragma warning restore SA1516
 #pragma warning restore SA1600
@@ -558,6 +559,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether badges should be shown on the title screen.
     /// </summary>
     public bool ShowBadgesOnTitleScreen { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the corner of the title screen that badges are shown from.
+    /// </summary>
+    public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
 
     /// <summary>
     /// Load a configuration from the provided path.
@@ -609,10 +615,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Save the configuration at the path it was loaded from, at the next frame.
     /// </summary>
-    public void QueueSave()
-    {
-        this.isSaveQueued = true;
-    }
+    public void QueueSave() => this.isSaveQueued = true;
 
     /// <summary>
     /// Immediately save the configuration.
@@ -688,11 +691,8 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 #pragma warning restore CS0618
     }
 
-    private void Cleanup()
-    {
-        // Unsure of the cause, but a null URL repo is possible
-        this.ThirdRepoList.RemoveAll(repo => repo.Url.IsNullOrEmpty());
-    }
+    // Unsure of the cause, but a null URL repo is possible
+    private void Cleanup() => this.ThirdRepoList.RemoveAll(repo => repo.Url.IsNullOrEmpty());
 
     private void Save()
     {
@@ -736,7 +736,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Exception during raise of {handler}", action.Method);
+                Log.Error(ex, "Exception during raise of {handler}", action.Method.ToString());
             }
         }
     }

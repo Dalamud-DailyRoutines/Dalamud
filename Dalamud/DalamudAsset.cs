@@ -1,5 +1,4 @@
 using Dalamud.Storage.Assets;
-
 using TerraFX.Interop.DirectX;
 
 namespace Dalamud;
@@ -135,7 +134,7 @@ public enum DalamudAsset
     /// <see cref="DalamudAssetPurpose.TextureFromPng"/>: Atlas containing badges.
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.TextureFromPng)]
-    [DalamudAssetPath("UIRes", "badgeAtlas.png")]
+    [DalamudAssetPath("UIRes", "badgeAtlasV2.png")]
     BadgeAtlas = 1015,
 
     /// <summary>
@@ -164,5 +163,5 @@ public enum DalamudAsset
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font, required: false)]
     // [DalamudAssetOnlineSource("https://img.finalfantasyxiv.com/lds/pc/global/fonts/FFXIV_Lodestone_SSF.ttf")]
-    LodestoneGameSymbol = 2004,
+    LodestoneGameSymbol = 2004
 }

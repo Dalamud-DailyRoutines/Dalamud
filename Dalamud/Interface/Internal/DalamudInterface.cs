@@ -510,13 +510,9 @@ internal class DalamudInterface : IInternalDisposableService
     ///     Play an animation when a badge has been unlocked.
     /// </summary>
     /// <param name="badge">The badge that has been unlocked.</param>
+    // TODO: Make it more fancy?
     public void StartBadgeUnlockAnimation(BadgeInfo badge)
-    {
-        var badgeTexture = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
-        var uvs          = badge.GetIconUv(badgeTexture.Width, badgeTexture.Height);
-
-        // TODO: Make it more fancy?
-        Service<NotificationManager>.Get().AddNotification
+        => Service<NotificationManager>.Get().AddNotification
         (
             new Notification
             {
@@ -525,7 +521,6 @@ internal class DalamudInterface : IInternalDisposableService
                 Type    = NotificationType.Success
             }
         );
-    }
 
     private void OnDraw()
     {
@@ -678,14 +673,34 @@ internal class DalamudInterface : IInternalDisposableService
             ImGuiWindowFlags.NoResize              |
             ImGuiWindowFlags.NoFocusOnAppearing    |
             ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav
+            ImGuiWindowFlags.NoNav                 |
+            ImGuiWindowFlags.NoScrollbar
         );
 
-        var         badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
-        var         badgeSize  = ImGuiHelpers.GlobalScale * 80;
-        var         spacing    = ImGuiHelpers.GlobalScale * 10;
-        const float margin     = 60f;
-        var         startPos   = vp.Pos + new Vector2(vp.Size.X - margin, margin);
+        var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
+        var badgeSize  = ImGuiHelpers.GlobalScale * 80;
+
+        var iconSize = BadgeInfo.GetIconSize(badgeSize);
+        var overhang = (iconSize - new Vector2(badgeSize)) / 2;
+
+        var         spacing = ImGuiHelpers.GlobalScale * 45;
+        const float MARGIN  = 60f;
+
+        var corner = configuration.TitleScreenBadgeCorner;
+        var isLeft = corner is BadgeCorner.TopLeft or BadgeCorner.BottomLeft;
+        var isTop  = corner is BadgeCorner.TopLeft or BadgeCorner.TopRight;
+        var startPos = new Vector2
+        (
+            isLeft ?
+                MARGIN :
+                vp.Size.X - MARGIN - badgeSize,
+            isTop ?
+                MARGIN :
+                vp.Size.Y - MARGIN - badgeSize
+        );
+        var step = isLeft ?
+                       badgeSize + spacing :
+                       -(badgeSize + spacing);
 
         // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
         // don't work with this full-viewport overlay window setup.
@@ -695,16 +710,14 @@ internal class DalamudInterface : IInternalDisposableService
         {
             var uvs = badge.GetIconUv(badgeAtlas.Width, badgeAtlas.Height);
 
-            startPos.X -= badgeSize;
-            ImGui.SetCursorPos(startPos);
-            ImGui.Image(badgeAtlas.Handle, new Vector2(badgeSize), uvs.Uv0, uvs.Uv1);
+            ImGui.SetCursorPos(startPos - overhang);
+            ImGui.Image(badgeAtlas.Handle, iconSize, uvs.Uv0, uvs.Uv1);
 
-            // Get the actual screen-space bounds of the image we just drew
-            var badgeMin = ImGui.GetItemRectMin();
-            var badgeMax = ImGui.GetItemRectMax();
+            // Get the actual screen-space bounds of the badge body we just drew
+            var badgeMin = ImGui.GetItemRectMin() + overhang;
+            var badgeMax = ImGui.GetItemRectMax() - overhang;
 
-            // add spacing to the left for the next badge
-            startPos.X -= spacing;
+            startPos.X += step;
 
             // Manual hit test using mouse position
             if (mouse.X >= badgeMin.X && mouse.X <= badgeMax.X && mouse.Y >= badgeMin.Y && mouse.Y <= badgeMax.Y)
@@ -715,6 +728,17 @@ internal class DalamudInterface : IInternalDisposableService
                 ImGui.Separator();
                 ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, badge.Description());
                 ImGui.PopTextWrapPos();
+
+                var trimmed     = badge.GetTrimmedIconUv(badgeAtlas.Size);
+                var previewSize = (trimmed.Uv1 - trimmed.Uv0) * badgeAtlas.Size * 0.5f;
+                ImGui.Separator();
+                ImGui.Image(badgeAtlas.Handle, previewSize, trimmed.Uv0, trimmed.Uv1);
+
+                if (!string.IsNullOrEmpty(badge.Artist))
+                {
+                    ImGui.TextColored(ImGuiColors.DalamudGrey, string.Format(Loc.Localize("DalamudBadgeArtist", "Art by {0}"), badge.Artist));
+                }
+
                 ImGui.EndTooltip();
             }
         }
@@ -1047,7 +1071,7 @@ internal class DalamudInterface : IInternalDisposableService
 
                         info += "},";
 
-                        Log.Information(info);
+                        Log.Information("{Style:l}", info);
                     }
 
                     if (ImGui.MenuItem("显示调试信息"u8, (byte*)null, configuration.ShowDevBarInfo))
@@ -1087,7 +1111,7 @@ internal class DalamudInterface : IInternalDisposableService
                     {
                         foreach (var plugin in pluginManager.InstalledPlugins)
                             // TODO: some more here, state maybe?
-                            Log.Information($"{plugin.Name}");
+                            Log.Information("{PluginName:l}", plugin.Name);
                     }
 
                     if (ImGui.MenuItem("扫描开发版插件"))
