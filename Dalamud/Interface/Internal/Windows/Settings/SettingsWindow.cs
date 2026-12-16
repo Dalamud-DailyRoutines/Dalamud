@@ -1,19 +1,15 @@
 using System.Linq;
 using System.Numerics;
-
 using CheapLoc;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Interface.Colors;
-using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows.Settings.Tabs;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.Settings;
 
@@ -23,8 +19,8 @@ namespace Dalamud.Interface.Internal.Windows.Settings;
 internal sealed class SettingsWindow : Window
 {
     private readonly SettingsTab[] tabs;
-    private string searchInput = string.Empty;
-    private bool isSearchInputPrefilled = false;
+    private          string        searchInput = string.Empty;
+    private          bool          isSearchInputPrefilled;
 
     private SettingsTab? setActiveTab;
 
@@ -35,10 +31,10 @@ internal sealed class SettingsWindow : Window
         : base(Title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar)
     {
         this.Size = new Vector2(740, 550);
-        this.SizeConstraints = new WindowSizeConstraints()
+        this.SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(752, 610),
-            MaximumSize = new Vector2(1780, 940),
+            MinimumSize = new Vector2(752,  610),
+            MaximumSize = new Vector2(1780, 940)
         };
 
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -49,8 +45,7 @@ internal sealed class SettingsWindow : Window
             new SettingsTabLook(),
             new SettingsTabPlugin(), // REGION TODO: 国服修改
             new SettingsTabDtr(),
-            new SettingsTabBadge(),
-            new SettingsTabExperimental(),
+            new SettingsTabExperimental()
         ];
     }
 
@@ -64,7 +59,7 @@ internal sealed class SettingsWindow : Window
     /// <param name="kind">The tab of the settings window to open.</param>
     public void OpenTo(SettingsOpenKind kind)
     {
-        this.IsOpen = true;
+        this.IsOpen       = true;
         this.setActiveTab = this.tabs.Single(tab => tab.Kind == kind);
     }
 
@@ -77,12 +72,12 @@ internal sealed class SettingsWindow : Window
         if (string.IsNullOrEmpty(text))
         {
             this.isSearchInputPrefilled = false;
-            this.searchInput = string.Empty;
+            this.searchInput            = string.Empty;
         }
         else
         {
             this.isSearchInputPrefilled = true;
-            this.searchInput = text;
+            this.searchInput            = text;
         }
     }
 
@@ -109,16 +104,17 @@ internal sealed class SettingsWindow : Window
     /// <inheritdoc/>
     public override void OnClose()
     {
-        var configuration = Service<DalamudConfiguration>.Get();
+        var configuration    = Service<DalamudConfiguration>.Get();
         var interfaceManager = Service<InterfaceManager>.Get();
         var fontAtlasFactory = Service<FontAtlasFactory>.Get();
-        var localization = Service<Localization>.Get();
+        var localization     = Service<Localization>.Get();
 
-        var scaleChanged = !Equals(ImGui.GetIO().FontGlobalScale, configuration.GlobalUiScale);
-        var rebuildFont = !Equals(fontAtlasFactory.DefaultFontSpec, configuration.DefaultFontSpec);
+        var scaleChanged = !Equals(ImGui.GetIO().FontGlobalScale,    configuration.GlobalUiScale);
+        var rebuildFont  = !Equals(fontAtlasFactory.DefaultFontSpec, configuration.DefaultFontSpec);
         rebuildFont |= scaleChanged;
 
         ImGui.GetIO().FontGlobalScale = configuration.GlobalUiScale;
+
         if (scaleChanged)
         {
             interfaceManager.InvokeGlobalScaleChanged();
@@ -145,7 +141,7 @@ internal sealed class SettingsWindow : Window
         if (this.isSearchInputPrefilled)
         {
             this.isSearchInputPrefilled = false;
-            this.searchInput = string.Empty;
+            this.searchInput            = string.Empty;
         }
 
         localization.LocalizationChanged -= this.OnLocalizationChanged;
@@ -154,11 +150,12 @@ internal sealed class SettingsWindow : Window
     /// <inheritdoc/>
     public override void Draw()
     {
-        using (ImRaii.Disabled(this.tabs.Any(x => x.Entries.Any(y => !y.IsValid)))) 
+        using (ImRaii.Disabled(this.tabs.Any(x => x.Entries.Any(y => !y.IsValid))))
         {
             using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 100f))
             {
                 using var font = ImRaii.PushFont(InterfaceManager.IconFont);
+
                 if (ImGui.Button(FontAwesomeIcon.Save.ToIconString(), new Vector2(-1, ImGui.GetTextLineHeightWithSpacing() * 1.5f)))
                 {
                     this.Save();
@@ -170,18 +167,21 @@ internal sealed class SettingsWindow : Window
 
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip(!ImGui.IsKeyDown(ImGuiKey.ModShift)
-                                     ? Loc.Localize("DalamudSettingsSaveAndExit", "Save changes and close")
-                                     : Loc.Localize("DalamudSettingsSave",        "Save changes"));
+                ImGui.SetTooltip
+                (
+                    !ImGui.IsKeyDown(ImGuiKey.ModShift) ?
+                        Loc.Localize("DalamudSettingsSaveAndExit", "Save changes and close") :
+                        Loc.Localize("DalamudSettingsSave",        "Save changes")
+                );
             }
         }
-        
+
         ImGui.Spacing();
-        
+
         ImGui.SetNextItemWidth(-1);
         using (ImRaii.Disabled(this.CurrentlyOpenTab is SettingsTabAbout))
             ImGui.InputTextWithHint("###searchInput"u8, "搜索设置项...", ref this.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
-        
+
         ImGui.Spacing();
 
         using (var tabBar = ImRaii.TabBar("###settingsTabs"u8))
@@ -204,11 +204,12 @@ internal sealed class SettingsWindow : Window
 
             if (this.setActiveTab == settingsTab)
             {
-                flags |= ImGuiTabItemFlags.SetSelected;
-                this.setActiveTab = null;
+                flags             |= ImGuiTabItemFlags.SetSelected;
+                this.setActiveTab =  null;
             }
 
             using var tab = ImRaii.TabItem(settingsTab.Title, flags);
+
             if (tab)
             {
                 if (!settingsTab.IsOpen)
@@ -219,17 +220,23 @@ internal sealed class SettingsWindow : Window
 
                 // Don't add padding for the About tab (credits)
                 {
-                    using var padding = ImRaii.PushStyle(
+                    using var padding = ImRaii.PushStyle
+                    (
                         ImGuiStyleVar.WindowPadding,
                         new Vector2(2, 2),
-                        settingsTab is not SettingsTabAbout);
-                    using var borderColor = ImRaii.PushColor(
+                        settingsTab is not SettingsTabAbout
+                    );
+                    using var borderColor = ImRaii.PushColor
+                    (
                         ImGuiCol.Border,
-                        ImGui.GetColorU32(ImGuiCol.ChildBg));
-                    using var tabChild = ImRaii.Child(
+                        ImGui.GetColorU32(ImGuiCol.ChildBg)
+                    );
+                    using var tabChild = ImRaii.Child
+                    (
                         $"###settings_scrolling_{settingsTab.Title}",
                         new Vector2(-1, -1),
-                        true);
+                        true
+                    );
                     if (tabChild)
                         settingsTab.Draw();
                 }
@@ -301,14 +308,14 @@ internal sealed class SettingsWindow : Window
         if (!configuration.IsGamepadNavigationEnabled)
         {
             ImGui.GetIO().BackendFlags &= ~ImGuiBackendFlags.HasGamepad;
-            ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.NavEnableSetMousePos;
+            ImGui.GetIO().ConfigFlags  &= ~ImGuiConfigFlags.NavEnableSetMousePos;
 
             Service<GamepadState>.Get().EnableGamepadNav = false;
         }
         else
         {
             ImGui.GetIO().BackendFlags |= ImGuiBackendFlags.HasGamepad;
-            ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.NavEnableSetMousePos;
+            ImGui.GetIO().ConfigFlags  |= ImGuiConfigFlags.NavEnableSetMousePos;
         }
 
         configuration.QueueSave();
@@ -318,7 +325,7 @@ internal sealed class SettingsWindow : Window
 
     private void OnLocalizationChanged(string langCode)
     {
-        this.WindowName = Title;
+        this.WindowName   = Title;
         this.setActiveTab = this.CurrentlyOpenTab;
     }
 }

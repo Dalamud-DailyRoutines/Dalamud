@@ -17,4 +17,11 @@ internal enum CustomImDrawCallbackEnum : long
     /// UserCallbackData must be a pointer to an instance of <see cref="BlurCallbackData"/>.
     /// </summary>
     Blur = -1,
+
+    /// <summary>
+    /// Renders a DX11 backdrop shader effect (Liquid Glass, Pure Gaussian, or custom plugin shader)
+    /// over the region described by the command's clip rect.<br />
+    /// UserCallbackData must be a pointer to an instance of <see cref="BackdropCallbackData"/>.
+    /// </summary>
+    BackdropEffect = -2,
 }

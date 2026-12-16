@@ -212,6 +212,61 @@ public static class ImGuiHelpers
     }
 
     /// <summary>
+    /// Enqueues a DX11 backdrop shader effect (Liquid Glass, Pure Gaussian, or custom plugin shader).
+    /// </summary>
+    internal static unsafe void AddBackdropEffect(
+        ImDrawListPtr drawList,
+        Vector2 min,
+        Vector2 max,
+        BackdropEffectKind kind,
+        int customEffectId,
+        float rounding,
+        float blurStrength,
+        float refraction,
+        float chroma,
+        float edgeWidth,
+        float time,
+        float hoverAmount,
+        float glowStrength,
+        float glowRadius,
+        Vector4 glowColor,
+        float materialId,
+        float liquidWarp,
+        float tintStrength,
+        Vector4 tintColor,
+        Vector2 mousePos)
+    {
+        if (max.X <= min.X || max.Y <= min.Y)
+            return;
+
+        var data = CallbackDataPool<BackdropCallbackData>.Rent();
+        data->Kind = kind;
+        data->CustomEffectId = customEffectId;
+        data->Rounding = Math.Max(0f, rounding);
+        data->BlurStrength = Math.Clamp(blurStrength, 0.25f, 16f);
+        data->Refraction = refraction;
+        data->Chroma = chroma;
+        data->EdgeWidth = Math.Max(1f, edgeWidth);
+        data->Time = time;
+        data->HoverAmount = Math.Clamp(hoverAmount, 0f, 1f);
+        data->GlowStrength = glowStrength;
+        data->GlowRadius = Math.Max(1f, glowRadius);
+        data->GlowColor = glowColor;
+        data->MaterialId = materialId;
+        data->LiquidWarp = liquidWarp;
+        data->TintStrength = Math.Clamp(tintStrength, 0f, 1f);
+        data->TintColor = tintColor;
+        data->MousePos = mousePos;
+
+        drawList.PushClipRect(min, max, false);
+        ImGuiNative.AddCallback(
+            drawList,
+            (delegate*<ImDrawList*, ImDrawCmd*, void>)(nint)(long)CustomImDrawCallbackEnum.BackdropEffect,
+            data);
+        drawList.PopClipRect();
+    }
+
+    /// <summary>
     /// Create a dummy scaled by the global Dalamud scale.
     /// </summary>
     /// <param name="size">The size of the dummy.</param>

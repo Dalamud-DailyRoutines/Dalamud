@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.NativeWrapper;
 using Dalamud.Hooking;
+using Dalamud.Interface.Internal;
 using Dalamud.Interface.Utility;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
@@ -391,9 +392,11 @@ internal sealed unsafe class GameGui : IInternalDisposableService, IGameGui
         if (!ImGuiHelpers.IsImGuiInitialized)
             return result;
 
-        return ImGui.GetIO().WantTextInput ?
-                   (char)0 :
-                   result;
+        if (ImGui.GetIO().WantTextInput ||
+            Service<DalamudIme>.GetNullable()?.HasActiveExternalTarget == true)
+            return (char)0;
+
+        return result;
     }
 
     private Utf8String* Utf8StringFromSequenceDetour(Utf8String* thisPtr, byte* sourcePtr, nuint sourceLen)

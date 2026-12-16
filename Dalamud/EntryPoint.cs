@@ -1,10 +1,8 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Common;
 using Dalamud.Configuration.Internal;
 using Dalamud.Hooking;
@@ -54,7 +52,7 @@ public sealed class EntryPoint
     public static void Initialize(IntPtr infoPtr, IntPtr mainThreadContinueEvent)
     {
         var infoStr = Marshal.PtrToStringUTF8(infoPtr)!;
-        var info = JsonConvert.DeserializeObject<DalamudStartInfo>(infoStr)!;
+        var info    = JsonConvert.DeserializeObject<DalamudStartInfo>(infoStr)!;
 
         if ((info.BootWaitMessageBox & 4) != 0)
             Windows.Win32.PInvoke.MessageBox(HWND.Null, "Press OK to continue (BeforeDalamudConstruct)", "Dalamud Boot", MESSAGEBOX_STYLE.MB_OK);
@@ -71,7 +69,9 @@ public sealed class EntryPoint
     /// <param name="logName">Name that should be appended to the log file.</param>
     internal static void InitLogging(string baseDirectory, bool logConsole, bool logSynchronously, string? logName)
     {
-        var logFileName = logName.IsNullOrEmpty() ? "dalamud" : $"dalamud-{logName}";
+        var logFileName = logName.IsNullOrEmpty() ?
+                              "dalamud" :
+                              $"dalamud-{logName}";
 
         var logPath = new FileInfo(Path.Combine(baseDirectory, $"{logFileName}.log"));
         var oldPath = new FileInfo(Path.Combine(baseDirectory, $"{logFileName}.old.log"));
@@ -92,17 +92,22 @@ public sealed class EntryPoint
                      .MinimumLevel.ControlledBy(LogLevelSwitch);
 
         const long maxLogSize = 100 * 1024 * 1024; // 100MB
+
         if (logSynchronously)
         {
             config = config.WriteTo.File(logPath.FullName, fileSizeLimitBytes: maxLogSize);
         }
         else
         {
-            config = config.WriteTo.Async(a => a.File(
-                                              logPath.FullName,
-                                              fileSizeLimitBytes: maxLogSize,
-                                              buffered: false,
-                                              flushToDiskInterval: TimeSpan.FromSeconds(1)));
+            config = config.WriteTo.Async
+            (a => a.File
+             (
+                 logPath.FullName,
+                 fileSizeLimitBytes: maxLogSize,
+                 buffered: false,
+                 flushToDiskInterval: TimeSpan.FromSeconds(1)
+             )
+            );
         }
 
         if (logConsole)
@@ -121,9 +126,11 @@ public sealed class EntryPoint
     {
         try
         {
-            globalFrameworkDestroyHook = ReloadedHooks.Instance.CreateHook<Framework.Delegates.Destroy>(
+            globalFrameworkDestroyHook = ReloadedHooks.Instance.CreateHook<Framework.Delegates.Destroy>
+            (
                 GlobalFrameworkDestroyDetour,
-                (long)Framework.StaticVirtualTablePointer->Destroy);
+                (long)Framework.StaticVirtualTablePointer->Destroy
+            );
             globalFrameworkDestroyHook.Activate();
         }
         catch (Exception ex)
@@ -138,9 +145,12 @@ public sealed class EntryPoint
     {
         Windows.Win32.PInvoke.GetSystemInfo(out var systemInfo);
 
-        Log.Information("lpMinimumApplicationAddress: {MinAddr:x}\tlpMaximumApplicationAddress: {MaxAddr:x}",
+        Log.Information
+        (
+            "lpMinimumApplicationAddress: {MinAddr:x}\tlpMaximumApplicationAddress: {MaxAddr:x}",
             (IntPtr)systemInfo.lpMinimumApplicationAddress,
-            (IntPtr)systemInfo.lpMaximumApplicationAddress);
+            (IntPtr)systemInfo.lpMaximumApplicationAddress
+        );
     }
 
     /// <summary>
@@ -200,15 +210,14 @@ public sealed class EntryPoint
             // Apply common fixes for culture issues
             CultureFixes.Apply();
 
-            // Currently VEH is not fully functional on WINE
-            if (info.Platform != OSPlatform.Windows)
-                InitSymbolHandler(info);
-
             var dalamud = new Dalamud(info, fs, configuration, mainThreadContinueEvent);
-            Log.Information("This is Dalamud - Core: {GitHash}, CS: {CsGitHash} [{CsVersion}]",
-                            Versioning.GetScmVersion(),
-                            Versioning.GetGitHashClientStructs(),
-                            FFXIVClientStructs.ThisAssembly.Git.Commits);
+            Log.Information
+            (
+                "This is Dalamud - Core: {GitHash}, CS: {CsGitHash} [{CsVersion}]",
+                Versioning.GetScmVersion(),
+                Versioning.GetGitHashClientStructs(),
+                FFXIVClientStructs.ThisAssembly.Git.Commits
+            );
 
             dalamud.WaitForUnload();
         }
@@ -220,6 +229,7 @@ public sealed class EntryPoint
         finally
         {
             TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+
             switch (info.UnhandledException)
             {
                 case UnhandledExceptionHandlingMode.Default:
@@ -253,30 +263,6 @@ public sealed class EntryPoint
         Troubleshooting.LogException(ev.LogEvent.Exception, ev.Line);
     }
 
-    private static void InitSymbolHandler(DalamudStartInfo info)
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(info.AssetDirectory))
-                return;
-
-            var symbolPath = Path.Combine(info.AssetDirectory, "UIRes", "pdb");
-            var searchPath = $".;{symbolPath}";
-
-            var currentProcess = Windows.Win32.PInvoke.GetCurrentProcess();
-
-            // Remove any existing Symbol Handler and Init a new one with our search path added
-            Windows.Win32.PInvoke.SymCleanup(currentProcess);
-
-            if (!Windows.Win32.PInvoke.SymInitialize(currentProcess, searchPath, true))
-                throw new Win32Exception();
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "SymbolHandler Initialize Failed.");
-        }
-    }
-
     private static void OnUnhandledExceptionDefault(object sender, UnhandledExceptionEventArgs args)
     {
         switch (args.ExceptionObject)
@@ -287,16 +273,19 @@ public sealed class EntryPoint
                 ErrorHandling.ShowSystemIntegrityPolicyErrorIfApplicable(ex);
 
                 var info = "Further information could not be obtained";
+
                 if (ex.TargetSite != null && ex.TargetSite.DeclaringType != null)
                 {
                     info = $"{ex.TargetSite.DeclaringType.Assembly.GetName().Name}, {ex.TargetSite.DeclaringType.FullName}::{ex.TargetSite.Name}";
                 }
 
                 var pluginInfo = string.Empty;
+
                 try
                 {
-                    var pm = Service<PluginManager>.GetNullable();
+                    var pm     = Service<PluginManager>.GetNullable();
                     var plugin = pm?.FindCallingPlugin(new StackTrace(ex));
+
                     if (plugin != null)
                     {
                         pluginInfo = $"Plugin that caused this:\n{plugin.Name}\n\nClick \"Yes\" and remove it.\n\n";
@@ -336,6 +325,7 @@ public sealed class EntryPoint
     private static unsafe bool GlobalFrameworkDestroyDetour(Framework* thisPtr)
     {
         var dalamudFramework = Service<Game.Framework>.GetNullable();
+
         if (dalamudFramework is { IsFrameworkUnloading: false })
         {
             Log.Information("Framework::Destroy!");

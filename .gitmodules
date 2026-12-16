@@ -12,7 +12,7 @@
 	url = https://github.com/ottercorp/FfxivArgLauncher.git
 [submodule "lib/cimgui"]
 	path = lib/cimgui
-	url = https://github.com/goatcorp/gc-cimgui
+	url = https://github.com/Dalamud-DailyRoutines/gc-cimgui.git
 [submodule "lib/cimplot"]
 	path = lib/cimplot
 	url = https://github.com/goatcorp/gc-cimplot

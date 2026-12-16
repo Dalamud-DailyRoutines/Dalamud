@@ -1,5 +1,4 @@
 using Dalamud.Storage.Assets;
-
 using TerraFX.Interop.DirectX;
 
 namespace Dalamud;
@@ -132,13 +131,6 @@ public enum DalamudAsset
     NotoSansCjkMedium = 2000,
 
     /// <summary>
-    /// <see cref="DalamudAssetPurpose.TextureFromPng"/>: Atlas containing badges.
-    /// </summary>
-    [DalamudAsset(DalamudAssetPurpose.TextureFromPng)]
-    [DalamudAssetPath("UIRes", "badgeAtlas.png")]
-    BadgeAtlas = 1015,
-
-    /// <summary>
     /// <see cref="DalamudAssetPurpose.Font"/>: Noto Sans CJK Regular.
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font)]
@@ -164,5 +156,5 @@ public enum DalamudAsset
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font, required: false)]
     // [DalamudAssetOnlineSource("https://img.finalfantasyxiv.com/lds/pc/global/fonts/FFXIV_Lodestone_SSF.ttf")]
-    LodestoneGameSymbol = 2004,
+    LodestoneGameSymbol = 2004
 }

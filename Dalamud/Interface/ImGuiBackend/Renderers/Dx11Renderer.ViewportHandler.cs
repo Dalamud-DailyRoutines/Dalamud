@@ -134,6 +134,8 @@ internal unsafe partial class Dx11Renderer
 
         public IDXGISwapChain* SwapChain => this.swapChain;
 
+        public ID3D11Texture2D* RenderTarget => this.renderTarget;
+
         public void* Handle => GCHandle.ToIntPtr(this.selfGcHandle).ToPointer();
 
         private DXGI_FORMAT RtvFormat => this.parent.rtvFormat;

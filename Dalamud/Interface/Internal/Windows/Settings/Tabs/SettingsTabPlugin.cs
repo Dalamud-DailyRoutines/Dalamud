@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -21,10 +21,12 @@ using Dalamud.Utility;
 namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
 
 // REGION TODO: 国服 Dalamud 修改
-[SuppressMessage(
+[SuppressMessage
+(
     "StyleCop.CSharp.DocumentationRules",
     "SA1600:Elements should be documented",
-    Justification = "Internals")]
+    Justification = "Internals"
+)]
 internal class SettingsTabPlugin : SettingsTab
 {
     public override SettingsEntry[] Entries => [];
@@ -33,7 +35,7 @@ internal class SettingsTabPlugin : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Plugin;
 
-    private DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
+    private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
 
     private List<ThirdPartyRepoSettings> thirdRepoList = [];
     private bool                         thirdRepoListChanged;
@@ -134,8 +136,7 @@ internal class SettingsTabPlugin : SettingsTab
     }
 
     private static bool ValidThirdPartyRepoUrl(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var uriResult)
-           && (uriResult.Scheme == Uri.UriSchemeHttps || uriResult.Scheme == Uri.UriSchemeHttp);
+        => Uri.TryCreate(url, UriKind.Absolute, out var uriResult) && (uriResult.Scheme == Uri.UriSchemeHttps || uriResult.Scheme == Uri.UriSchemeHttp);
 
     private static bool ValidDevPluginPath(string path)
         => Path.IsPathRooted(path) && Path.GetExtension(path) == ".dll";
@@ -156,12 +157,14 @@ internal class SettingsTabPlugin : SettingsTab
         }
         else
         {
-            devPluginLocations.Add(
+            devPluginLocations.Add
+            (
                 new DevPluginLocationSettings
                 {
                     Path      = devPluginTempLocation,
                     IsEnabled = true
-                });
+                }
+            );
             devPluginLocationsChanged = true;
             devPluginTempLocation     = string.Empty;
         }
@@ -237,7 +240,7 @@ internal class SettingsTabPlugin : SettingsTab
 
             _ = Service<PluginManager>.Get().ReloadAllReposAsync();
         }
-        
+
         ImGuiHelpers.ScaledDummy(15f);
 
         ImGui.Separator();
@@ -250,18 +253,24 @@ internal class SettingsTabPlugin : SettingsTab
         {
             Config.DoPluginTest = receiveTest;
             Config.QueueSave();
-            
+
             _ = Service<PluginManager>.Get().ReloadAllReposAsync();
         }
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "接收选定插件的测试版本。启用后, 当选定插件有可用的测试版更新时, 会提示更新。\n" +
-                                 "在插件安装器中右键选定插件, 选择 \"接收插件测试版\" 即可为该插件启用接收测试版。");
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudGrey,
+            "接收选定插件的测试版本。启用后, 当选定插件有可用的测试版更新时, 会提示更新。\n" +
+            "在插件安装器中右键选定插件, 选择 \"接收插件测试版\" 即可为该插件启用接收测试版。"
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudRed,
-                                 "测试版插件可能会出现不稳定、崩溃、数据丢失等情况, 请自行承担使用风险。");
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudRed,
+            "测试版插件可能会出现不稳定、崩溃、数据丢失等情况, 请自行承担使用风险。"
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
 
@@ -273,7 +282,7 @@ internal class SettingsTabPlugin : SettingsTab
         {
             Config.HiddenPluginInternalName.Clear();
             Config.QueueSave();
-            
+
             _ = Service<PluginManager>.Get().ReloadAllReposAsync();
         }
 
@@ -285,8 +294,11 @@ internal class SettingsTabPlugin : SettingsTab
 
         ImGuiHelpers.ScaledDummy(15f);
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "Dalamud 与插件总内存占用: " + Util.FormatBytes(GC.GetTotalMemory(false)));
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudGrey,
+            "Dalamud 与插件总内存占用: " + Util.FormatBytes(GC.GetTotalMemory(false))
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
     }
@@ -303,17 +315,25 @@ internal class SettingsTabPlugin : SettingsTab
             ImGui.TextColored(ImGuiColors.HealerGreen, "[已修改]");
         }
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "添加第三方插件仓库，可能导致数据丢失、游戏崩溃等，请自行承担使用风险。");
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudGrey,
+            "添加第三方插件仓库，可能导致数据丢失、游戏崩溃等，请自行承担使用风险。"
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
 
         ThirdPartyRepoSettings repoToRemove = null;
 
-        using (var table = ImRaii.Table("ThirdRepoTable", 4, ImGuiTableFlags.Borders   |
-                                                             ImGuiTableFlags.RowBg     |
-                                                             ImGuiTableFlags.Resizable |
-                                                             ImGuiTableFlags.NoKeepColumnsVisible))
+        using (var table = ImRaii.Table
+               (
+                   "ThirdRepoTable",
+                   4,
+                   ImGuiTableFlags.Borders   |
+                   ImGuiTableFlags.RowBg     |
+                   ImGuiTableFlags.Resizable |
+                   ImGuiTableFlags.NoKeepColumnsVisible
+               ))
         {
             if (table)
             {
@@ -333,7 +353,7 @@ internal class SettingsTabPlugin : SettingsTab
 
                     ImGui.TableNextColumn();
                     var repoNumberStr = repoNumber.ToString();
-                    var posX          = ImGui.GetCursorPosX() + (ImGui.GetColumnWidth() - ImGui.CalcTextSize(repoNumberStr).X) / 2f;
+                    var posX          = ImGui.GetCursorPosX() + ((ImGui.GetColumnWidth() - ImGui.CalcTextSize(repoNumberStr).X) / 2f);
                     ImGui.SetCursorPosX(posX);
                     ImGui.Text(repoNumberStr);
 
@@ -368,7 +388,7 @@ internal class SettingsTabPlugin : SettingsTab
 
                     ImGui.TableNextColumn();
                     var isEnabled = thirdRepoSetting.IsEnabled;
-                    var checkPosX = ImGui.GetCursorPosX() + (ImGui.GetContentRegionAvail().X - 24 * ImGuiHelpers.GlobalScale) / 2;
+                    var checkPosX = ImGui.GetCursorPosX() + ((ImGui.GetContentRegionAvail().X - (24 * ImGuiHelpers.GlobalScale)) / 2);
                     ImGui.SetCursorPosX(checkPosX);
 
                     if (ImGui.Checkbox("##thirdRepoCheck", ref isEnabled))
@@ -412,11 +432,14 @@ internal class SettingsTabPlugin : SettingsTab
                     }
                     else
                     {
-                        thirdRepoList.Add(new ThirdPartyRepoSettings
-                        {
-                            Url       = thirdRepoTempUrl,
-                            IsEnabled = true
-                        });
+                        thirdRepoList.Add
+                        (
+                            new ThirdPartyRepoSettings
+                            {
+                                Url       = thirdRepoTempUrl,
+                                IsEnabled = true
+                            }
+                        );
                         thirdRepoListChanged = true;
                         thirdRepoTempUrl     = string.Empty;
                     }
@@ -447,8 +470,11 @@ internal class SettingsTabPlugin : SettingsTab
             Config.QueueSave();
         }
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "添加一批来自 Dalamud (Soil) 相关开发人员维护的第三方插件仓库。");
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudGrey,
+            "添加一批来自 Dalamud (Soil) 相关开发人员维护的第三方插件仓库。"
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
     }
@@ -465,14 +491,18 @@ internal class SettingsTabPlugin : SettingsTab
             ImGui.TextColored(ImGuiColors.HealerGreen, "[已修改]");
         }
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey,
-                                 "添加本地插件，必须为 .dll 文件。");
+        ImGui.TextColoredWrapped
+        (
+            ImGuiColors.DalamudGrey,
+            "添加本地插件，必须为 .dll 文件。"
+        );
 
         ImGuiHelpers.ScaledDummy(15f);
 
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Folder, "选择本地插件 (.dll)"))
         {
-            fileDialogManager.OpenFileDialog(
+            fileDialogManager.OpenFileDialog
+            (
                 "选择本地插件 (.dll)",
                 ".dll",
                 (result, path) =>
@@ -482,17 +512,21 @@ internal class SettingsTabPlugin : SettingsTab
                         devPluginTempLocation = path;
                         AddDevPlugin();
                     }
-                });
+                }
+            );
         }
 
         DevPluginLocationSettings locationToRemove = null;
 
-        using (var table = ImRaii.Table("DevPluginTable",
-                                        4,
-                                        ImGuiTableFlags.Borders   |
-                                        ImGuiTableFlags.RowBg     |
-                                        ImGuiTableFlags.Resizable |
-                                        ImGuiTableFlags.NoKeepColumnsVisible))
+        using (var table = ImRaii.Table
+               (
+                   "DevPluginTable",
+                   4,
+                   ImGuiTableFlags.Borders   |
+                   ImGuiTableFlags.RowBg     |
+                   ImGuiTableFlags.Resizable |
+                   ImGuiTableFlags.NoKeepColumnsVisible
+               ))
         {
             if (table)
             {
@@ -513,7 +547,7 @@ internal class SettingsTabPlugin : SettingsTab
 
                     ImGui.TableNextColumn();
                     var locNumberStr = locNumber.ToString();
-                    var posX         = ImGui.GetCursorPosX() + (ImGui.GetColumnWidth() - ImGui.CalcTextSize(locNumberStr).X) / 2f;
+                    var posX         = ImGui.GetCursorPosX() + ((ImGui.GetColumnWidth() - ImGui.CalcTextSize(locNumberStr).X) / 2f);
                     ImGui.SetCursorPosX(posX);
                     ImGui.Text(locNumberStr);
 
@@ -548,7 +582,7 @@ internal class SettingsTabPlugin : SettingsTab
 
                     ImGui.TableNextColumn();
                     var isEnabled = devPluginLocationSetting.IsEnabled;
-                    var checkPosX = ImGui.GetCursorPosX() + (ImGui.GetContentRegionAvail().X - 24 * ImGuiHelpers.GlobalScale) / 2;
+                    var checkPosX = ImGui.GetCursorPosX() + ((ImGui.GetContentRegionAvail().X - (24 * ImGuiHelpers.GlobalScale)) / 2);
                     ImGui.SetCursorPosX(checkPosX);
 
                     if (ImGui.Checkbox("##devPluginLocationCheck", ref isEnabled))
@@ -568,7 +602,7 @@ internal class SettingsTabPlugin : SettingsTab
 
                 ImGui.TableNextColumn();
                 var lastNumStr = locNumber.ToString();
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (ImGui.GetColumnWidth() - ImGui.CalcTextSize(lastNumStr).X) / 2f);
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ((ImGui.GetColumnWidth() - ImGui.CalcTextSize(lastNumStr).X) / 2f));
                 ImGui.Text(lastNumStr);
 
                 ImGui.TableNextColumn();
@@ -613,17 +647,20 @@ internal class SettingsTabPlugin : SettingsTab
 
         if (behavior == AutoUpdateBehavior.UpdateAll)
         {
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudOrange,
-                                     "警告: 此选项将更新所有插件, 包括非主库来源的插件\n" +
-                                     "这些更新未经 Dalamud 团队审核, 可能包含恶意代码");
+            ImGui.TextColoredWrapped
+            (
+                ImGuiColors.DalamudOrange,
+                "警告: 此选项将更新所有插件, 包括非主库来源的插件\n" +
+                "这些更新未经 Dalamud 团队审核, 可能包含恶意代码"
+            );
         }
 
         ImGuiHelpers.ScaledDummy(8);
 
-        ImGui.Checkbox("自动更新已禁用的插件", ref updateDisabledPlugins);
+        ImGui.Checkbox("自动更新已禁用的插件",            ref updateDisabledPlugins);
         ImGui.Checkbox("手动更新插件时, 自动更新其他已禁用的插件", ref updateDisabledPluginsOnManualUpdate);
-        ImGui.Checkbox("在聊天栏显示可用更新通知", ref chatNotification);
-        ImGui.Checkbox("游戏运行时定期检查更新",  ref checkPeriodically);
+        ImGui.Checkbox("在聊天栏显示可用更新通知",          ref chatNotification);
+        ImGui.Checkbox("游戏运行时定期检查更新",           ref checkPeriodically);
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "启动后不会自动更新插件, 仅在用户未活跃游戏时接收通知");
 
         ImGuiHelpers.ScaledDummy(5);
@@ -686,7 +723,7 @@ internal class SettingsTabPlugin : SettingsTab
                     var textHeight = ImGui.CalcTextSize(text);
                     var before     = ImGui.GetCursorPos();
 
-                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + pluginLineHeight / 2 - textHeight.Y / 2);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (textHeight.Y / 2));
                     ImGui.Text(text);
 
                     ImGui.SetCursorPos(before);
@@ -700,15 +737,15 @@ internal class SettingsTabPlugin : SettingsTab
                     var          textHeight = ImGui.CalcTextSize(text);
                     var          before     = ImGui.GetCursorPos();
 
-                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + pluginLineHeight / 2 - textHeight.Y / 2);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (textHeight.Y / 2));
                     ImGui.Text(text);
 
                     ImGui.SetCursorPos(before);
                 }
 
                 ImGui.SameLine();
-                ImGui.SetCursorPosX(windowSize.X                                 - ImGuiHelpers.GlobalScale * 320);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + pluginLineHeight / 2 - ImGui.GetFrameHeight()   / 2);
+                ImGui.SetCursorPosX(windowSize.X                                   - (ImGuiHelpers.GlobalScale * 320));
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (ImGui.GetFrameHeight()   / 2));
 
                 ImGui.SetNextItemWidth(ImGuiHelpers.GlobalScale * 250);
 
@@ -725,8 +762,8 @@ internal class SettingsTabPlugin : SettingsTab
                 }
 
                 ImGui.SameLine();
-                ImGui.SetCursorPosX(windowSize.X                                 - ImGuiHelpers.GlobalScale * 30 * btnOffset - 5);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + pluginLineHeight / 2 - ImGui.GetFrameHeight()   / 2);
+                ImGui.SetCursorPosX(windowSize.X                                   - (ImGuiHelpers.GlobalScale * 30 * btnOffset) - 5);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (ImGui.GetFrameHeight()   / 2));
 
                 if (ImGuiComponents.IconButton($"###removePlugin{preference.WorkingPluginId}", FontAwesomeIcon.Trash))
                     wantRemovePluginGuid = preference.WorkingPluginId;
@@ -751,8 +788,14 @@ internal class SettingsTabPlugin : SettingsTab
                 autoUpdatePreferences.RemoveAll(x => x.WorkingPluginId == wantRemovePluginGuid);
         }
 
-        var pickerId = DalamudComponents.DrawPluginPicker(
-            "###autoUpdatePicker", ref pickerSearch, OnPluginPicked, IsPluginDisabled, IsPluginFiltered);
+        var pickerId = DalamudComponents.DrawPluginPicker
+        (
+            "###autoUpdatePicker",
+            ref pickerSearch,
+            OnPluginPicked,
+            IsPluginDisabled,
+            IsPluginFiltered
+        );
 
         const FontAwesomeIcon addButtonIcon = FontAwesomeIcon.Plus;
         const string          addButtonText = "添加规则";

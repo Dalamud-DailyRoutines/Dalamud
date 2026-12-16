@@ -124,21 +124,39 @@ internal sealed unsafe class WndProcEventArgs
         if (hwnd != this.Hwnd)
             return CallWindowProcW(this.oldWndProcW, hwnd, uMsg, wParam, lParam);
 
-        this.SuppressCall = false;
-        this.ReturnValue = 0;
-        this.Message = uMsg;
-        this.WParam = wParam;
-        this.LParam = lParam;
-        this.owner.InvokePreWndProc(this);
+        var prevMessage = this.Message;
+        var prevWParam = this.WParam;
+        var prevLParam = this.LParam;
+        var prevSuppressCall = this.SuppressCall;
+        var prevReturnValue = this.ReturnValue;
+        LRESULT result;
+        try
+        {
+            this.SuppressCall = false;
+            this.ReturnValue = 0;
+            this.Message = uMsg;
+            this.WParam = wParam;
+            this.LParam = lParam;
+            this.owner.InvokePreWndProc(this);
 
-        if (!this.SuppressCall)
-            this.ReturnValue = CallWindowProcW(this.oldWndProcW, hwnd, uMsg, wParam, lParam);
+            if (!this.SuppressCall)
+                this.ReturnValue = CallWindowProcW(this.oldWndProcW, hwnd, uMsg, wParam, lParam);
 
-        this.owner.InvokePostWndProc(this);
+            this.owner.InvokePostWndProc(this);
+            result = this.ReturnValue;
+        }
+        finally
+        {
+            this.Message = prevMessage;
+            this.WParam = prevWParam;
+            this.LParam = prevLParam;
+            this.SuppressCall = prevSuppressCall;
+            this.ReturnValue = prevReturnValue;
+        }
 
         if (uMsg == WM.WM_NCDESTROY || this.released)
             this.FinalRelease();
 
-        return this.ReturnValue;
+        return result;
     }
 }

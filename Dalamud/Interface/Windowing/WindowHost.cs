@@ -24,7 +24,7 @@ namespace Dalamud.Interface.Windowing;
 /// <summary>
 /// Base class you can use to implement an ImGui window for use with the built-in <see cref="WindowSystem"/>.
 /// </summary>
-public class WindowHost
+public partial class WindowHost
 {
     private const float  FadeInOutTime      = 0.072f;
     private const float  FocusFadeTime      = 0.062f;
@@ -290,7 +290,9 @@ public class WindowHost
             flags |= ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize;
         }
 
-        if (this.Window.IsClickthrough)
+        var effectiveClickthrough = this.Window.IsClickthrough && !this.ClickthroughBypassActive;
+
+        if (effectiveClickthrough)
         {
             flags |= ImGuiWindowFlags.NoInputs          |
                      ImGuiWindowFlags.NoNav             |
@@ -362,7 +364,7 @@ public class WindowHost
 
             if (!context.IsNull)
             {
-                ImGuiP.GetCurrentWindow().InheritNoInputs = this.Window.IsClickthrough;
+                ImGuiP.GetCurrentWindow().InheritNoInputs = effectiveClickthrough;
             }
 
             if (ImGui.GetWindowViewport().ID != ImGui.GetMainViewport().ID)
@@ -409,6 +411,10 @@ public class WindowHost
                 ImGui.GetWindowViewport().Flags |= ImGuiViewportFlags.TopMost;
             else
                 ImGui.GetWindowViewport().Flags &= ~ImGuiViewportFlags.TopMost;
+        }
+        else
+        {
+            this.BringTopMostInMainViewportIfNeeded();
         }
 
         var flagsApplicableForTitleBarIcons = !flags.HasFlag(ImGuiWindowFlags.NoDecoration) &&
@@ -465,25 +471,22 @@ public class WindowHost
                         "启用鼠标穿透后，窗口将不再响应鼠标操作，也无法移动或调整大小。"
                     );
 
-                    if (!isMainViewport)
-                    {
-                        var isTopMost = this.Window.IsTopMost;
+                    var isTopMost = this.Window.IsTopMost;
 
-                        if (ImGui.Checkbox
-                            (
-                                "窗口置顶",
-                                ref isTopMost
-                            ))
-                        {
-                            this.Window.IsTopMost = isTopMost;
-                            this.presetDirty      = true;
-                        }
-
-                        ImGuiComponents.HelpMarker
+                    if (ImGui.Checkbox
                         (
-                            "置顶后，窗口将始终显示在其他窗口前方。"
-                        );
+                            "窗口置顶",
+                            ref isTopMost
+                        ))
+                    {
+                        this.Window.IsTopMost = isTopMost;
+                        this.presetDirty      = true;
                     }
+
+                    ImGuiComponents.HelpMarker
+                    (
+                        "置顶后，窗口将始终显示在其他窗口前方。"
+                    );
                 }
 
                 ImGuiHelpers.ScaledDummy(5);
@@ -530,11 +533,7 @@ public class WindowHost
                         if (ImGui.Button("重置##resetBlur"))
                         {
                             this.internalBlurFactorOverride = null;
-                        }
-
-                        if (ImGui.IsItemDeactivatedAfterEdit())
-                        {
-                            this.presetDirty = true;
+                            this.presetDirty                = true;
                         }
                     }
 
@@ -566,6 +565,8 @@ public class WindowHost
 
                 if (ImGui.Button("窗口截图"))
                     printWindow = true;
+
+                this.DrawWebViewDevToolsMenuItem();
 
                 ImGui.EndPopup();
             }

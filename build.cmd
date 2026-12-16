@@ -16,3 +16,4 @@ if not exist build\CMakeCache.txt (
 cmake --build build --config %CONFIG% || exit /b 1
 dotnet build Dalamud\Dalamud.csproj -c %CONFIG% || exit /b 1
 dotnet build Dalamud.Injector\Dalamud.Injector.csproj -c %CONFIG% || exit /b 1
+dotnet build Dalamud.CEFHost\Dalamud.CEFHost.csproj -c %CONFIG% || exit /b 1

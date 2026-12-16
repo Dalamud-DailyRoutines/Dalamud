@@ -83,6 +83,9 @@
   <Project Path="Dalamud.Injector/Dalamud.Injector.csproj">
     <Platform Project="x64" />
   </Project>
+  <Project Path="Dalamud.CEFHost/Dalamud.CEFHost.csproj">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="Dalamud/Dalamud.csproj">
     <BuildDependency Project="build/external/cimgui.vcxproj" />
     <BuildDependency Project="build/external/cimguizmo.vcxproj" />
