@@ -115,6 +115,9 @@ public class WindowSystem : IWindowSystem
         windows.Clear();
     }
 
+    internal WindowHost? GetWindowHost(IWindow window) =>
+        this.windowHosts.Find(host => ReferenceEquals(host.Window, window));
+
     /// <inheritdoc />
     public void Draw()
     {
@@ -155,12 +158,19 @@ public class WindowSystem : IWindowSystem
             DefaultBackgroundBlurLuminosity = DefaultBackgroundBlurLuminosity
         };
 
-        foreach (var window in windowHostsBuffer)
+        try
         {
+            foreach (var window in windowHostsBuffer)
+            {
 #if DEBUG
-            // Log.Verbose($"[WS{(hasNamespace ? "/" + this.Namespace : string.Empty)}] Drawing {window.WindowName}");
+                // Log.Verbose($"[WS{(hasNamespace ? "/" + this.Namespace : string.Empty)}] Drawing {window.WindowName}");
 #endif
-            window.DrawInternal(parameters, persistence);
+                window.DrawInternal(parameters, persistence);
+            }
+        }
+        finally
+        {
+            windowHostsBuffer.Clear();
         }
 
         IWindow? focusedWindow         = null;

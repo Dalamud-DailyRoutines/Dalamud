@@ -4,6 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Game.NativeWrapper;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Hooking;
+using Dalamud.Interface.Internal;
 using Dalamud.Interface.Utility;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
@@ -375,7 +376,8 @@ internal sealed unsafe class GameGui : IInternalDisposableService, IGameGui
         if (!ImGuiHelpers.IsImGuiInitialized)
             return result;
 
-        return ImGui.GetIO().WantTextInput
+        var externalTargetActive = Service<DalamudIme>.GetNullable()?.HasActiveExternalTarget == true;
+        return ImGui.GetIO().WantTextInput || externalTargetActive
                    ? (char)0
                    : result;
     }

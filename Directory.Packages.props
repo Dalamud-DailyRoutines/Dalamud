@@ -19,6 +19,8 @@
     <!-- DirectX / Win32 -->
     <PackageVersion Include="TerraFX.Interop.Windows" Version="10.0.26100.5" />
     <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.259" />
+    <!-- WebView Host -->
+    <PackageVersion Include="CefSharp.OffScreen.NETCore" Version="158.0.70" />
     <!-- Logging -->
     <PackageVersion Include="Serilog" Version="4.3.0" />
     <PackageVersion Include="Serilog.Sinks.Async" Version="2.1.0" />

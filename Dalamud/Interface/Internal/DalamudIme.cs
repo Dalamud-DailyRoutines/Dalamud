@@ -32,7 +32,7 @@ namespace Dalamud.Interface.Internal;
 /// This class handles CJK IME.
 /// </summary>
 [ServiceManager.EarlyLoadedService]
-internal sealed unsafe class DalamudIme : IInternalDisposableService
+internal sealed unsafe partial class DalamudIme : IInternalDisposableService
 {
     private const int ImePageSize = 9;
 
@@ -233,7 +233,7 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
     private static string ImmGetCompositionString(HIMC hImc, uint comp)
     {
         var numBytes = ImmGetCompositionStringW(hImc, comp, null, 0);
-        if (numBytes == 0)
+        if (numBytes <= 0)
             return string.Empty;
 
         var data = stackalloc char[numBytes / 2];
@@ -253,17 +253,24 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
 
     private void WndProcHookManagerOnPreWndProc(WndProcEventArgs args)
     {
+        if (args.SuppressCall)
+            return;
+
         if (!ImGuiHelpers.IsImGuiInitialized)
         {
             this.updateInputLanguage = true;
             this.temporaryUndoSelection = null;
+            this.ResetExternalTargetState();
             return;
         }
 
+        var externalTarget = this.GetActiveExternalTarget();
+        var wantExternal = externalTarget is not null;
+
         // Are we not the target of text input?
-        if (!ImGui.GetIO().WantTextInput)
+        if (!wantExternal && !ImGui.GetIO().WantTextInput)
         {
-            if (this.hadWantTextInput)
+            if (this.hadWantTextInput || this.hadExternalTarget)
             {
                 // Force the cancellation of whatever was being input.
                 var hImc2 = ImmGetContext(args.Hwnd);
@@ -274,26 +281,39 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                 }
             }
 
+            this.ResetExternalTargetState();
             this.hadWantTextInput = false;
             this.updateInputLanguage = true;
             this.temporaryUndoSelection = null;
             return;
         }
 
-        this.hadWantTextInput = true;
+        this.hadWantTextInput = ImGui.GetIO().WantTextInput;
+        this.hadExternalTarget = wantExternal;
+
+        if (externalTarget is not null)
+        {
+            this.cursorScreenPos = externalTarget.IMEAnchorScreenPos;
+            this.associatedViewport = ImGui.GetMainViewport();
+        }
 
         var hImc = ImmGetContext(args.Hwnd);
         if (hImc == nint.Zero)
         {
             this.updateInputLanguage = true;
             this.temporaryUndoSelection = null;
+            this.IsComposingExternal = false;
             return;
         }
 
         try
         {
-            var textState = GetInputTextState();
-            var invalidTarget = textState.ID == 0 || (textState.Flags & ImGuiInputTextFlags.ReadOnly) != 0;
+            var invalidTarget = false;
+            if (externalTarget is null)
+            {
+                var textState = GetInputTextState();
+                invalidTarget = textState.ID == 0 || (textState.Flags & ImGuiInputTextFlags.ReadOnly) != 0;
+            }
 
 #if IMEDEBUG
             switch (args.Message)
@@ -364,44 +384,73 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                 case WM.WM_IME_NOTIFY
                     when (nint)args.WParam is IMN.IMN_OPENCANDIDATE or IMN.IMN_CLOSECANDIDATE
                          or IMN.IMN_CHANGECANDIDATE:
+                    if (externalTarget is not null)
+                        SyncNativeImeWindowPosition(args.Hwnd, hImc, this.cursorScreenPos);
                     this.UpdateCandidates(hImc);
                     this.updateImeStatusAgain = true;
-                    args.SuppressWithValue(0);
+                    // Suppress only when ImGui draws the candidate list; otherwise let Win11 TSF render it.
+                    if (externalTarget is null || this.candidateStrings.Count != 0)
+                        args.SuppressWithValue(0);
                     break;
 
                 case WM.WM_IME_STARTCOMPOSITION:
+                    if (externalTarget is not null)
+                        SyncNativeImeWindowPosition(args.Hwnd, hImc, this.cursorScreenPos);
                     this.updateImeStatusAgain = true;
                     args.SuppressWithValue(0);
                     break;
 
                 case WM.WM_IME_COMPOSITION:
+                    // Snapshot LParam before SyncNativeImeWindowPosition can trigger re-entrant SendMessage calls.
+                    var lParamFlags = (int)args.LParam;
+                    if (externalTarget is not null)
+                        SyncNativeImeWindowPosition(args.Hwnd, hImc, this.cursorScreenPos);
                     if (invalidTarget)
+                    {
                         ImmNotifyIME(hImc, NI.NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                    }
+                    else if (externalTarget is not null)
+                    {
+                        this.HandleExternalComposition(hImc, lParamFlags, externalTarget);
+                    }
                     else
-                        this.ReplaceCompositionString(hImc, ((int)args.LParam & GCS.GCS_RESULTSTR) != 0);
+                    {
+                        this.ReplaceCompositionString(hImc, ((int)args.LParam & GCS.GCS_RESULTSTR) != 0, null);
+                    }
 
                     this.updateImeStatusAgain = true;
                     args.SuppressWithValue(0);
                     break;
 
                 case WM.WM_IME_ENDCOMPOSITION:
-                    this.ClearState(hImc, false);
+                    this.ClearState(hImc, false, externalTarget);
                     this.updateImeStatusAgain = true;
                     args.SuppressWithValue(0);
                     break;
 
                 case WM.WM_IME_CHAR:
+                    if (externalTarget is not null)
+                        HandleExternalImeChar(args, externalTarget);
+
+                    this.updateImeStatusAgain = true;
+                    args.SuppressWithValue(0);
+                    break;
+
                 case WM.WM_IME_KEYDOWN:
                 case WM.WM_IME_KEYUP:
                 case WM.WM_IME_CONTROL:
                 case WM.WM_IME_REQUEST:
                     this.updateImeStatusAgain = true;
-                    args.SuppressWithValue(0);
+                    if (externalTarget is null)
+                        args.SuppressWithValue(0);
                     break;
 
                 case WM.WM_IME_SETCONTEXT:
-                    // Hide candidate and composition windows.
-                    args.LParam = (LPARAM)((nint)args.LParam & ~(ISC_SHOWUICOMPOSITIONWINDOW | 0xF));
+                    // Keep native candidate window enabled for external targets when TSF owns candidates.
+                    var ctxMask = externalTarget is not null
+                        ? ISC_SHOWUICOMPOSITIONWINDOW
+                        : ISC_SHOWUICOMPOSITIONWINDOW | 0xF;
+                    args.LParam = (LPARAM)((nint)args.LParam & ~ctxMask);
 
                     this.updateImeStatusAgain = true;
                     args.SuppressWithDefault();
@@ -413,7 +462,7 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                     this.updateImeStatusAgain = true;
                     break;
 
-                case WM.WM_KEYDOWN when (int)args.WParam is
+                case WM.WM_KEYDOWN when externalTarget is null && (int)args.WParam is
                                         VK.VK_TAB
                                         or VK.VK_PRIOR
                                         or VK.VK_NEXT
@@ -427,7 +476,7 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                     // If key inputs that usually result in focus change, cancel the input process.
                     if (!string.IsNullOrEmpty(ImmGetCompositionString(hImc, GCS.GCS_COMPSTR)))
                     {
-                        this.ClearState(hImc);
+                        this.ClearState(hImc, true, externalTarget);
                         args.WParam = VK.VK_PROCESSKEY;
                     }
 
@@ -435,7 +484,7 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                     break;
 
                 case WM.WM_KEYDOWN when (int)args.WParam is VK.VK_ESCAPE && this.candidateStrings.Count != 0:
-                    this.ClearState(hImc);
+                    this.ClearState(hImc, true, externalTarget);
                     args.SuppressWithDefault();
                     break;
 
@@ -457,6 +506,8 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
         }
         finally
         {
+            this.IsComposingExternal = externalTarget is not null
+                && (this.candidateStrings.Count != 0 || !string.IsNullOrEmpty(this.compositionString));
             ImmReleaseContext(args.Hwnd, hImc);
         }
     }
@@ -520,7 +571,7 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
         }
     }
 
-    private void ReplaceCompositionString(HIMC hImc, bool finalCommit)
+    private void ReplaceCompositionString(HIMC hImc, bool finalCommit, IExternalIMETarget? externalTarget)
     {
         var newString = finalCommit
                             ? ImmGetCompositionString(hImc, GCS.GCS_RESULTSTR)
@@ -532,29 +583,60 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
 
         this.ReflectCharacterEncounters(newString);
 
-        var textState = GetInputTextState();
-        if (this.temporaryUndoSelection is not null)
+        if (externalTarget is not null)
         {
-            textState.Undo();
-            textState.SetSelectionTuple(this.temporaryUndoSelection.Value);
-            this.temporaryUndoSelection = null;
+            if (finalCommit)
+            {
+                if (!string.IsNullOrEmpty(newString))
+                    externalTarget.OnIMECommit(newString);
+
+                this.ClearState(hImc, false, externalTarget);
+                newString = string.Empty;
+            }
+            else
+            {
+                externalTarget.OnIMEComposition(newString);
+            }
         }
-
-        textState.SanitizeSelectionRange();
-        if (textState.ReplaceSelectionAndPushUndo(newString))
-            this.temporaryUndoSelection = textState.GetSelectionTuple();
-
-        // Put the cursor at the beginning, so that the candidate window appears aligned with the text.
-        textState.SetSelectionRange(textState.GetSelectionTuple().Start, newString.Length, 0);
-
-        if (finalCommit)
+        else
         {
-            this.ClearState(hImc, false);
-            newString = string.Empty;
+            var textState = GetInputTextState();
+            if (this.temporaryUndoSelection is not null)
+            {
+                textState.Undo();
+                textState.SetSelectionTuple(this.temporaryUndoSelection.Value);
+                this.temporaryUndoSelection = null;
+            }
+
+            textState.SanitizeSelectionRange();
+            if (textState.ReplaceSelectionAndPushUndo(newString))
+                this.temporaryUndoSelection = textState.GetSelectionTuple();
+
+            // Put the cursor at the beginning, so that the candidate window appears aligned with the text.
+            textState.SetSelectionRange(textState.GetSelectionTuple().Start, newString.Length, 0);
+
+            if (finalCommit)
+            {
+                this.ClearState(hImc, false);
+                newString = string.Empty;
+            }
         }
 
         this.compositionString = newString;
-        this.compositionCursorOffset = ImmGetCompositionStringW(hImc, GCS.GCS_CURSORPOS, null, 0);
+        if (string.IsNullOrEmpty(this.compositionString))
+        {
+            this.compositionCursorOffset = 0;
+            this.partialConversionFrom = 0;
+            this.partialConversionTo = 0;
+            this.UpdateCandidates(hImc);
+            return;
+        }
+
+        // Strip Win32 high-word cursor flags (CS_INSERTCHAR/CS_NOMOVECARET) and clamp negative IMM errors.
+        var rawCursor = ImmGetCompositionStringW(hImc, GCS.GCS_CURSORPOS, null, 0);
+        this.compositionCursorOffset = rawCursor < 0
+            ? this.compositionString.Length
+            : Math.Clamp(rawCursor & 0xFFFF, 0, this.compositionString.Length);
 
         var attrLength = ImmGetCompositionStringW(hImc, GCS.GCS_COMPATTR, null, 0);
         if (attrLength > 0)
@@ -573,7 +655,9 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
             if (r == 0 || l == this.compositionString.Length)
                 (l, r) = (0, this.compositionString.Length);
 
-            (this.partialConversionFrom, this.partialConversionTo) = (l, r);
+            var clampedL = Math.Clamp(l, 0, this.compositionString.Length);
+            var clampedR = Math.Clamp(r, clampedL, this.compositionString.Length);
+            (this.partialConversionFrom, this.partialConversionTo) = (clampedL, clampedR);
         }
         else
         {
@@ -584,15 +668,22 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
         this.UpdateCandidates(hImc);
     }
 
-    private void ClearState(HIMC hImc, bool invokeCancel = true)
+    private void ClearState(HIMC hImc, bool invokeCancel = true, IExternalIMETarget? externalTarget = null)
     {
         this.compositionString = string.Empty;
         this.partialConversionFrom = this.partialConversionTo = 0;
         this.compositionCursorOffset = 0;
         this.temporaryUndoSelection = null;
 
-        var textState = GetInputTextState();
-        textState.Stb.SelectStart = textState.Stb.Cursor = textState.Stb.SelectEnd;
+        if (externalTarget is null)
+        {
+            var textState = GetInputTextState();
+            textState.Stb.SelectStart = textState.Stb.Cursor = textState.Stb.SelectEnd;
+        }
+        else if (invokeCancel)
+        {
+            externalTarget.OnIMECancel();
+        }
 
         this.candidateStrings.Clear();
         this.immCandNative = default;
@@ -649,12 +740,16 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
         if (Service<DalamudIme>.GetNullable() is not { } ime)
             return;
 
+        if (!TryPrepareExternalDraw(ime))
+            return;
+
         var viewport = ime.associatedViewport;
         if (viewport.Handle is null)
             return;
 
         var drawCand = ime.candidateStrings.Count != 0;
-        var drawConv = drawCand || ime.ShowPartialConversion;
+        // Skip duplicate ImGui composition box for WebView targets when TSF draws native candidates.
+        var drawConv = drawCand || (!ime.usingExternalViewport && ime.ShowPartialConversion);
         var drawIme = ime.inputModeIcon != 0;
         var imeIconFont = InterfaceManager.DefaultFont;
 
@@ -691,7 +786,11 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
         // 1. Figure out the expanding direction.
         var expandUpward = ime.cursorScreenPos.Y + windowSize.Y > viewport.WorkPos.Y + viewport.WorkSize.Y;
         var windowPos = ime.cursorScreenPos - pad;
-        if (expandUpward)
+        if (ime.usingExternalViewport)
+        {
+            windowPos.Y = ComputeExternalCandidateWindowY(ime, viewport, windowSize, pad);
+        }
+        else if (expandUpward)
         {
             windowPos.Y -= windowSize.Y - candTextSize.Y - (pad.Y * 2);
             if (drawIme)
@@ -867,6 +966,12 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
 
         void DrawTextBeingConverted()
         {
+            var comp = ime.compositionString;
+            var compLen = comp.Length;
+            var from = Math.Clamp(ime.partialConversionFrom, 0, compLen);
+            var to = Math.Clamp(ime.partialConversionTo, from, compLen);
+            var caret = Math.Clamp(ime.compositionCursorOffset, 0, compLen);
+
             // Draw the text background.
             drawList.AddRectFilled(
                 cursor - (pad / 2),
@@ -874,10 +979,10 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
                 ImGui.GetColorU32(ImGuiCol.WindowBg));
 
             // If only a part of the full text is marked for conversion, then draw background for the part being edited.
-            if (ime.partialConversionFrom != 0 || ime.partialConversionTo != ime.compositionString.Length)
+            if (from != 0 || to != compLen)
             {
-                var part1 = ime.compositionString[..ime.partialConversionFrom];
-                var part2 = ime.compositionString[..ime.partialConversionTo];
+                var part1 = comp[..from];
+                var part2 = comp[..to];
                 var size1 = ImGui.CalcTextSize(part1);
                 var size2 = ImGui.CalcTextSize(part2);
                 drawList.AddRectFilled(
@@ -887,12 +992,12 @@ internal sealed unsafe class DalamudIme : IInternalDisposableService
             }
 
             // Add the text being converted.
-            drawList.AddText(cursor, ImGui.GetColorU32(ImGuiCol.Text), ime.compositionString);
+            drawList.AddText(cursor, ImGui.GetColorU32(ImGuiCol.Text), comp);
 
             // Draw the caret inside the composition string.
             if (DalamudIme.ShowCursorInInputText)
             {
-                var partBeforeCaret = ime.compositionString[..ime.compositionCursorOffset];
+                var partBeforeCaret = comp[..caret];
                 var sizeBeforeCaret = ImGui.CalcTextSize(partBeforeCaret);
                 drawList.AddLine(
                     cursor + sizeBeforeCaret with { Y = 0 },
