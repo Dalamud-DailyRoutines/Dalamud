@@ -38,3 +38,6 @@
 	path = lib/Reloaded.Hooks
 	url = https://github.com/Dalamud-DailyRoutines/goatcorp.Reloaded.Hooks.git
 	branch = modified
+[submodule "lib/Dalamud.WebView"]
+	path = lib/Dalamud.WebView
+	url = https://github.com/Dalamud-DailyRoutines/Dalamud.WebView.git

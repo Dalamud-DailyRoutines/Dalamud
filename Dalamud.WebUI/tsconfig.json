@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@dalamud-dr/webview": ["../lib/Dalamud.WebView/packages/webview/src/core.ts"],
+      "@dalamud-dr/webview/react": ["../lib/Dalamud.WebView/packages/webview/src/react.ts"],
+      "@dalamud-dr/ui": ["../lib/Dalamud.WebView/packages/ui/src/index.ts"],
+      "@dalamud-dr/ui/motion": ["../lib/Dalamud.WebView/packages/ui/src/motion.ts"],
+      "@dalamud-dr/ui/utils": ["../lib/Dalamud.WebView/packages/ui/src/utils.ts"],
+      "class-variance-authority": ["./node_modules/class-variance-authority"],
+      "clsx": ["./node_modules/clsx"],
+      "lucide-react": ["./node_modules/lucide-react"],
+      "motion": ["./node_modules/motion"],
+      "motion/*": ["./node_modules/motion/*"],
+      "tailwind-merge": ["./node_modules/tailwind-merge"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  },
+  "include": ["src"]
+}
