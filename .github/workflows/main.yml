@@ -1,5 +1,8 @@
 name: Build Dalamud
 on: workflow_dispatch
+
+permissions: {}
+
 concurrency:
   group: build_dalamud_${{ github.ref_name }}
   cancel-in-progress: false
@@ -7,7 +10,6 @@ concurrency:
 jobs:
   build:
     name: Build on Windows
-    if: github.ref == 'refs/heads/master'
     timeout-minutes: 45
     permissions:
       contents: write
@@ -23,6 +25,12 @@ jobs:
       NUGET_XMLDOC_MODE: skip
       CONFIGURATION: Release
     steps:
+      - name: Validate release branch
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/master') {
+            throw "Release builds must run on refs/heads/master (got '$env:GITHUB_REF')."
+          }
+
       - name: Checkout Dalamud
         uses: actions/checkout@v5
         with:
@@ -33,27 +41,24 @@ jobs:
       - name: Generate release tag (UTC+8)
         id: generate-tag
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $tzId = "China Standard Time"
           $utcNow = [DateTime]::UtcNow
           $cstTime = [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId($utcNow, $tzId)
-
-          # 以东八区时间生成形如 yy-MM-dd-xx 的标签
           $datePart = $cstTime.ToString("yy-MM-dd")
 
-          # checkout 已拉取完整历史与标签，这里直接读取本地标签
+          # compute yy-MM-dd-xx tag in UTC+8 from local tags fetched by checkout
           $tags = git tag --list "$datePart-*"
 
-          # 查找当天已有标签的最大序号
           $maxNumber = 0
           foreach ($tag in $tags) {
             $numberPart = $tag.Split('-')[-1]
-            if ($numberPart -match '^\d{2}$') {
+            if ($numberPart -match '^\d{2,}$') {
               $currentNumber = [int]$numberPart
               $maxNumber = [Math]::Max($maxNumber, $currentNumber)
             }
           }
 
-          # 递增序号并写入输出变量
           $nextNumber = $maxNumber + 1
           $newTag = "{0}-{1:D2}" -f $datePart, $nextNumber
           echo "new_tag=$newTag" >> $env:GITHUB_OUTPUT
@@ -61,53 +66,12 @@ jobs:
 
       - name: Create Local Git Tag
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ env.TAG }}" -m "Release ${{ env.TAG }}"
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$env:TAG" -m "Release $env:TAG"
 
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "10.0.100"
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Install CMake
-        env:
-          CMAKE_VERSION: "4.2.0"
-        run: |
-          $name = "cmake-$env:CMAKE_VERSION-windows-x86_64"
-          $url = "https://cmake.org/files/v$($env:CMAKE_VERSION -replace '\.\d+$', '')"
-          Invoke-WebRequest "$url/$name.zip" -OutFile "$env:RUNNER_TEMP\cmake.zip"
-          Invoke-WebRequest "$url/cmake-$env:CMAKE_VERSION-SHA-256.txt" -OutFile "$env:RUNNER_TEMP\cmake.sha256"
-
-          $expected = (Select-String -Path "$env:RUNNER_TEMP\cmake.sha256" -Pattern "  $name.zip$").Line.Split(' ')[0]
-          $actual = (Get-FileHash "$env:RUNNER_TEMP\cmake.zip" -Algorithm SHA256).Hash
-          if ($actual -ne $expected) { throw "CMake checksum mismatch: $actual != $expected" }
-
-          Expand-Archive "$env:RUNNER_TEMP\cmake.zip" $env:RUNNER_TEMP
-          "$env:RUNNER_TEMP\$name\bin" >> $env:GITHUB_PATH
-
-      - name: Define VERSION
-        run: |
-          # VERSION 文件包含仓库名、分支名、短提交哈希与发布标签
-          $env:TAG = "${{ env.TAG }}"
-          $env:COMMIT = $env:GITHUB_SHA.Substring(0, 7)
-          $env:REPO_NAME = $env:GITHUB_REPOSITORY -replace '.*/'
-          $env:BRANCH = $env:GITHUB_REF -replace '.*/'
-
-          @(
-            $env:REPO_NAME
-            $env:BRANCH
-            $env:COMMIT
-            $env:TAG
-          ) | Set-Content -LiteralPath VERSION -Encoding utf8
+      - uses: ./.github/actions/setup-build-env
 
       - name: Build Dalamud
         run: .\build.cmd $env:CONFIGURATION
@@ -115,23 +79,22 @@ jobs:
       - name: Test Dalamud
         run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0
 
-      - name: Push Git Tag
-        run: git push origin "${{ env.TAG }}"
-
       - name: Create hashlist
         run: .\tools\create_hashlist.ps1 .\bin\Release
 
       - name: Install 7-Zip
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) {
             choco install 7zip -y --no-progress
           } else {
-            Write-Host "7-Zip 已安装，跳过安装步骤。"
+            Write-Host "7-Zip already installed, skipping."
           }
 
       - name: Compress Release files
         run: |
-          # 仅压缩 Release 目录内容，避免携带上级目录结构
+          $PSNativeCommandUseErrorActionPreference = $true
+          # archive Release contents without parent directory
           Push-Location -LiteralPath .\bin\Release
           try {
             7z a -t7z latest.7z * -mx=9
@@ -139,15 +102,21 @@ jobs:
             Pop-Location
           }
 
+      - name: Push Git Tag
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git push origin "$env:TAG"
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $releaseNotes = @"
           Automated Release
-          Build Date: ${{ env.TAG }} (UTC+8)
-          Commit: ${{ github.sha }}
-          Branch: ${{ github.ref_name }}
+          Build Date: $env:TAG (UTC+8)
+          Commit: $env:GITHUB_SHA
+          Branch: $env:GITHUB_REF_NAME
           "@
 
           $assets = @(
@@ -155,9 +124,9 @@ jobs:
             "bin/Release/hashes.json"
           )
 
-          gh release create "${{ env.TAG }}" `
+          gh release create "$env:TAG" `
             @assets `
-            --title "Release ${{ env.TAG }}" `
+            --title "Release $env:TAG" `
             --notes $releaseNotes `
             --generate-notes `
             --verify-tag
@@ -165,7 +134,14 @@ jobs:
   upload-r2:
     name: Upload to R2
     needs: build
+    permissions:
+      contents: read
     uses: ./.github/workflows/r2-upload.yml
     with:
       tag: ${{ needs.build.outputs.tag }}
-    secrets: inherit
+    secrets:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
+      CF_PURGE_API_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}

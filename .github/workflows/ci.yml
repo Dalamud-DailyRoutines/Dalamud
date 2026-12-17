@@ -5,6 +5,8 @@ on:
       - master
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: ci_dalamud_${{ github.ref }}
   cancel-in-progress: true
@@ -32,34 +34,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "10.0.100"
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
-          restore-keys: |
-            ${{ runner.os }}-nuget-
-
-      - name: Install CMake
-        env:
-          CMAKE_VERSION: "4.2.0"
-        run: |
-          $name = "cmake-$env:CMAKE_VERSION-windows-x86_64"
-          $url = "https://cmake.org/files/v$($env:CMAKE_VERSION -replace '\.\d+$', '')"
-          Invoke-WebRequest "$url/$name.zip" -OutFile "$env:RUNNER_TEMP\cmake.zip"
-          Invoke-WebRequest "$url/cmake-$env:CMAKE_VERSION-SHA-256.txt" -OutFile "$env:RUNNER_TEMP\cmake.sha256"
-
-          $expected = (Select-String -Path "$env:RUNNER_TEMP\cmake.sha256" -Pattern "  $name.zip$").Line.Split(' ')[0]
-          $actual = (Get-FileHash "$env:RUNNER_TEMP\cmake.zip" -Algorithm SHA256).Hash
-          if ($actual -ne $expected) { throw "CMake checksum mismatch: $actual != $expected" }
-
-          Expand-Archive "$env:RUNNER_TEMP\cmake.zip" $env:RUNNER_TEMP
-          "$env:RUNNER_TEMP\$name\bin" >> $env:GITHUB_PATH
+      - uses: ./.github/actions/setup-build-env
 
       - name: Build Dalamud
         run: .\build.cmd $env:CONFIGURATION

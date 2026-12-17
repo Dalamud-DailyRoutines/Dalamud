@@ -110,15 +110,6 @@ internal sealed class WebViewCEFClient : IDisposable
             _ = this.surfaces.TryRemove(id, out _);
     }
 
-    public void PreWarmAsync()
-    {
-        if (!this.IsRuntimeAvailable)
-            return;
-
-        lock (this.lifecycleLock)
-            this.EnsureSessionLocked();
-    }
-
     public void SendCommand(WebViewIPC.HostCommand command)
     {
         if (!this.IsRuntimeAvailable)

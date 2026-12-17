@@ -18,7 +18,7 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Dalamud.Interface.WebView.Internal;
 
 /// <summary>
-/// Zero-copy DX11 shared-texture wrapper for out-of-process Tier B2 CEF surfaces.
+/// Zero-copy DX11 shared-texture wrapper for out-of-process CEF surfaces.
 /// </summary>
 internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDeferredDisposable
 {
