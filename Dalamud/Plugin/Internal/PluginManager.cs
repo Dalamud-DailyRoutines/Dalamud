@@ -53,7 +53,6 @@ internal class PluginManager : IInternalDisposableService
 
     private readonly Lock           pluginListLock  = new();
     private readonly Lock           repoRefreshLock = new();
-    private readonly SemaphoreSlim  repoConfigLock  = new(1, 1);
     private readonly DirectoryInfo  pluginDirectory;
     private readonly BannedPlugin[] bannedPlugins = [];
 
@@ -240,14 +239,7 @@ internal class PluginManager : IInternalDisposableService
     /// <summary>
     /// Gets a value indicating whether all added repos are not in progress.
     /// </summary>
-    public bool ReposReady
-    {
-        get
-        {
-            lock (this.repoRefreshLock)
-                return this.repoRefreshTask is { IsCompleted: true };
-        }
-    }
+    public bool ReposReady => this.repoRefreshTask is { IsCompleted: true };
 
     /// <summary>
     /// Gets a value indicating whether a repository refresh has produced a plugin list.
@@ -449,103 +441,14 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task SetPluginReposFromConfigAsync(bool notify)
     {
-        await this.repoConfigLock.WaitAsync().ConfigureAwait(false);
+        var repos = this.configuration.RepoList
+                        .Where(repo => repo.IsEnabled && !repo.Url.IsNullOrWhitespace())
+                        .DistinctBy(repo => repo.Url.Trim(), StringComparer.OrdinalIgnoreCase)
+                        .Select(repo => new PluginRepository(this.happyHttpClient, repo.Url.Trim(), repo.IsEnabled))
+                        .ToList();
 
-        try
-        {
-            Task? inFlight;
-            lock (this.repoRefreshLock)
-                inFlight = this.repoRefreshTask;
-
-            if (inFlight is not null && !inFlight.IsCompleted)
-            {
-                try
-                {
-                    await inFlight.ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Log.Debug(ex, "Previous repo refresh failed before updating repositories");
-                }
-            }
-
-            var previousRepos = this.Repos;
-            var (nextRepos, reposToLoad, reused) = this.BuildNextRepositories(previousRepos);
-            this.Repos                           = nextRepos;
-
-            if (previousRepos is not null)
-            {
-                foreach (var old in previousRepos)
-                {
-                    if (!reused.Contains(old) && old is IDisposable disposable)
-                        disposable.Dispose();
-                }
-            }
-
-            if (reposToLoad.Count == 0)
-            {
-                this.RefilterAvailablePlugins(notify);
-                this.HasLoadedRepos = true;
-                lock (this.repoRefreshLock)
-                    this.repoRefreshTask = Task.CompletedTask;
-                return;
-            }
-
-            Task refreshTask;
-
-            lock (this.repoRefreshLock)
-            {
-                this.repoRefreshTask = this.ReloadSubsetInternalAsync(reposToLoad, notify);
-                refreshTask          = this.repoRefreshTask;
-            }
-
-            await refreshTask;
-        }
-        finally
-        {
-            this.repoConfigLock.Release();
-        }
-    }
-
-    private (
-        List<PluginRepository> nextRepos,
-        List<PluginRepository> reposToLoad,
-        HashSet<PluginRepository> reused) BuildNextRepositories(List<PluginRepository>? previousRepos)
-    {
-        var existingByUrl = new Dictionary<string, PluginRepository>(StringComparer.OrdinalIgnoreCase);
-
-        if (previousRepos is not null)
-        {
-            foreach (var prev in previousRepos)
-                existingByUrl.TryAdd(prev.PluginMasterUrl.Trim(), prev);
-        }
-
-        var nextRepos   = new List<PluginRepository>();
-        var reposToLoad = new List<PluginRepository>();
-        var reused      = new HashSet<PluginRepository>();
-
-        foreach (var entry in this.configuration.RepoList
-                                  .Where(r => r.IsEnabled && !r.Url.IsNullOrWhitespace())
-                                  .DistinctBy(r => r.Url.Trim(), StringComparer.OrdinalIgnoreCase))
-        {
-            var url = entry.Url.Trim();
-
-            if (existingByUrl.TryGetValue(url, out var existing) &&
-                existing.IsEnabled                               &&
-                existing.State == PluginRepositoryState.Success)
-            {
-                nextRepos.Add(existing);
-                reused.Add(existing);
-            }
-            else
-            {
-                var created = new PluginRepository(this.happyHttpClient, url, entry.IsEnabled);
-                nextRepos.Add(created);
-                reposToLoad.Add(created);
-            }
-        }
-
-        return (nextRepos, reposToLoad, reused);
+        this.Repos = repos;
+        await this.ReloadAllReposAsync();
     }
 
     /// <summary>
@@ -599,11 +502,8 @@ internal class PluginManager : IInternalDisposableService
     /// Wait for the plugin repositories to finish refreshing.
     /// </summary>
     /// <returns>Task that will resolve once all repos are reloaded, or a completed task if no reload operation is in progress.</returns>
-    public Task WaitForReposAsync()
-    {
-        lock (this.repoRefreshLock)
-            return this.repoRefreshTask ?? Task.CompletedTask;
-    }
+    public Task WaitForReposAsync() =>
+        this.repoRefreshTask ?? throw new Exception("Repo refresh task was never set.");
 
     /// <summary>
     /// Load all plugins, sorted by priority. Any plugins with no explicit definition file or a negative priority
@@ -687,56 +587,61 @@ internal class PluginManager : IInternalDisposableService
         // Sort for load order - unloaded definitions have default priority of 0
         pluginDefs.Sort(PluginDef.Sorter);
 
-        foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
+        var isDevModeEnabled = this.configuration.DevMode == true;
+
+        if (isDevModeEnabled)
         {
-            if (!loadLocation.IsEnabled)
-                continue;
-
-            var fileInfo = new FileInfo(loadLocation.Path);
-
-            if (!fileInfo.Exists)
+            foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
             {
-                Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
-                continue;
-            }
+                if (!loadLocation.IsEnabled)
+                    continue;
 
-            try
-            {
-                // Manifests are now required for devPlugins
-                var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
+                var fileInfo = new FileInfo(loadLocation.Path);
 
-                if (!manifestFile.Exists)
+                if (!fileInfo.Exists)
                 {
-                    Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
+                    Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
                     continue;
                 }
 
-                var manifest = LocalPluginManifest.Load(manifestFile);
-
-                if (manifest == null)
+                try
                 {
-                    Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
-                    continue;
-                }
+                    // Manifests are now required for devPlugins
+                    var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
 
-                if (manifest != null && manifest.InternalName.IsNullOrEmpty())
+                    if (!manifestFile.Exists)
+                    {
+                        Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
+                        continue;
+                    }
+
+                    var manifest = LocalPluginManifest.Load(manifestFile);
+
+                    if (manifest == null)
+                    {
+                        Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
+                        continue;
+                    }
+
+                    if (manifest != null && manifest.InternalName.IsNullOrEmpty())
+                    {
+                        Log.Error("InternalName for dll at {Path} was null", manifestFile.FullName);
+                        continue;
+                    }
+
+                    devPluginDefs.Add(new PluginDef(fileInfo, manifest, loadLocation));
+                }
+                catch (Exception ex)
                 {
-                    Log.Error("InternalName for dll at {Path} was null", manifestFile.FullName);
-                    continue;
+                    Log.Error(ex, "Could not load manifest for dev at {Directory}", fileInfo.FullName);
                 }
+            }
 
-                devPluginDefs.Add(new PluginDef(fileInfo, manifest, loadLocation));
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Could not load manifest for dev at {Directory}", fileInfo.FullName);
-            }
+            devPluginDefs.Sort(PluginDef.Sorter);
+
+            // Dev plugins should load first.
+            pluginDefs.InsertRange(0, devPluginDefs);
         }
-
-        devPluginDefs.Sort(PluginDef.Sorter);
-
-        // Dev plugins should load first.
-        pluginDefs.InsertRange(0, devPluginDefs);
 
         async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef, CancellationToken token)
         {
@@ -2053,28 +1958,6 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Reload the PluginMaster for a subset of repositories, filter, and notify if requested.
-    /// </summary>
-    /// <param name="subset">The repositories to refresh.</param>
-    /// <param name="notify">Whether to notify that available plugins have changed afterward.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    private async Task ReloadSubsetInternalAsync(IReadOnlyList<PluginRepository> subset, bool notify = true)
-    {
-        Log.Information("Reloading {Count} updated plugin repositories", subset.Count);
-
-        try
-        {
-            await Task.WhenAll(subset.Select(repo => repo.ReloadAsync()));
-            this.RefilterAvailablePlugins(notify);
-            this.HasLoadedRepos = true;
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Could not reload updated plugin repositories");
-        }
-    }
-
-    /// <summary>
     /// Reload the PluginMaster for each repo, filter, and event that the list has updated.
     /// </summary>
     /// <param name="repository">The repository to refresh, or null to refresh all repositories.</param>
@@ -2092,8 +1975,7 @@ internal class PluginManager : IInternalDisposableService
             }
             else
             {
-                var reposSnapshot = this.Repos;
-                await Task.WhenAll(reposSnapshot.Select(repo => repo.ReloadAsync()));
+                await Task.WhenAll(this.Repos.Select(repo => repo.ReloadAsync()));
             }
 
             Log.Information("Repos reloaded, now refiltering...");
@@ -2120,11 +2002,10 @@ internal class PluginManager : IInternalDisposableService
     {
         using var scope = this.pluginListLock.EnterScope();
 
-        var reposSnapshot = this.Repos;
         this.availablePluginsList.Clear();
         this.availablePluginsList.AddRange
         (
-            reposSnapshot
+            this.Repos
                 .SelectMany(repo => repo.PluginMaster)
                 .Where(this.IsManifestEligible)
                 .Where(IsManifestVisible)

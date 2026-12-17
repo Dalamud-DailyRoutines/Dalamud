@@ -41,7 +41,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 {
     private static readonly ModuleLog Log = ModuleLog.Create<DalamudConfiguration>();
 
-    private static readonly JsonSerializerSettings SerializerSettings = new()
+    internal static readonly JsonSerializerSettings SerializerSettings = new()
     {
         TypeNameHandling               = TypeNameHandling.All,
         TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
@@ -53,7 +53,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     private string? configPath;
 
     [JsonIgnore]
-    private volatile bool isSaveQueued;
+    private bool isSaveQueued;
 
     private Task? writeTask;
 
@@ -406,16 +406,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets the default UI preset.
     /// </summary>
     public PresetModel DefaultUiPreset { get; set; } = new();
-
-    /// <summary>
-    /// Gets or sets the authoritative CSS-token WebUI theme configuration.
-    /// </summary>
-    public WebUIThemeConfig? WebUITheme { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether Dalamud renders its built-in windows using legacy ImGui instead of WebUI.
-    /// </summary>
-    public bool UseLegacyUI { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the order of DTR elements, by title.
@@ -817,8 +807,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 }
             );
         }
-
-        this.WebUITheme?.Normalize();
 
         if (modified)
             this.QueueSave();

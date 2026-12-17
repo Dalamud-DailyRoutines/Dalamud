@@ -54,7 +54,6 @@ internal sealed class WebViewManager : IInternalDisposableService
     private float                lastThemeScale      = 1f;
     private float                lastThemeFontSize   = 13f;
     private object?              latestThemePayload;
-    private bool                 initialImGuiThemeSynced;
     private bool                 disposed;
 
     /// <summary>
@@ -221,8 +220,8 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (existing is not null)
             return existing;
 
-        var config = Service<DalamudConfiguration>.GetNullable();
-        var theme  = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
+        var config     = Service<DalamudConfiguration>.GetNullable();
+        var theme      = WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault);
         theme.Normalize();
         var scale      = Volatile.Read(ref lastThemeScale);
         var fontSize   = Volatile.Read(ref lastThemeFontSize);
@@ -718,15 +717,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         appliedThemeVersion = version;
 
         var config = Service<DalamudConfiguration>.GetNullable();
-
-        if (!initialImGuiThemeSynced && config is not null)
-        {
-            initialImGuiThemeSynced = true;
-            if (config.WebUITheme is { SyncToImGui: true } configuredTheme)
-                configuredTheme.ApplyToImGuiStyle();
-        }
-
-        var theme = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
+        var theme  = WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault);
         theme.Normalize();
 
         var scale    = MathF.Round(ImGuiHelpers.GlobalScale, 2);
