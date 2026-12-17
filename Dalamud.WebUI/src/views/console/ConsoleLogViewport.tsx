@@ -1,7 +1,7 @@
 import { Button, ScrollArea, Skeleton, SPRING_SNAPPY, cn } from '@dalamud-dr/ui';
 import { ArrowDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
+import { type KeyboardEvent, type RefObject } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import {
   LEVEL_BADGE,
@@ -9,6 +9,7 @@ import {
   ROW_CLASS,
   ROW_HEIGHT,
 } from './ConsoleTypes';
+import { type LogRange } from './LogSelection';
 
 function renderHighlightedText(text: string, regex: RegExp | null) {
   if (!regex || !text) return text;
@@ -58,16 +59,16 @@ interface ConsoleLogViewportProps {
   visStart: number;
   visEnd: number;
   rowLookup: Map<number, LogEntryDto>;
-  selectionRange: [number, number] | null;
+  selection: readonly LogRange[];
+  firstRowId: number;
   activeHighlightRegex: RegExp | null;
   pausedScroll: boolean;
   hostAutoScroll: boolean;
   scrollerRef: RefObject<HTMLDivElement | null>;
-  draggingAnchorRef: MutableRefObject<number | null>;
   onScroll: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
-  onRowClick: (idx: number, shiftKey: boolean) => void;
-  onSelectRange: (range: [number, number]) => void;
+  onBeginSelection: (idx: number, shiftKey: boolean) => void;
+  onExtendSelection: (idx: number) => void;
   onJumpToBottom: () => void;
 }
 
@@ -79,16 +80,16 @@ export function ConsoleLogViewport({
   visStart,
   visEnd,
   rowLookup,
-  selectionRange,
+  selection,
+  firstRowId,
   activeHighlightRegex,
   pausedScroll,
   hostAutoScroll,
   scrollerRef,
-  draggingAnchorRef,
   onScroll,
   onKeyDown,
-  onRowClick,
-  onSelectRange,
+  onBeginSelection,
+  onExtendSelection,
   onJumpToBottom,
 }: ConsoleLogViewportProps) {
   return (
@@ -101,7 +102,7 @@ export function ConsoleLogViewport({
         onKeyDown={onKeyDown}
         className={
           'min-h-0 flex-1 overflow-x-hidden bg-[color:var(--ui-surface-console)] ' +
-          'font-mono text-xs leading-[28px] outline-none select-text'
+          'font-mono text-xs leading-[28px] outline-none select-none'
         }
       >
         {!hasSnapshot ? (
@@ -123,8 +124,8 @@ export function ConsoleLogViewport({
             {Array.from({ length: Math.max(0, visEnd - visStart) }, (_, offset) => {
               const idx = visStart + offset;
               const entry = rowLookup.get(idx);
-              const selected =
-                selectionRange !== null && idx >= selectionRange[0] && idx <= selectionRange[1];
+              const rowId = firstRowId + idx;
+              const selected = selection.some(([start, end]) => start <= rowId && rowId < end);
 
               if (!entry) {
                 return (
@@ -149,17 +150,14 @@ export function ConsoleLogViewport({
                   data-log-index={idx}
                   style={{ top: idx * ROW_HEIGHT, height: ROW_HEIGHT }}
                   onPointerDown={(e) => {
-                    if (e.button === 0 && !e.shiftKey) {
-                      draggingAnchorRef.current = idx;
+                    if (e.button === 0) {
+                      scrollerRef.current?.focus({ preventScroll: true });
+                      onBeginSelection(idx, e.shiftKey);
                     }
                   }}
-                  onPointerEnter={() => {
-                    if (draggingAnchorRef.current !== null) {
-                      const anchor = draggingAnchorRef.current;
-                      onSelectRange([Math.min(anchor, idx), Math.max(anchor, idx)]);
-                    }
+                  onPointerEnter={(e) => {
+                    if (e.buttons & 1) onExtendSelection(idx);
                   }}
-                  onClick={(e) => onRowClick(idx, e.shiftKey)}
                   className={cn(
                     'absolute right-0 left-0 flex cursor-pointer items-center gap-2.5',
                     'border-b border-[color:var(--ui-border-subtle)] px-3 whitespace-nowrap',

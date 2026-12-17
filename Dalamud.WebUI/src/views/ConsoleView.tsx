@@ -19,6 +19,7 @@ import {
   RANGE_FETCH_SIZE,
   ROW_HEIGHT,
 } from './console/ConsoleTypes';
+import { type LogRange, selectRows } from './console/LogSelection';
 import { SourceFilterPopover } from './console/SourceFilterPopover';
 
 export function ConsoleView({ messages }: { messages: UIMessages }) {
@@ -30,7 +31,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
   const [pendingLimit, setPendingLimit] = useState(10000);
   const [selectedSource, setSelectedSource] = useState('DalamudInternal');
   const [pausedScroll, setPausedScroll] = useState(false);
-  const [selectionRange, setSelectionRange] = useState<[number, number] | null>(null);
+  const [selection, setSelection] = useState<LogRange[]>([]);
   const [copiedBanner, setCopiedBanner] = useState(false);
 
   const [commandText, setCommandText] = useState('');
@@ -46,13 +47,14 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const pendingFetchRef = useRef<number | null>(null);
   const anchorIndexRef = useRef<number | null>(null);
-  const draggingAnchorRef = useRef<number | null>(null);
+  const dragRef = useRef<{ anchor: number; base: LogRange[] } | null>(null);
   const lastVersionRef = useRef<number>(-1);
   const syncedExternalFilterRef = useRef<string>('');
   const syncedExternalHighlightRef = useRef<string>('');
   const copiedTimerRef = useRef<number | null>(null);
 
   const totalCount = snapshot?.totalCount ?? 0;
+  const firstRowId = snapshot?.firstRowId ?? 0;
   const rawCount = snapshot?.rawCount ?? 0;
   const minLevel = snapshot?.minLevel ?? 'Debug';
   const hostAutoScroll = snapshot?.autoScroll ?? true;
@@ -93,39 +95,32 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
   }, []);
 
   useEffect(() => {
-    const resolveLogIndex = (node: Node | null): number | null => {
-      const el = node instanceof Element ? node : node?.parentElement;
-      const row = el?.closest?.('[data-log-index]');
-      if (!row) return null;
-      const parsed = Number(row.getAttribute('data-log-index'));
-      return Number.isFinite(parsed) ? parsed : null;
-    };
-
-    const handleSelectionChange = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !scrollerRef.current) return;
-      const inScroller =
-        scrollerRef.current.contains(sel.anchorNode) ||
-        scrollerRef.current.contains(sel.focusNode);
-      if (!inScroller) return;
-      const a = resolveLogIndex(sel.anchorNode);
-      const b = resolveLogIndex(sel.focusNode);
-      if (a !== null && b !== null) setSelectionRange([Math.min(a, b), Math.max(a, b)]);
-      else if (a !== null) setSelectionRange([a, a]);
-      else if (b !== null) setSelectionRange([b, b]);
-    };
-
-    const handlePointerUp = () => {
-      draggingAnchorRef.current = null;
-    };
-
-    document.addEventListener('selectionchange', handleSelectionChange);
-    window.addEventListener('pointerup', handlePointerUp);
+    const stopDrag = () => { dragRef.current = null; };
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+    window.addEventListener('blur', stopDrag);
     return () => {
-      document.removeEventListener('selectionchange', handleSelectionChange);
-      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointerup', stopDrag);
+      window.removeEventListener('pointercancel', stopDrag);
+      window.removeEventListener('blur', stopDrag);
     };
   }, []);
+
+  useEffect(() => {
+    // The rolling log may evict rows while a selection is active.
+    if (anchorIndexRef.current !== null && anchorIndexRef.current < firstRowId) {
+      anchorIndexRef.current = null;
+      dragRef.current = null;
+    }
+    const trim = (rows: LogRange[]): LogRange[] => {
+      if (!rows.length || rows[0][0] >= firstRowId) return rows;
+      return rows
+        .filter(([, end]) => end > firstRowId)
+        .map(([start, end]) => [Math.max(firstRowId, start), end] as const);
+    };
+    if (dragRef.current) dragRef.current.base = trim(dragRef.current.base);
+    setSelection(trim);
+  }, [firstRowId]);
 
   const totalHeight = totalCount * ROW_HEIGHT;
   const visStart = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN_ROWS);
@@ -167,10 +162,10 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
         textHighlight: patch.textHighlight ?? highlightInput,
         minLevel: patch.minLevel ?? minLevel,
         showUncaughtExceptions: patch.showUncaughtExceptions ?? showUncaught,
-        pluginFilters: patch.pluginFilters ?? pluginFilters,
+        pluginFilters: patch.pluginFilters,
       });
     },
-    [filterInput, highlightInput, minLevel, showUncaught, pluginFilters],
+    [filterInput, highlightInput, minLevel, showUncaught],
   );
 
   useEffect(() => {
@@ -269,31 +264,41 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
     }, 1600);
   };
 
-  const handleRowClick = (idx: number, shiftKey: boolean) => {
-    if (shiftKey && anchorIndexRef.current !== null) {
-      const a = Math.min(anchorIndexRef.current, idx);
-      const b = Math.max(anchorIndexRef.current, idx);
-      setSelectionRange([a, b]);
-      return;
-    }
-    anchorIndexRef.current = idx;
-    setSelectionRange((prev) => (prev && prev[0] === idx && prev[1] === idx ? null : [idx, idx]));
+  const clearSelection = () => {
+    dragRef.current = null;
+    anchorIndexRef.current = null;
+    setSelection([]);
   };
 
-  const copyRange = async (start: number, count: number) => {
-    const res = await invokeSafe<{ copied?: number }>('console.copyLines', { start, count });
+  const beginSelection = (index: number, shift: boolean) => {
+    const row = firstRowId + index;
+    const anchor = shift ? anchorIndexRef.current ?? row : row;
+    anchorIndexRef.current = anchor;
+    dragRef.current = { anchor, base: selection };
+    setSelection(selectRows(selection, anchor, row, !shift));
+  };
+
+  const extendSelection = (index: number) => {
+    const drag = dragRef.current;
+    if (drag) setSelection(selectRows(drag.base, drag.anchor, firstRowId + index, false));
+  };
+
+  const copyLines = async () => {
+    const payload = selection.length
+      ? { ranges: selection }
+      : { start: Math.max(0, totalCount - 5000), count: Math.min(5000, totalCount) };
+    const res = await invokeSafe<{ copied?: number }>('console.copyLines', payload);
     if ((res?.copied ?? 0) > 0) flashCopied();
   };
 
   const handleViewportKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
-      setSelectionRange(null);
-      window.getSelection()?.removeAllRanges();
+      clearSelection();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectionRange) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selection.length) {
       e.preventDefault();
-      void copyRange(selectionRange[0], selectionRange[1] - selectionRange[0] + 1);
+      void copyLines();
     }
   };
 
@@ -356,7 +361,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
     }
   };
 
-  const selectedCount = selectionRange ? selectionRange[1] - selectionRange[0] + 1 : 0;
+  const selectedCount = selection.reduce((count, [start, end]) => count + end - start, 0);
 
   const headerOverflow = (
     <>
@@ -432,11 +437,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
               variant="secondary"
               size="sm"
               aria-label={selectedCount > 0 ? t.copySelected : t.copyAll}
-              onClick={() =>
-                selectedCount > 0 && selectionRange
-                  ? void copyRange(selectionRange[0], selectedCount)
-                  : void copyRange(Math.max(0, totalCount - 5000), Math.min(5000, totalCount))
-              }
+              onClick={() => void copyLines()}
             >
               {copiedBanner ? (
                 <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -454,7 +455,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
               size="sm"
               aria-label={t.clear}
               onClick={() => {
-                setSelectionRange(null);
+                clearSelection();
                 void invokeSafe('console.clear');
               }}
             >
@@ -528,16 +529,16 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
         visStart={visStart}
         visEnd={visEnd}
         rowLookup={rowLookup}
-        selectionRange={selectionRange}
+        selection={selection}
+        firstRowId={firstRowId}
         activeHighlightRegex={activeHighlightRegex}
         pausedScroll={pausedScroll}
         hostAutoScroll={hostAutoScroll}
         scrollerRef={scrollerRef}
-        draggingAnchorRef={draggingAnchorRef}
         onScroll={handleScroll}
         onKeyDown={handleViewportKeyDown}
-        onRowClick={handleRowClick}
-        onSelectRange={setSelectionRange}
+        onBeginSelection={beginSelection}
+        onExtendSelection={extendSelection}
         onJumpToBottom={jumpToBottom}
       />
 
