@@ -315,7 +315,7 @@ internal sealed class HubPluginsService
         }
     }
 
-    public async Task UninstallPluginAsync(string workingIdText, bool deleteConfig)
+    public async Task UninstallPluginAsync(string workingIdText, bool deleteConfig, bool deleteDevDll)
     {
         if (!this.busyTracker.TryBegin("uninstall", workingIdText))
             return;
@@ -329,6 +329,12 @@ internal sealed class HubPluginsService
             var plugin = HubPluginCatalogBuilder.FindInstalledByWorkingId(pluginManager, wid)
                          ?? throw new InvalidOperationException("Plugin not found.");
 
+            if (deleteDevDll != plugin.IsDev)
+                throw new InvalidOperationException("插件类型与删除请求不符，请重新确认。");
+
+            if (plugin.IsDev && plugin.IsLoaded)
+                throw new InvalidOperationException("请先禁用开发插件再删除 DLL。");
+
             if (plugin.State is PluginState.Loaded or PluginState.LoadError)
                 await plugin.UnloadAsync();
 
@@ -336,12 +342,19 @@ internal sealed class HubPluginsService
                 plugin is not { State: PluginState.DependencyResolutionFailed, HasEverStartedLoad: false })
                 throw new InvalidOperationException($"无法卸载 {plugin.Name}，当前状态为 {plugin.State}。");
 
-            if (deleteConfig)
-                await pluginManager.DeleteConfigurationAsync(plugin);
+            if (plugin is LocalDevPlugin devPlugin)
+            {
+                // Developer DLLs live outside the install directory scanned by startup cleanup.
+                devPlugin.DllFile.Delete();
+                devPlugin.DisableReloading();
+            }
+            else
+            {
+                if (deleteConfig)
+                    await pluginManager.DeleteConfigurationAsync(plugin);
 
-            // Startup cleanup only manages regular installs. Leave developer files untouched.
-            if (!plugin.IsDev)
                 plugin.ScheduleDeletion();
+            }
 
             pluginManager.RemovePlugin(plugin);
             this.busyTracker.End(null);

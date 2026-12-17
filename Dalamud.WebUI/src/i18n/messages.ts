@@ -71,6 +71,9 @@ export interface UIMessages {
       reload: string;
       uninstall: string;
       confirmUninstall: string;
+      deleteDevDll: string;
+      confirmDeleteDevDll: string;
+      disableBeforeDeleteDevDll: string;
       resetConfig: string;
       openDir: string;
       openConfigFile: string;
@@ -567,6 +570,9 @@ export const MESSAGES: UIMessages = {
       reload: '重载',
       uninstall: '卸载',
       confirmUninstall: '确认卸载',
+      deleteDevDll: '删除 DLL',
+      confirmDeleteDevDll: '确认删除 DLL',
+      disableBeforeDeleteDevDll: '请先禁用再删除 DLL',
       resetConfig: '重置配置',
       openDir: '打开目录',
       openConfigFile: '配置文件',
