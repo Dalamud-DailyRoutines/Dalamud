@@ -161,21 +161,49 @@
         </ItemGroup>
     </Target>
 
+    <PropertyGroup>
+        <WebUIRoot>..\Dalamud.WebUI\</WebUIRoot>
+    </PropertyGroup>
+
     <ItemGroup>
       <None Remove="licenses.txt" />
       <Content Include="licenses.txt">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </Content>
-      <Content Include="..\Dalamud.WebUI\UIRoot\**\*" Condition="Exists('..\Dalamud.WebUI\UIRoot\index.html')">
-        <Link>webui\%(RecursiveDir)%(Filename)%(Extension)</Link>
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      </Content>
       <None Remove="Interface\ImGuiBackend\Renderers\gaussian.hlsl" />
       <None Remove="Interface\ImGuiBackend\Renderers\fullscreen-quad.hlsl.bytes" />
+      <_WebUIInputFiles Include="$(WebUIRoot)index.html" />
+      <_WebUIInputFiles Include="$(WebUIRoot)package.json" />
+      <_WebUIInputFiles Include="$(WebUIRoot)tsconfig.json" />
+      <_WebUIInputFiles Include="$(WebUIRoot)vite.config.ts" />
+      <_WebUIInputFiles Include="$(WebUIRoot)src\**\*" />
     </ItemGroup>
 
-    <Target Name="_WarnMissingWebUIAssets" BeforeTargets="ResolveReferences" Condition="!Exists('..\Dalamud.WebUI\UIRoot\index.html')">
-        <Warning Text="Dalamud.WebUI assets (..\Dalamud.WebUI\UIRoot\index.html) are missing; WebUI windows will fall back to Legacy ImGui unless built or DALAMUD_WEBUI_DEV_URL is set." />
+    <Target Name="_RestoreWebUI"
+            Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' != 'false' And '$(SkipWebUIBuild)' != 'true'"
+            Inputs="$(WebUIRoot)package-lock.json"
+            Outputs="$(WebUIRoot)node_modules\.package-lock.json">
+        <Exec Command="npm ci" WorkingDirectory="$(WebUIRoot)" />
+    </Target>
+
+    <Target Name="_BuildWebUI"
+            DependsOnTargets="_RestoreWebUI"
+            Condition="'$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' != 'false' And '$(SkipWebUIBuild)' != 'true'"
+            Inputs="@(_WebUIInputFiles);$(WebUIRoot)node_modules\.package-lock.json"
+            Outputs="$(WebUIRoot)UIRoot\index.html">
+        <Exec Command="npm run build" WorkingDirectory="$(WebUIRoot)" />
+        <RemoveDir Directories="$(OutDir)webui" Condition="Exists('$(OutDir)webui')" />
+    </Target>
+
+    <Target Name="_IncludeWebUIAssets"
+            BeforeTargets="GetCopyToOutputDirectoryItems"
+            DependsOnTargets="_BuildWebUI">
+        <ItemGroup Condition="Exists('$(WebUIRoot)UIRoot\index.html')">
+            <_WebUIAssetFiles Include="$(WebUIRoot)UIRoot\**\*" />
+            <ContentWithTargetPath Include="@(_WebUIAssetFiles)"
+                                   CopyToOutputDirectory="PreserveNewest"
+                                   TargetPath="webui\%(RecursiveDir)%(Filename)%(Extension)" />
+        </ItemGroup>
     </Target>
 
     <ItemGroup>
