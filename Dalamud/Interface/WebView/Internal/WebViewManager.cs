@@ -7,7 +7,6 @@ using System.Threading;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.ClientState.Keys;
-using Dalamud.Hooking.WndProcHook;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
@@ -31,8 +30,6 @@ internal sealed class WebViewManager : IInternalDisposableService
 {
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewManager>();
 
-    private readonly WndProcHookManager         wndProcHookManager;
-    private readonly DalamudIme                 ime;
     private readonly KeyState                   keyState;
     private readonly WebViewCEFClient           cefClient;
     private readonly WebViewStreamStore         streamStore         = new();
@@ -62,35 +59,20 @@ internal sealed class WebViewManager : IInternalDisposableService
     ///     Initializes a new instance of the <see cref="WebViewManager" /> class.
     /// </summary>
     /// <param name="dalamud">Core Dalamud instance for config/runtime path lookup.</param>
-    /// <param name="wndProcHookManager">WndProc hook manager for IME and key routing.</param>
-    /// <param name="ime">Input method service for the focused web document.</param>
     /// <param name="keyState">Game keys to release when keyboard input moves to a WebView.</param>
     [ServiceManager.ServiceConstructor]
-    private WebViewManager
-    (
-        Dalamud            dalamud,
-        WndProcHookManager wndProcHookManager,
-        DalamudIme         ime,
-        KeyState           keyState
-    )
+    private WebViewManager(Dalamud dalamud, KeyState keyState)
     {
-        this.wndProcHookManager = wndProcHookManager;
-        this.ime                = ime;
-        this.keyState           = keyState;
+        this.keyState = keyState;
 
         var configRoot   = Path.GetDirectoryName(dalamud.StartInfo.ConfigurationPath)      ?? dalamud.StartInfo.TempDirectory    ?? Path.GetTempPath();
         var loaderFolder = Path.GetDirectoryName(typeof(WebViewManager).Assembly.Location) ?? dalamud.StartInfo.WorkingDirectory ?? string.Empty;
 
-        cefClient                          =  new WebViewCEFClient(configRoot, loaderFolder);
-        this.wndProcHookManager.PreWndProc += OnPreWndProc;
-        this.ime.SetExternalTargetProvider(() => ActiveIMETarget);
+        cefClient = new WebViewCEFClient(configRoot, loaderFolder);
     }
 
-    /// <summary>Gets the active external IME target when a WebView owns input focus.</summary>
-    public IExternalIMETarget? ActiveIMETarget =>
-        !disposed && focusedInGameWindow is { WantsTextInput: true } win ?
-            win :
-            null;
+    /// <summary>Gets the window that currently owns WebView keyboard input.</summary>
+    internal WebViewInGameWindow? FocusedWindow => disposed ? null : focusedInGameWindow;
 
     /// <inheritdoc />
     void IInternalDisposableService.DisposeService()
@@ -99,9 +81,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             return;
 
         disposed = true;
-        ime.SetExternalTargetProvider(null);
-        wndProcHookManager.PreWndProc -= OnPreWndProc;
-        focusedInGameWindow           =  null;
+        focusedInGameWindow = null;
 
         List<IDisposable> toDispose;
 
@@ -885,37 +865,5 @@ internal sealed class WebViewManager : IInternalDisposableService
             return 60;
 
         return Math.Clamp((int)devMode.dmDisplayFrequency, 30, 240);
-    }
-
-    private void OnPreWndProc(WndProcEventArgs args)
-    {
-        if (disposed || args.SuppressCall)
-            return;
-
-        var focusedWin = focusedInGameWindow;
-        if (focusedWin is null)
-            return;
-
-        if (!focusedWin.HasWebFocus)
-        {
-            focusedWin.ClearWebFocusAndIME();
-            return;
-        }
-
-        // Let Windows IME consume VK_PROCESSKEY and candidate selection keys without leaking to DOM.
-        if ((int)args.WParam == VK.VK_PROCESSKEY || ime.IsComposingExternal)
-            return;
-
-        switch (args.Message)
-        {
-            case WM.WM_KEYDOWN:
-            case WM.WM_KEYUP:
-            case WM.WM_SYSKEYDOWN:
-            case WM.WM_SYSKEYUP:
-            case WM.WM_CHAR:
-                focusedWin.Surface.ForwardKeyEvent(args.Message, args.WParam.Value, args.LParam.Value);
-                args.SuppressCall = true;
-                return;
-        }
     }
 }
