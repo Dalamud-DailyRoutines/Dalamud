@@ -1,18 +1,10 @@
 import { Separator, cn } from '@dalamud-dr/ui';
 import { Check, ChevronRight } from 'lucide-react';
-import { useDalamudChannel, useDalamudWindowVisibility } from '@dalamud-dr/webview/react';
+import { useDalamudWindowVisibility } from '@dalamud-dr/webview/react';
 import { type Ref, useEffect, useState } from 'react';
 import { invokeSafe } from '@/utils/bridge';
 import { type UIMessages } from '@/i18n/messages';
 import { type DevBarState, type MenuKey } from './DevBarTypes';
-
-export function DevBarFrame() {
-  const frame = useDalamudChannel<number>('devbar.frame', {
-    transport: 'stream',
-    decode: (view) => Number(view.getBigUint64(0, true)),
-  });
-  return <>#{frame === undefined ? '------' : String(frame).padStart(6, '0')}</>;
-}
 
 function LoadedPluginCount() {
   const [count, setCount] = useState<number>();
@@ -216,7 +208,7 @@ export function DevBarMenuContent({
         {state.showDevBarInfo && state.stats && (
           <div className="space-y-1 break-words px-2.5 py-1.5 font-mono text-xs tabular-nums text-[color:var(--ui-text-muted)]">
             <div>{state.branch} · {state.version}</div>
-            <div><DevBarFrame /> · {Math.round(state.stats.fps)} fps</div>
+            <div>#{state.stats.frameText} · {Math.round(state.stats.fps)} fps</div>
             <div>{t.status.memory} {state.stats.managedMemoryText}</div>
             <div>{t.status.vram} {state.stats.videoMemoryText}</div>
           </div>

@@ -21,6 +21,7 @@ export interface DevBarState {
   readonly imguiMetricsWindow: boolean;
   readonly gameUiHidden: boolean;
   readonly stats: {
+    readonly frameText: string;
     readonly fps: number;
     readonly managedMemoryText: string;
     readonly videoMemoryText: string;

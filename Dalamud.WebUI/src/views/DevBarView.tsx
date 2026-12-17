@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
-import { DevBarFrame, DevBarMenuContent } from './devbar/DevBarMenuContent';
+import { DevBarMenuContent } from './devbar/DevBarMenuContent';
 import { DevBarSubmenu } from './devbar/DevBarSubmenu';
 import { type DevBarState, type FlyoutPos, type MenuKey } from './devbar/DevBarTypes';
 import { useSubmenuHoverIntent } from './devbar/useSubmenuHoverIntent';
@@ -210,7 +210,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
                 {state.version}
               </span>
               <span className="hidden @min-[28rem]:inline font-mono tabular-nums text-[color:var(--ui-text-muted)]">
-                <DevBarFrame />
+                #{state.stats.frameText}
               </span>
               <span className="shrink-0 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {Math.round(state.stats.fps)} fps
