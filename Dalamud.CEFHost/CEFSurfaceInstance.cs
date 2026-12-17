@@ -809,7 +809,8 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
                 out var validW,
                 out var validH,
                 out _,
-                out var copyMs
+                out var copyMs,
+                out var copyTimedOut
             );
 
             if (!this.loggedAccel)
@@ -824,7 +825,13 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             }
 
             if (!ok)
+            {
+                // A frame whose copy did not finish in time is dropped. CEF only repaints when content changes, so
+                // without this a static page would stay blank or stale until its next change: ask for a fresh frame.
+                if (copyTimedOut)
+                    this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
                 return;
+            }
 
             this.emitEvent
             (

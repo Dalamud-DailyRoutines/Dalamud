@@ -24,14 +24,27 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
     private const int ShrinkThreshold = 512;
     private const int MaxDimension    = 4096;
 
+    // How long a paint callback may block waiting for its copy. A copy that misses this is not presented; the surface
+    // asks CEF for a fresh frame instead (see CEFSurfaceInstance.HandleAcceleratedPaint).
+    private const int CopyWaitTimeoutMs = 16;
+
     private readonly Lock                                 gpuLock  = new();
     private readonly Dictionary<string, SurfaceSwapChain> surfaces = new(StringComparer.Ordinal);
 
-    private ComPtr<ID3D11Device>        device;
-    private ComPtr<ID3D11Device1>       device1;
-    private ComPtr<ID3D11DeviceContext> context;
-    private ComPtr<ID3D11Query>         copyFenceQuery;
-    private bool                        disposed;
+    private ComPtr<ID3D11Device>         device;
+    private ComPtr<ID3D11Device1>        device1;
+    private ComPtr<ID3D11DeviceContext>  context;
+    private ComPtr<ID3D11Query>          copyFenceQuery;
+    private ComPtr<ID3D11DeviceContext4> context4;
+    private ComPtr<ID3D11Fence>          copyFence;
+    private HANDLE                       copyFenceEvent;
+    private ulong                        copyFenceValue;
+    private bool                         disposed;
+
+    private int    copyWaitCount;
+    private int    copyWaitTimeouts;
+    private double copyWaitMaxMs;
+    private long   copyWaitWindowStart = Stopwatch.GetTimestamp();
 
     /// <summary>
     /// Initializes the D3D11 hardware device and immediate context.
@@ -69,11 +82,12 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
             Query     = D3D11_QUERY.D3D11_QUERY_EVENT,
             MiscFlags = 0
         };
-        var qHr = this.device.Get()->CreateQuery(&qDesc, this.copyFenceQuery.GetAddressOf());
+        var qHr      = this.device.Get()->CreateQuery(&qDesc, this.copyFenceQuery.GetAddressOf());
+        var hasFence = this.TryCreateCopyFence();
         Program.Log
         (
             $"d3d11.init ok level={chosenLevel} device1Hr=0x{hr1.Value:X8} " +
-            $"hasDevice1={this.device1.Get() != null} queryHr=0x{qHr.Value:X8}"
+            $"hasDevice1={this.device1.Get() != null} queryHr=0x{qHr.Value:X8} fence={hasFence}"
         );
     }
 
@@ -144,7 +158,8 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         out int    validW,
         out int    validH,
         out bool   handlesChanged,
-        out double copyMs
+        out double copyMs,
+        out bool   copyTimedOut
     )
     {
         slotIndex      = 0;
@@ -156,6 +171,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         validH         = 0;
         handlesChanged = false;
         copyMs         = 0.0;
+        copyTimedOut   = false;
 
         if (this.disposed || cefSharedHandle == 0 || width <= 0 || height <= 0)
             return false;
@@ -206,7 +222,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
                 0,
                 &srcBox
             );
-            if (!this.WaitForCopyCompletion())
+            if (!this.WaitForCopyCompletion(out copyTimedOut))
                 return false;
 
             chain.NextSlot = slot == 0 ?
@@ -290,7 +306,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
                 (uint)(width * 4),
                 0
             );
-            if (!this.WaitForCopyCompletion())
+            if (!this.WaitForCopyCompletion(out _))
                 return false;
 
             chain.NextSlot = slot == 0 ?
@@ -331,6 +347,14 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
                 chain.Release();
 
             this.surfaces.Clear();
+            this.copyFence.Reset();
+            this.context4.Reset();
+            if (this.copyFenceEvent != HANDLE.NULL)
+            {
+                TerraFX.Interop.Windows.Windows.CloseHandle(this.copyFenceEvent);
+                this.copyFenceEvent = HANDLE.NULL;
+            }
+
             this.copyFenceQuery.Reset();
             this.context.Reset();
             this.device1.Reset();
@@ -338,8 +362,87 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         }
     }
 
-    private bool WaitForCopyCompletion()
+    private bool TryCreateCopyFence()
     {
+        // ID3D11Fence (Windows 10 1703+): lets the wait block on an event that fires exactly when the copy is done,
+        // instead of spinning on GetData (which burns a core and, in background processes, oversleeps to the 15.6 ms tick).
+        using var device5 = default(ComPtr<ID3D11Device5>);
+        var       iidDev5 = typeof(ID3D11Device5).GUID;
+        var       iidCtx4 = typeof(ID3D11DeviceContext4).GUID;
+        var       iidFnc  = typeof(ID3D11Fence).GUID;
+
+        if (this.device.Get()->QueryInterface(&iidDev5, (void**)device5.GetAddressOf()).FAILED ||
+            this.context.Get()->QueryInterface(&iidCtx4, (void**)this.context4.GetAddressOf()).FAILED ||
+            device5.Get()->CreateFence(0, D3D11_FENCE_FLAG.D3D11_FENCE_FLAG_NONE, &iidFnc, (void**)this.copyFence.GetAddressOf()).FAILED)
+        {
+            this.context4.Reset();
+            this.copyFence.Reset();
+            return false;
+        }
+
+        this.copyFenceEvent = TerraFX.Interop.Windows.Windows.CreateEventW(null, BOOL.FALSE, BOOL.FALSE, null);
+        if (this.copyFenceEvent != HANDLE.NULL)
+            return true;
+
+        this.context4.Reset();
+        this.copyFence.Reset();
+        return false;
+    }
+
+    private bool WaitForCopyCompletion(out bool timedOut)
+    {
+        timedOut = false;
+        var  start = Stopwatch.GetTimestamp();
+        bool ok;
+
+        if (this.copyFence.Get() != null)
+            ok = this.WaitOnFence(out timedOut);
+        else
+            ok = this.WaitOnQuery(out timedOut);
+
+        this.RecordCopyWait(Stopwatch.GetElapsedTime(start).TotalMilliseconds, timedOut);
+        return ok;
+    }
+
+    private bool WaitOnFence(out bool timedOut)
+    {
+        timedOut = false;
+        var fence = this.copyFence.Get();
+        var value = ++this.copyFenceValue;
+
+        if (this.context4.Get()->Signal(fence, value).FAILED)
+            return this.WaitOnQuery(out timedOut);
+
+        this.context.Get()->Flush();
+
+        var deadline = Stopwatch.GetTimestamp() + (long)(CopyWaitTimeoutMs * (Stopwatch.Frequency / 1000.0));
+
+        while (true)
+        {
+            var completed = fence->GetCompletedValue();
+            if (completed == ulong.MaxValue) // device removed
+                return false;
+            if (completed >= value)
+                return true;
+
+            var remainingMs = (deadline - Stopwatch.GetTimestamp()) * 1000 / Stopwatch.Frequency;
+            if (remainingMs <= 0)
+            {
+                timedOut = true;
+                return false;
+            }
+
+            // The event is auto-reset and may still carry a signal from an earlier, timed-out value: re-check after waking.
+            if (fence->SetEventOnCompletion(value, this.copyFenceEvent).FAILED)
+                return this.WaitOnQuery(out timedOut);
+
+            _ = TerraFX.Interop.Windows.Windows.WaitForSingleObject(this.copyFenceEvent, (uint)Math.Max(1, remainingMs));
+        }
+    }
+
+    private bool WaitOnQuery(out bool timedOut)
+    {
+        timedOut = false;
         var query = this.copyFenceQuery.Get();
 
         if (query == null)
@@ -354,7 +457,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         uint done      = 0;
         var  waitStart = Stopwatch.GetTimestamp();
 
-        while (Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < 8.0)
+        while (Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < CopyWaitTimeoutMs)
         {
             var hr = this.context.Get()->GetData((ID3D11Asynchronous*)query, &done, sizeof(uint), 0);
 
@@ -369,7 +472,35 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
             Thread.SpinWait(64);
         }
 
+        timedOut = true;
         return false;
+    }
+
+    private void RecordCopyWait(double ms, bool timedOut)
+    {
+        // Called under gpuLock. Timeouts used to be silent; log a summary at most every 5 s, only when there were any.
+        this.copyWaitCount++;
+        if (timedOut)
+            this.copyWaitTimeouts++;
+        if (ms > this.copyWaitMaxMs)
+            this.copyWaitMaxMs = ms;
+
+        if (Stopwatch.GetElapsedTime(this.copyWaitWindowStart).TotalSeconds < 5)
+            return;
+
+        if (this.copyWaitTimeouts > 0)
+        {
+            Program.Log
+            (
+                $"d3d11.copyWait {this.copyWaitTimeouts}/{this.copyWaitCount} timed out (>{CopyWaitTimeoutMs} ms) " +
+                $"in the last 5 s, max wait {this.copyWaitMaxMs:F1} ms; affected surfaces asked CEF to repaint"
+            );
+        }
+
+        this.copyWaitCount       = 0;
+        this.copyWaitTimeouts    = 0;
+        this.copyWaitMaxMs       = 0;
+        this.copyWaitWindowStart = Stopwatch.GetTimestamp();
     }
 
     private bool EnsureSurfaceSlotsLocked
