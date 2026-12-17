@@ -50,6 +50,9 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
     private readonly IConsoleVariable<bool> showTsm;
     private readonly bool hasWebTitleMenu;
+    private readonly InterfaceManager interfaceManager;
+
+    private bool restoreCursorOverride;
 
     private InOutCubic? fadeOutEasing;
 
@@ -67,6 +70,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     /// <param name="gameGui">An instance of <see cref="GameGui"/>.</param>
     /// <param name="showTsm">The shared title screen menu console variable.</param>
     /// <param name="addonLifecycle">An instance of <see cref="AddonLifecycle"/>.</param>
+    /// <param name="interfaceManager">Controls the game cursor override.</param>
     /// <param name="hasWebTitleMenu">Whether the WebUI title screen menu was created.</param>
     public TitleScreenMenuWindow(
         ClientState clientState,
@@ -78,6 +82,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
         TitleScreenMenu titleScreenMenu,
         IConsoleVariable<bool> showTsm,
         AddonLifecycle addonLifecycle,
+        InterfaceManager interfaceManager,
         bool hasWebTitleMenu)
         : base(
             "TitleScreenMenuOverlay",
@@ -87,6 +92,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     {
         this.showTsm = showTsm;
         this.hasWebTitleMenu = hasWebTitleMenu;
+        this.interfaceManager = interfaceManager;
 
         this.clientState = clientState;
         this.configuration = configuration;
@@ -137,7 +143,14 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public bool AllowDrawing { get; set; } = true;
 
     /// <inheritdoc/>
-    public void Dispose() => this.scopedFinalizer.Dispose();
+    public void Dispose()
+    {
+        this.RestoreCursorOverride();
+        this.scopedFinalizer.Dispose();
+    }
+
+    /// <inheritdoc/>
+    public override void OnClose() => this.RestoreCursorOverride();
 
     /// <inheritdoc/>
     public override void PreDraw()
@@ -162,7 +175,10 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public override void Draw()
     {
         if (!this.AllowDrawing || !this.showTsm.Value)
+        {
+            this.RestoreCursorOverride();
             return;
+        }
 
         var scale = ImGui.GetIO().FontGlobalScale;
         var entries = this.titleScreenMenu.PluginEntries;
@@ -171,7 +187,15 @@ internal class TitleScreenMenuWindow : Window, IDisposable
             ImGuiHoveredFlags.RootAndChildWindows |
             ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
 
-        Service<InterfaceManager>.Get().OverrideGameCursor = !hovered;
+        if (!hovered)
+        {
+            this.RestoreCursorOverride();
+        }
+        else if (this.interfaceManager.OverrideGameCursor)
+        {
+            this.interfaceManager.OverrideGameCursor = false;
+            this.restoreCursorOverride = true;
+        }
 
         switch (this.state)
         {
@@ -456,19 +480,26 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
     private void FrameworkOnUpdate(IFramework unused)
     {
-        this.IsOpen = !this.clientState.IsLoggedIn;
+        this.IsOpen = !this.clientState.IsLoggedIn &&
+                      (!this.hasWebTitleMenu || this.configuration.UseLegacyUI) &&
+                      this.configuration.ShowTsm &&
+                      this.showTsm.Value &&
+                      this.AllowDrawing &&
+                      !this.gameGui.GameUiHidden &&
+                      TitleScreenMenuVisibility.IsReady(this.gameGui);
 
-        if (!this.configuration.ShowTsm || (this.hasWebTitleMenu && !this.configuration.UseLegacyUI))
-            this.IsOpen = false;
-
+        // The window system skips drawing entirely while the game UI is hidden.
         if (!this.IsOpen)
+            this.RestoreCursorOverride();
+    }
+
+    private void RestoreCursorOverride()
+    {
+        if (!this.restoreCursorOverride)
             return;
 
-        var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
-        var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);
-        var titleDcWorldMap = this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1);
-        if (!charaMake.IsNull || !charaSelect.IsNull || !titleDcWorldMap.IsNull)
-            this.IsOpen = false;
+        this.interfaceManager.OverrideGameCursor = true;
+        this.restoreCursorOverride = false;
     }
 
     private void TitleScreenMenuEntryListChange() => this.privateAtlas.BuildFontsAsync();

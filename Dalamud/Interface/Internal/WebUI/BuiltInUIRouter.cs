@@ -152,6 +152,7 @@ internal sealed class BuiltInUIRouter : IDisposable
                 services.TitleScreenMenu,
                 showTsm,
                 services.AddonLifecycle,
+                interfaceManager,
                 hasWebTitleMenu: this.titleMenuWindow is not null
             )
             {

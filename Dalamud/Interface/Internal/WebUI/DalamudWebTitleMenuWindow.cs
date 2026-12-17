@@ -18,14 +18,12 @@ using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 
-using FFXIVClientStructs.FFXIV.Component.GUI;
-
 namespace Dalamud.Interface.Internal.WebUI;
 
 /// <summary>
 /// Built-in WebView Title Screen Menu (<c>#titlemenu</c>) replacing <see cref="Windows.TitleScreenMenuWindow"/>.
 /// </summary>
-internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
+internal sealed class DalamudWebTitleMenuWindow : IDisposable
 {
     private static readonly long PushIntervalTicks = Stopwatch.Frequency / 2;
 
@@ -93,7 +91,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
                          !this.configuration.UseLegacyUI &&
                          this.configuration.ShowTsm &&
                          this.showTsm.Value &&
-                         this.IsTitleMenuReady();
+                         TitleScreenMenuVisibility.IsReady(this.gameGui);
 
         if (!shouldShow)
         {
@@ -127,30 +125,6 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
     }
 
     internal void SyncCoreContext() => this.PushLanguageContext();
-
-    private bool IsTitleMenuReady()
-    {
-        if (!this.gameGui.GetAddonByName("CharaSelect"u8, 1).IsNull ||
-            !this.gameGui.GetAddonByName("CharaMake"u8, 1).IsNull ||
-            !this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1).IsNull)
-        {
-            return false;
-        }
-
-        if (this.IsAddonVisible("Logo") || this.IsAddonVisible("TitleConnect") || this.IsAddonVisible("NowLoading"))
-            return false;
-
-        var ptr   = this.gameGui.GetAddonByName("_TitleMenu", 1);
-        var addon = (AtkUnitBase*)ptr.Address;
-        return addon != null && addon->IsVisible && addon->IsReady;
-    }
-
-    private bool IsAddonVisible(string name)
-    {
-        var ptr   = this.gameGui.GetAddonByName(name, 1);
-        var addon = (AtkUnitBase*)ptr.Address;
-        return addon != null && addon->IsVisible;
-    }
 
     private bool EnsureWindowCreated()
     {
