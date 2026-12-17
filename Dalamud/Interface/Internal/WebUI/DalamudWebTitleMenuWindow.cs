@@ -190,30 +190,6 @@ internal sealed class DalamudWebTitleMenuWindow : IDisposable
 
             return new { ok = true };
         });
-
-        bridge.RegisterCommand("titlemenu.openHub", _ =>
-        {
-            this.framework.RunOnTick(() => Service<DalamudInterface>.GetNullable()?.OpenPluginInstaller());
-            return new { ok = true };
-        });
-
-        bridge.RegisterCommand("titlemenu.openSettings", _ =>
-        {
-            this.framework.RunOnTick(() => Service<DalamudInterface>.GetNullable()?.OpenSettings());
-            return new { ok = true };
-        });
-
-        bridge.RegisterCommand("titlemenu.openLog", _ =>
-        {
-            this.framework.RunOnTick(() => Service<DalamudInterface>.GetNullable()?.OpenLogWindow());
-            return new { ok = true };
-        });
-
-        bridge.RegisterCommand("titlemenu.openDiagnostics", _ =>
-        {
-            this.framework.RunOnTick(() => Service<DalamudInterface>.GetNullable()?.OpenPluginStats());
-            return new { ok = true };
-        });
     }
 
     private void PushState(IWebWindow win, bool force)

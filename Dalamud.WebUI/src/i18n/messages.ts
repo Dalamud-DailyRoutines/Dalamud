@@ -517,11 +517,6 @@ export interface UIMessages {
   titlemenu: {
     badgeTitle: string;
     loadedLabel: string;
-    openHub: string;
-    openSettings: string;
-    openLog: string;
-    openDiagnostics: string;
-    entriesTitle: string;
     noEntries: string;
   };
 }
@@ -1046,11 +1041,6 @@ export const MESSAGES: UIMessages = {
   titlemenu: {
     badgeTitle: 'Dalamud',
     loadedLabel: '个已加载插件',
-    openHub: '插件',
-    openSettings: '设置',
-    openLog: '控制台',
-    openDiagnostics: '诊断',
-    entriesTitle: '标题栏扩展入口',
     noEntries: '暂无其他插件注册标题栏入口。',
   },
 };
