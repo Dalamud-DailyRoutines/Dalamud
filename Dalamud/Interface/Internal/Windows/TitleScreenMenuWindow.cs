@@ -52,6 +52,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     private readonly bool hasWebTitleMenu;
     private readonly InterfaceManager interfaceManager;
 
+    private volatile bool fontRebuildPending;
     private bool restoreCursorOverride;
 
     private InOutCubic? fadeOutEasing;
@@ -182,6 +183,14 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
         var scale = ImGui.GetIO().FontGlobalScale;
         var entries = this.titleScreenMenu.PluginEntries;
+
+        if (this.fontRebuildPending && entries.Count > 0)
+        {
+            // Creating the first font handle already schedules a build with the current entries.
+            this.fontRebuildPending = false;
+            if (this.myFontHandle.IsValueCreated)
+                _ = this.privateAtlas.BuildFontsAsync();
+        }
 
         var hovered = ImGui.IsWindowHovered(
             ImGuiHoveredFlags.RootAndChildWindows |
@@ -502,5 +511,5 @@ internal class TitleScreenMenuWindow : Window, IDisposable
         this.restoreCursorOverride = false;
     }
 
-    private void TitleScreenMenuEntryListChange() => this.privateAtlas.BuildFontsAsync();
+    private void TitleScreenMenuEntryListChange() => this.fontRebuildPending = true;
 }
