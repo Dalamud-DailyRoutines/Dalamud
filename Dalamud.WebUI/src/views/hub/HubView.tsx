@@ -14,6 +14,12 @@ import {
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { clearFailedAvatarCache } from '@/components/PluginAvatar';
+import {
+  SIDEBAR_BODY_GRID_CLASS,
+  SIDEBAR_MAIN_CLASS,
+  SIDEBAR_NAV_ACTIVE_PILL_CLASS,
+  SIDEBAR_SURFACE_CLASS,
+} from '@/components/SidebarNav';
 import { type UiMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
@@ -105,7 +111,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
       title={t.title}
       gridCols={24}
       labels={messages.shell}
-      bodyClassName="min-h-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)] md:grid-rows-1"
+      bodyClassName={SIDEBAR_BODY_GRID_CLASS}
       footerMaterial="gaussian"
       headerActions={
         <div className="flex items-center gap-1.5" data-dalamud-no-drag="">
@@ -183,10 +189,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
         material="acrylic"
         blur={3.2}
         noise={0.1}
-        className={
-          'col-span-24 flex shrink-0 flex-row gap-1 overflow-x-auto p-1.5 ' +
-          'md:col-span-6 md:min-h-0 md:flex-col md:overflow-y-auto lg:col-span-5'
-        }
+        className={SIDEBAR_SURFACE_CLASS}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -211,11 +214,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
                   layoutId="hub-nav-active-pill"
                   transition={SPRING_SNAPPY}
                   onAnimationComplete={syncDalamudRegions}
-                  className={
-                    'pointer-events-none absolute inset-0 rounded-xl border border-white/35 bg-gradient-to-b ' +
-                    'from-[color:color-mix(in_srgb,var(--ui-accent)_86%,white_22%)] to-[color:var(--ui-accent)] ' +
-                    'shadow-[inset_0_1px_1px_rgba(255,255,255,0.55),0_2px_12px_var(--ui-accent-glow)]'
-                  }
+                  className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
                 />
               )}
               <span className="relative z-10 flex items-center gap-2 truncate">
@@ -235,7 +234,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
         })}
       </Surface>
 
-      <div className="col-span-24 flex min-h-0 flex-1 flex-col overflow-hidden md:col-span-18 lg:col-span-19">
+      <div className={SIDEBAR_MAIN_CLASS}>
         {section === 'installed' && (
           <InstalledPluginsPane
             messages={messages}

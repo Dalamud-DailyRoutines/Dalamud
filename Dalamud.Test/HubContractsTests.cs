@@ -71,12 +71,11 @@ public class HubContractsTests
     }
 
     [Theory]
-    [InlineData("legacy", true)]
+    [InlineData("imgui", true)]
     [InlineData("  IMGUI ", true)]
-    [InlineData("classic", true)]
     [InlineData("webui", false)]
-    [InlineData("Modern", false)]
-    [InlineData("new", false)]
+    [InlineData("WebUI", false)]
+    [InlineData("legacy", null)]
     [InlineData("", null)]
     [InlineData("other", null)]
     public void ParseUiModeOverride_ParsesModesAccurately(string input, bool? expected)

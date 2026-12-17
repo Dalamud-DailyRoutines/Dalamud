@@ -3,6 +3,12 @@ import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Activity, Anchor, Clock, Flame, Gauge, Layers } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
+import {
+  SIDEBAR_BODY_GRID_CLASS,
+  SIDEBAR_MAIN_CLASS,
+  SIDEBAR_NAV_ACTIVE_PILL_CLASS,
+  SIDEBAR_SURFACE_CLASS,
+} from '@/components/SidebarNav';
 import { type UiMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
@@ -97,26 +103,39 @@ export function DiagnosticsView({
       title={t.title}
       gridCols={24}
       labels={messages.shell}
-      bodyClassName="min-h-0 overflow-hidden grid-rows-[auto_minmax(0,1fr)] @md:grid-rows-1"
+      bodyClassName={SIDEBAR_BODY_GRID_CLASS}
       footerMaterial="gaussian"
       footerLeft={
-        <span className="font-mono text-[10.5px] tabular-nums text-[color:var(--ui-text-muted)]">
-          {snap
-            ? tab === 'webview'
-              ? `${snap.webView.activeSurfaceCount} active · ${snap.webView.windows.length} windows`
-              : `${snap.hookRows.length} hooks · ${snap.profilerEntries.length} spans`
-            : ''}
-        </span>
+        snap ? (
+          tab === 'webview' ? (
+            <div className="flex min-w-0 items-center gap-1.5 text-xs leading-none text-[color:var(--ui-text-muted)]">
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <span className="font-sans">{t.webview.activeSurfaces}</span>
+                <span className="font-mono tabular-nums">{snap.webView.activeSurfaceCount}</span>
+              </span>
+              <span aria-hidden="true" className="shrink-0 opacity-50">
+                ·
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <span className="font-sans">{t.webview.totalWindows}</span>
+                <span className="font-mono tabular-nums">{snap.webView.windows.length}</span>
+              </span>
+            </div>
+          ) : (
+            <span className="font-mono text-[10.5px] tabular-nums text-[color:var(--ui-text-muted)]">
+              {snap.hookRows.length} hooks · {snap.profilerEntries.length} spans
+            </span>
+          )
+        ) : (
+          ''
+        )
       }
     >
       <Surface
         material="acrylic"
         blur={3.2}
         noise={0.1}
-        className={
-          'col-span-24 flex shrink-0 flex-row gap-1 overflow-x-auto p-1.5 ' +
-          '@md:col-span-6 @md:min-h-0 @md:flex-col @md:overflow-y-auto @lg:col-span-5'
-        }
+        className={SIDEBAR_SURFACE_CLASS}
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -142,10 +161,7 @@ export function DiagnosticsView({
                   layoutId="diag-nav-active-pill"
                   transition={SPRING_SNAPPY}
                   onAnimationComplete={syncDalamudRegions}
-                  className={
-                    'pointer-events-none absolute inset-0 rounded-xl bg-[color:var(--ui-accent)] ' +
-                    'shadow-[0_0_14px_var(--ui-accent-glow)]'
-                  }
+                  className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
                 />
               )}
               <Icon className="relative z-10 size-3.5 shrink-0" />
@@ -155,12 +171,7 @@ export function DiagnosticsView({
         })}
       </Surface>
 
-      <div
-        className={
-          'col-span-24 flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden ' +
-          '@md:col-span-18 @lg:col-span-19'
-        }
-      >
+      <div className={SIDEBAR_MAIN_CLASS}>
         {tab === 'draw' && (
           <TimingStatsTab
             mode="draw"

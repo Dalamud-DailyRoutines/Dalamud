@@ -120,7 +120,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
               label={
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span>{f.uiBackendLabel}</span>
-                  <InlineCode>/xlsettings webui | legacy</InlineCode>
+                  <InlineCode>/xlsettings webui | imgui</InlineCode>
                 </span>
               }
             >

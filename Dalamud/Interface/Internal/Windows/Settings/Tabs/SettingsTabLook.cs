@@ -62,7 +62,7 @@ internal sealed class SettingsTabLook : SettingsTab
             LazyLoc.Localize("DalamudSettingUiBackend", "内置界面模式"),
             LazyLoc.Localize(
                 "DalamudSettingUiBackendHint",
-                "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | legacy）。"),
+                "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | imgui）。"),
             c => c.UseLegacyUi,
             (v, c) =>
             {

@@ -106,7 +106,7 @@ internal class DalamudCommands : IServiceType
             }
         );
 
-        var uiModeHint = Loc.Localize("DalamudUiModeOptionalHint", "Optional: legacy | webui");
+        var uiModeHint = Loc.Localize("DalamudUiModeOptionalHint", "Optional: webui | imgui");
 
         commandManager.AddHandler
         (
@@ -380,9 +380,9 @@ internal class DalamudCommands : IServiceType
 
         return arguments.Trim().ToLowerInvariant() switch
         {
-            "legacy" or "imgui" or "classic" => true,
-            "webui" or "modern" or "new"     => false,
-            _                                => null,
+            "imgui" => true,
+            "webui" => false,
+            _       => null,
         };
     }
 
