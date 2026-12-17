@@ -97,9 +97,9 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                 <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
                   <span className="shrink-0">{t.badgeTitle}</span>
                   {state ? (
-                    <Badge variant="outline" className="shrink-0 gap-0 text-xs">
-                      <span className="font-mono tabular-nums">{state.loadedPluginCount}</span>
-                      <span className="font-sans">{t.loadedLabel}</span>
+                    <Badge variant="outline" className="min-w-0 gap-0 text-xs" title={t.loadedLabel}>
+                      <span className="shrink-0 font-mono tabular-nums">{state.loadedPluginCount}</span>
+                      <span className="truncate font-sans">{t.loadedLabel}</span>
                     </Badge>
                   ) : (
                     <Skeleton className="h-4 w-16 rounded-full" />

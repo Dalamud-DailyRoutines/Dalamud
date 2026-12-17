@@ -135,14 +135,14 @@ export function TimingStatsTab({
               {mode === 'draw'
                 ? drawRows.map((row) => (
                     <TableRow key={row.internalName}>
-                      <TableCell className="font-medium">{row.pluginName}</TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
+                      <TableCell className="font-medium whitespace-nowrap">{row.pluginName}</TableCell>
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
                         {row.lastMs.toFixed(4)} ms
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap text-amber-600 dark:text-amber-400">
                         {row.maxMs.toFixed(4)} ms
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-[color:var(--ui-accent)]">
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap text-[color:var(--ui-accent)]">
                         {row.averageMs.toFixed(4)} ms
                       </TableCell>
                       <TableCell className="text-right">
@@ -169,13 +169,13 @@ export function TimingStatsTab({
                           <span className="truncate">{row.method}</span>
                         </Tooltip>
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums">
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
                         {row.lastMs.toFixed(4)} ms
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap text-amber-600 dark:text-amber-400">
                         {row.maxMs.toFixed(4)} ms
                       </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums text-[color:var(--ui-accent)]">
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap text-[color:var(--ui-accent)]">
                         {row.averageMs.toFixed(4)} ms
                       </TableCell>
                     </TableRow>
