@@ -1,7 +1,7 @@
 import { Input, ScrollArea, SegmentedControl, Skeleton } from '@dalamud-dr/ui';
 import { useEffect, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
-import type { HubSettingsSnapshot } from './types';
+import type { HubSettingsSnapshot, InstalledPluginDto } from './types';
 import { DtrSettingsTab, hasDtrSearchMatch } from './settings/DtrSettingsTab';
 import { ExperimentalSettingsTab, hasExperimentalSearchMatch } from './settings/ExperimentalSettingsTab';
 import { GeneralSettingsTab, hasGeneralSearchMatch } from './settings/GeneralSettingsTab';
@@ -11,6 +11,7 @@ import { PluginsSettingsTab, hasPluginsSearchMatch } from './settings/PluginsSet
 export type SettingsSubTab = 'general' | 'look' | 'plugins' | 'dtr' | 'experimental';
 
 interface SettingsPaneProps {
+  installed: readonly InstalledPluginDto[];
   messages: UIMessages;
   settings: HubSettingsSnapshot | undefined;
   initialSubTab: string;
@@ -27,6 +28,7 @@ const VALID_SUB_TABS: readonly SettingsSubTab[] = [
 ];
 
 export function SettingsPane({
+  installed,
   messages,
   settings,
   initialSubTab,
@@ -143,6 +145,7 @@ export function SettingsPane({
               )}
               {(isSearching || subTab === 'plugins') && (
                 <PluginsSettingsTab
+                  installed={installed}
                   messages={messages}
                   settings={settings}
                   query={query}

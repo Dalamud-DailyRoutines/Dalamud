@@ -174,6 +174,7 @@ internal class DalamudInterface : IInternalDisposableService
                 profilerWindow,
                 hitchSettingsWindow,
                 new DevBarCallbacks(
+                    () => this.requestNativeCrashMenu = true,
                     () => isImGuiTestWindowsInMonospace,
                     v => isImGuiTestWindowsInMonospace = v,
                     () => isImGuiDrawDemoWindow,
@@ -826,10 +827,85 @@ internal class DalamudInterface : IInternalDisposableService
         }
     }
 
+    private bool requestNativeCrashMenu;
+
+    // The WebView can only ask to show this native popup. The debug actions
+    // themselves require a separate local ImGui selection, exactly as in legacy mode.
+    private static unsafe void DrawCrashMenuItems()
+    {
+        if (ImGui.MenuItem("非法访问"))
+            Marshal.ReadByte(IntPtr.Zero);
+
+        if (ImGui.MenuItem("设置 UIModule 为 NULL"))
+        {
+            var framework = CSFramework.Instance();
+            framework->UIModule = (UIModule*)0;
+        }
+
+        if (ImGui.MenuItem("为 UIModule 写入非法地址"))
+        {
+            var framework = CSFramework.Instance();
+            framework->UIModule = (UIModule*)0x12345678;
+        }
+
+        if (ImGui.MenuItem("为 Hook 传入空引用"))
+        {
+            var hook = Hook<CrashDebugDelegate>.FromAddress
+            (
+                (nint)UIModule.StaticVirtualTablePointer->GetUIInputData,
+                self =>
+                {
+                    _ = *(byte*)0;
+                    return (nint)UIModule.Instance()->GetUIInputData();
+                }
+            );
+            hook.Enable();
+        }
+
+        if (ImGui.MenuItem("触发 CLR 快速失败"))
+        {
+            static void CauseFastFail()
+            {
+                // ReSharper disable once NotAccessedVariable
+                var texture = Unsafe.AsRef<AtkTexture>((void*)0x12345678);
+                texture.TextureType = TextureType.Crest;
+            }
+
+            Service<Framework>.Get().RunOnTick(CauseFastFail);
+        }
+
+        if (ImGui.MenuItem("触发 ImGui 断言"))
+        {
+            ImGui.PopStyleVar();
+            ImGui.PopStyleVar();
+        }
+
+        if (ImGui.MenuItem("通过 boot 触发外部事件"))
+            ErrorHandling.CrashWithContext("Tést");
+    }
+
     private unsafe void DrawDevMenu()
     {
-        if (!this.uiRouter.ShouldDrawLegacyDevMenu(isImGuiDrawDevMenu, FrameCount))
+        var legacy = this.uiRouter.ShouldDrawLegacyDevMenu(isImGuiDrawDevMenu, FrameCount);
+        var openPopup = this.requestNativeCrashMenu;
+        this.requestNativeCrashMenu = false;
+        if (!legacy)
+        {
+            if (isImGuiDrawDevMenu)
+            {
+                if (openPopup)
+                    ImGui.OpenPopup("###DalamudDevBarCrash"u8);
+                if (ImGui.BeginPopup("###DalamudDevBarCrash"u8))
+                {
+                    ImGui.TextUnformatted("崩溃游戏（仅供调试，选择后游戏将终止）"u8);
+                    ImGui.Separator();
+                    DrawCrashMenuItems();
+                    ImGui.EndPopup();
+                }
+            }
+
             return;
+        }
 
         if (isImGuiDrawDevMenu)
         {
@@ -948,56 +1024,7 @@ internal class DalamudInterface : IInternalDisposableService
 
                     if (ImGui.BeginMenu("崩溃游戏"u8))
                     {
-                        if (ImGui.MenuItem("非法访问"))
-                            Marshal.ReadByte(IntPtr.Zero);
-
-                        if (ImGui.MenuItem("设置 UIModule 为 NULL"))
-                        {
-                            var framework = CSFramework.Instance();
-                            framework->UIModule = (UIModule*)0;
-                        }
-
-                        if (ImGui.MenuItem("为 UIModule 写入非法地址"))
-                        {
-                            var framework = CSFramework.Instance();
-                            framework->UIModule = (UIModule*)0x12345678;
-                        }
-
-                        if (ImGui.MenuItem("为 Hook 传入空引用"))
-                        {
-                            var hook = Hook<CrashDebugDelegate>.FromAddress
-                            (
-                                (nint)UIModule.StaticVirtualTablePointer->GetUIInputData,
-                                self =>
-                                {
-                                    _ = *(byte*)0;
-                                    return (nint)UIModule.Instance()->GetUIInputData();
-                                }
-                            );
-                            hook.Enable();
-                        }
-
-                        if (ImGui.MenuItem("触发 CLR 快速失败"))
-                        {
-                            static void CauseFastFail()
-                            {
-                                // ReSharper disable once NotAccessedVariable
-                                var texture = Unsafe.AsRef<AtkTexture>((void*)0x12345678);
-                                texture.TextureType = TextureType.Crest;
-                            }
-
-                            Service<Framework>.Get().RunOnTick(CauseFastFail);
-                        }
-
-                        if (ImGui.MenuItem("触发 ImGui 断言"))
-                        {
-                            ImGui.PopStyleVar();
-                            ImGui.PopStyleVar();
-                        }
-
-                        if (ImGui.MenuItem("通过 boot 触发外部事件"))
-                            ErrorHandling.CrashWithContext("Tést");
-
+                        DrawCrashMenuItems();
                         ImGui.EndMenu();
                     }
 
@@ -1110,7 +1137,7 @@ internal class DalamudInterface : IInternalDisposableService
 
                     ImGui.Separator();
                     ImGui.MenuItem("API 等级:" + PluginManager.DalamudApiLevel,          false, false);
-                    ImGui.MenuItem("已加载插件数:" + pluginManager.InstalledPlugins.Count(), false, false);
+                    ImGui.MenuItem("已加载插件数:" + DalamudWebDevBarWindow.CountLoadedPlugins(pluginManager), false, false);
                     ImGui.EndMenu();
                 }
 

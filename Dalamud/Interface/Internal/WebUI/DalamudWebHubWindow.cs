@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game;
+using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.WebView;
@@ -27,6 +28,8 @@ internal sealed class DalamudWebHubWindow : IDisposable
     private readonly Framework            framework;
     private readonly HubPluginsService    pluginsService;
     private readonly HubSettingsService   settingsService;
+    private readonly InterfaceManager     interfaceManager;
+    private FileDialogManager? fileDialog;
 
     private readonly Lock pmSubscriptionLock = new();
 
@@ -57,6 +60,7 @@ internal sealed class DalamudWebHubWindow : IDisposable
         this.webUIHost     = webUIHost;
         this.localization  = localization;
         this.framework     = framework;
+        this.interfaceManager = interfaceManager;
         this.currentNav    = HubContracts.MapInstallerOpenKind(configuration.PluginInstallerOpen);
 
         this.pluginsService = new HubPluginsService
@@ -200,6 +204,13 @@ internal sealed class DalamudWebHubWindow : IDisposable
         {
             pmToDetach.OnInstalledPluginsChanged -= this.MarkPluginsDirty;
             pmToDetach.OnAvailablePluginsChanged -= this.OnAvailablePluginsChanged;
+        }
+
+        if (this.fileDialog is { } dialog)
+        {
+            this.interfaceManager.Draw -= dialog.Draw;
+            dialog.Reset();
+            this.fileDialog = null;
         }
 
         this.webWindow?.Dispose();
@@ -610,35 +621,45 @@ internal sealed class DalamudWebHubWindow : IDisposable
             }
         );
 
-        bridge.RegisterCommand
-        (
-            "hub.settings.repos",
-            payload =>
-            {
-                this.settingsService.Repos.MutateRepo
-                (
-                    WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
-                    WebUIBridgeJson.ReadString(payload, "url")    ?? string.Empty,
-                    WebUIBridgeJson.ReadBool(payload, "isEnabled")
-                );
-                return new { ok = true };
-            }
-        );
+        bridge.RegisterCommand("hub.settings.repos", async payload =>
+        {
+            var error = await this.settingsService.Repos.MutateRepo(
+                WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "url") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "isEnabled"),
+                WebUIBridgeJson.ReadString(payload, "replacement"));
+            return new { ok = error == null, error };
+        });
 
-        bridge.RegisterCommand
-        (
-            "hub.settings.devPaths",
-            payload =>
+        bridge.RegisterCommand("hub.settings.devPaths", async payload =>
+        {
+            var error = await this.settingsService.Repos.MutateDevLocation(
+                WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "path") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "isEnabled"),
+                WebUIBridgeJson.ReadString(payload, "replacement"));
+            return new { ok = error == null, error };
+        });
+
+        bridge.RegisterCommand("hub.settings.chooseDll", _ =>
+        {
+            this.framework.RunOnTick(() =>
             {
-                this.settingsService.Repos.MutateDevLocation
-                (
-                    WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
-                    WebUIBridgeJson.ReadString(payload, "path")   ?? string.Empty,
-                    WebUIBridgeJson.ReadBool(payload, "isEnabled")
-                );
-                return new { ok = true };
-            }
-        );
+                if (this.disposed || !win.IsVisible || this.fileDialog != null)
+                    return;
+
+                var dialog = this.fileDialog = new FileDialogManager();
+                dialog.OpenFileDialog("选择本地插件 (.dll)", ".dll", (accepted, path) =>
+                {
+                    this.interfaceManager.Draw -= dialog.Draw;
+                    this.fileDialog = null;
+                    if (accepted && !this.disposed && win.IsVisible)
+                        win.Bridge.Emit("hub.settings.dllSelected", path);
+                });
+                this.interfaceManager.Draw += dialog.Draw;
+            });
+            return new { ok = true };
+        });
 
         bridge.RegisterCommand
         (

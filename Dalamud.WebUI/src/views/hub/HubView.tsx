@@ -249,6 +249,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
         )}
         {section === 'settings' && (
           <SettingsPane
+            installed={plugins?.installed ?? []}
             messages={messages}
             settings={settings}
             initialSubTab={subTab}

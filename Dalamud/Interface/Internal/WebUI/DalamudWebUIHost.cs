@@ -61,6 +61,8 @@ internal sealed class DalamudWebUIHost : IDisposable
         this.webViewManager.GetCapabilities().IsCEFRuntimeInstalled &&
         (this.devBaseUrl is not null || File.Exists(Path.Combine(this.webUIFolderPath, "index.html")));
 
+    internal bool UsesBundledAssets => this.devBaseUrl is null;
+
     /// <summary>
     /// Creates a frameless DX11-accelerated built-in WebView window navigating to the specified hash route.
     /// </summary>

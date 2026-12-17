@@ -171,6 +171,10 @@ export interface HubSettingsSnapshot {
     readonly useSoilPluginManager: boolean;
     readonly profilesEnabled: boolean;
     readonly autoUpdateBehavior: string;
+    readonly autoUpdatePreferences: readonly {
+      readonly workingPluginId: string;
+      readonly kind: 'AlwaysUpdate' | 'NeverUpdate';
+    }[];
     readonly updateDisabledPlugins: boolean;
     readonly updateDisabledPluginsOnManualUpdate: boolean;
     readonly sendUpdateNotificationToChat: boolean;

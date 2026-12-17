@@ -321,6 +321,10 @@ internal static class HubContracts
         string DefaultFontSummary
     );
 
+    internal sealed record UpdateRuleDto(
+        [property: JsonPropertyName("workingPluginId")] Guid WorkingPluginId,
+        [property: JsonPropertyName("kind")] string Kind);
+
     internal sealed record PluginSettingsDto
     (
         [property: JsonPropertyName("doPluginTest")]
@@ -331,6 +335,8 @@ internal static class HubContracts
         bool ProfilesEnabled,
         [property: JsonPropertyName("autoUpdateBehavior")]
         string AutoUpdateBehavior,
+        [property: JsonPropertyName("autoUpdatePreferences")]
+        IReadOnlyList<UpdateRuleDto> AutoUpdatePreferences,
         [property: JsonPropertyName("updateDisabledPlugins")]
         bool UpdateDisabledPlugins,
         [property: JsonPropertyName("updateDisabledPluginsOnManualUpdate")]

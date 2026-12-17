@@ -1,9 +1,10 @@
 import { Button, Switch, Tooltip } from '@dalamud-dr/ui';
+import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubSettingsSnapshot } from '../types';
-import { SectionHeader, SettingsGroup, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
+import { SectionHeader, SettingsGroup, SliderRow, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
 
 interface DtrSettingsTabProps {
   messages: UIMessages;
@@ -18,7 +19,7 @@ export function hasDtrSearchMatch(
   query: string,
 ): boolean {
   const f = messages.hub.settings.items;
-  if (matchesKeywords(query, f.dtrSwapKeywords)) {
+  if (matchesKeywords(query, f.dtrSwapKeywords) || matchesKeywords(query, f.dtrSpacingKeywords)) {
     return true;
   }
   return settings.dtr.entries.some((entry) => entry.title.toLowerCase().includes(query));
@@ -33,12 +34,15 @@ export function DtrSettingsTab({
   const t = messages.hub.settings;
   const f = t.items;
 
+  const [spacing, setSpacing] = useState(settings.dtr.spacing);
+  useEffect(() => setSpacing(settings.dtr.spacing), [settings.dtr.spacing]);
+  const spacingMatch = matchesKeywords(query, f.dtrSpacingKeywords);
   const swapMatch = matchesKeywords(query, f.dtrSwapKeywords);
   const filteredEntries = query
     ? settings.dtr.entries.filter((entry) => entry.title.toLowerCase().includes(query))
     : settings.dtr.entries;
 
-  if (isSearching && !swapMatch && filteredEntries.length === 0) {
+  if (isSearching && !spacingMatch && !swapMatch && filteredEntries.length === 0) {
     return null;
   }
 
@@ -47,6 +51,18 @@ export function DtrSettingsTab({
       {isSearching && <SectionHeader label={t.tabs.dtr} />}
       {!isSearching && (
         <p className="px-1 text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{t.dtrDesc}</p>
+      )}
+      {spacingMatch && (
+        <SettingsGroup>
+          <SliderRow
+            label={f.dtrSpacingLabel}
+            sliderProps={{
+              min: 0, max: 40, step: 1, value: spacing, ariaLabel: f.dtrSpacingLabel,
+              onValueChange: setSpacing,
+              onValueCommit: (dtrSpacing) => patchSetting({ dtrSpacing }),
+            }}
+          />
+        </SettingsGroup>
       )}
       {swapMatch && (
         <SettingsGroup>

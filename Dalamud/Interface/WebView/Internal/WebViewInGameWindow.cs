@@ -110,6 +110,10 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public IWebViewBridge Bridge => this.bridge;
 
+    internal bool HitsTopmostOverlay(Vector2 position) =>
+        this.IsVisible && this.IsTopMost && this.IsClickthrough && !this.IsPinned &&
+        this.innerWindow.HitsInteractiveRegion(position);
+
     public bool HasWebFocus =>
         this.IsFocused && this.innerWindow.HasWebFocus;
 

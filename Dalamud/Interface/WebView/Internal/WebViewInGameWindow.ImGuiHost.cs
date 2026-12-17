@@ -432,6 +432,16 @@ internal sealed partial class WebViewInGameWindow
             this.preDrawStyle = style;
         }
 
+        public bool HitsInteractiveRegion(Vector2 position)
+        {
+            if (!this.canvasDrawn || this.IsExternalViewport || this.externalDragInProgress || !this.InhibitAtkCollision)
+                return false;
+
+            var local = position - this.lastCanvasScreenPos;
+            return local.X >= 0 && local.Y >= 0 && local.X < this.lastCanvasSize.X && local.Y < this.lastCanvasSize.Y &&
+                   ContainsHitRect(Volatile.Read(ref this.owner.interactiveRegions), local);
+        }
+
         private static bool ContainsHitRect(WebHitRect[]? rects, Vector2 pos)
         {
             if (rects is null || rects.Length == 0)
@@ -590,11 +600,35 @@ internal sealed partial class WebViewInGameWindow
             var blocked = (this.owner.IsClickthrough && this.owner.windowHost?.ClickthroughBypassActive != true)
                           || this.dynamicPassthroughActive || this.externalDragInProgress;
             hovered &= !blocked;
-            if (hovered && (ImGui.IsItemActivated() || ImGui.IsMouseClicked(ImGuiMouseButton.Left)
-                            || ImGui.IsMouseClicked(ImGuiMouseButton.Middle) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)))
+            var io = ImGui.GetIO();
+            ImGuiMouseButton? clickedButton =
+                ImGui.IsMouseClicked(ImGuiMouseButton.Left) ? ImGuiMouseButton.Left :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? ImGuiMouseButton.Right :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Middle) ? ImGuiMouseButton.Middle : null;
+
+            // A same-frame entry and click can still see last frame's NoInputs.
+            if (clickedButton is { } button && !hovered && !blocked && this.mouseCapturedByWeb &&
+                this.owner.HitsTopmostOverlay(io.MousePos) && !ImGui.IsAnyItemActive() &&
+                !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
+                !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+            {
+                // InvisibleButton missed the press. Claim it using ImGui's button
+                // index (CEF orders the right and middle buttons differently).
+                var context = ImGui.GetCurrentContext();
+                ImGui.SetWindowFocus();
+                ImGuiP.SetActiveID(context.LastItemData.ID, ImGuiP.GetCurrentWindow());
+                context.ActiveIdMouseButton = (int)button;
+                io.MouseDownOwned[(int)button] = true;
+                io.MouseDownOwnedUnlessPopupClose[(int)button] = true;
+
+                // The Win32 backend clears held buttons before NewFrame if capture is false.
+                io.WantCaptureMouse = true;
+                hovered = true;
+            }
+
+            if (hovered && (ImGui.IsItemActivated() || clickedButton.HasValue))
                 this.HasWebFocus = true;
 
-            var io = ImGui.GetIO();
             var localPos = io.MousePos - cursorStart;
             var anyButtonDown = this.pointer.HasCapture;
             var clampedPos = new Vector2

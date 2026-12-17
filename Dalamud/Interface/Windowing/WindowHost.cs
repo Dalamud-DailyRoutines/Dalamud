@@ -137,6 +137,7 @@ public partial class WindowHost
         WindowSystemPersistence? persistence
     )
     {
+        this.ClickthroughBypassActive = false;
         this.Window.PreOpenCheck();
         var doFades = !internalDrawParams.Flags.HasFlag(WindowDrawFlags.IsReducedMotion) && !this.Window.DisableFadeInFadeOut;
 
@@ -290,7 +291,7 @@ public partial class WindowHost
             flags |= ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize;
         }
 
-        var effectiveClickthrough = this.Window.IsClickthrough && !this.ClickthroughBypassActive;
+        var effectiveClickthrough = this.EffectiveClickthrough;
 
         if (effectiveClickthrough)
         {

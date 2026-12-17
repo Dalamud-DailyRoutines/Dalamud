@@ -21,6 +21,8 @@ interface GeneralSettingsTabProps {
 export function hasGeneralSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
+    matchesKeywords(query, f.languageKeywords) ||
+    matchesKeywords(query, f.pluginWelcomeKeywords) ||
     matchesKeywords(query, f.chatChannelKeywords) ||
     matchesKeywords(query, f.waitForPluginsKeywords) ||
     matchesKeywords(query, f.welcomeMsgKeywords) ||
@@ -41,6 +43,8 @@ export function GeneralSettingsTab({
   const sec = t.sections;
   const f = t.items;
 
+  const languageMatch = matchesKeywords(query, f.languageKeywords);
+  const pluginWelcomeMatch = matchesKeywords(query, f.pluginWelcomeKeywords);
   const chatMatch = matchesKeywords(query, f.chatChannelKeywords);
   const waitMatch = matchesKeywords(query, f.waitForPluginsKeywords);
   const welcomeMatch = matchesKeywords(query, f.welcomeMsgKeywords);
@@ -59,9 +63,26 @@ export function GeneralSettingsTab({
     <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.general} />}
 
-      {chatMatch && (
+      {(languageMatch || chatMatch) && (
         <SettingsGroup title={sec.generalLangChat}>
-          <SettingRow label={f.chatChannelLabel} description={f.chatChannelDesc}>
+          {languageMatch && (
+            <SettingRow label={f.languageLabel}>
+              <Select
+                size="sm"
+                align="end"
+                value={settings.general.language ?? 'en'}
+                options={settings.general.availableLanguages.map((value) => {
+                  let label = value;
+                  try {
+                    label = value === 'ko' ? 'Korean' : new Intl.DisplayNames([value], { type: 'language' }).of(value) ?? value;
+                  } catch { /* Non-standard localization codes use their code as the label. */ }
+                  return { value, label };
+                })}
+                onValueChange={(language) => patchSetting({ language })}
+              />
+            </SettingRow>
+          )}
+          {chatMatch && <SettingRow label={f.chatChannelLabel} description={f.chatChannelDesc}>
             <Select
               size="sm"
               align="end"
@@ -70,11 +91,11 @@ export function GeneralSettingsTab({
               onValueChange={(val) => patchSetting({ generalChatType: val })}
               className="min-w-44 max-w-64"
             />
-          </SettingRow>
+          </SettingRow>}
         </SettingsGroup>
       )}
 
-      {(waitMatch || welcomeMatch || sysMenuMatch) && (
+      {(waitMatch || welcomeMatch || pluginWelcomeMatch || sysMenuMatch) && (
         <SettingsGroup title={sec.generalStartup}>
           {waitMatch && (
             <ToggleRow
@@ -89,6 +110,13 @@ export function GeneralSettingsTab({
               label={f.welcomeMsgLabel}
               value={settings.general.printDalamudWelcomeMsg}
               onToggle={(v) => patchSetting({ printDalamudWelcomeMsg: v })}
+            />
+          )}
+          {pluginWelcomeMatch && (
+            <ToggleRow
+              label={f.pluginWelcomeLabel}
+              value={settings.general.printPluginsWelcomeMsg}
+              onToggle={(printPluginsWelcomeMsg) => patchSetting({ printPluginsWelcomeMsg })}
             />
           )}
           {sysMenuMatch && (

@@ -177,8 +177,9 @@ public class WindowSystem : IWindowSystem
         var      inhibitAtkCloseEvents = false;
         var      inhibitAtkCollisions  = false;
 
-        foreach (var win in windows)
+        foreach (var host in windowHosts)
         {
+            var win = host.Window;
             if (win.IsFocused)
             {
                 focusedWindow ??= win;
@@ -186,7 +187,7 @@ public class WindowSystem : IWindowSystem
                     inhibitAtkCloseEvents = true;
             }
 
-            if (win.IsHovered && win.InhibitAtkCollision && !win.IsPinned && !win.IsClickthrough)
+            if (host.InhibitsGameUi)
                 inhibitAtkCollisions = true;
         }
 

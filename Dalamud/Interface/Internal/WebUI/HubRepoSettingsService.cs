@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using Dalamud.Plugin.Internal.Types.Manifest;
 
 using Dalamud.Configuration;
 using Dalamud.Configuration.Internal;
@@ -87,95 +89,129 @@ internal sealed class HubRepoSettingsService
                    .ToArray();
     }
 
-    public void MutateRepo(string action, string url, bool? isEnabled)
-    {
-        var trimmed = url.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed))
-            return;
-
-        if (string.Equals(action, "add", StringComparison.Ordinal) && !WebUIBridgeJson.IsSafeHttpUrl(trimmed))
-            return;
-
-        this.framework.RunOnTick(() =>
+    public Task<string?> MutateRepo(string action, string url, bool? isEnabled, string? replacement) =>
+        this.framework.RunOnTick<string?>(() =>
         {
+            var repos = this.configuration.RepoList;
+            var trimmed = url.Trim();
+            var target = repos.FirstOrDefault(r => Same(r.Url, trimmed));
             switch (action)
             {
+                case "presets":
+                    var seen = new HashSet<string>(repos.Select(r => r.Url.Trim()), StringComparer.OrdinalIgnoreCase);
+                    var missing = PluginRepository.PresetRepos.Where(seen.Add).ToArray();
+                    if (missing.Length == 0)
+                        return null;
+                    foreach (var preset in missing)
+                        repos.Add(new PluginRepoSettings { Url = preset, IsEnabled = true });
+                    break;
                 case "add":
-                    if (this.configuration.RepoList.Any(
-                            r => string.Equals(r.Url, trimmed, StringComparison.OrdinalIgnoreCase)))
-                        return;
-                    this.configuration.RepoList.Add(new PluginRepoSettings { Url = trimmed, IsEnabled = true });
+                case "edit" when target != null && !Same(trimmed, PluginRepository.DEFAULT_SOIL_REPO_URL):
+                    var next = action == "add" ? trimmed : replacement?.Trim() ?? string.Empty;
+                    if (!WebUIBridgeJson.IsSafeHttpUrl(next))
+                        return "请输入有效的 HTTP 或 HTTPS 仓库地址。";
+                    if (repos.Any(r => Same(r.Url, next) && (action == "add" || r != target)))
+                        return "该仓库地址已存在。";
+                    if (action == "add")
+                        repos.Add(new PluginRepoSettings { Url = next, IsEnabled = true });
+                    else
+                        target!.Url = next;
                     break;
-                case "remove":
-                    this.configuration.RepoList.RemoveAll(
-                        r => string.Equals(r.Url, trimmed, StringComparison.OrdinalIgnoreCase));
+                case "remove" when target != null && !Same(trimmed, PluginRepository.DEFAULT_SOIL_REPO_URL):
+                    repos.Remove(target);
                     break;
-                case "toggle" when isEnabled.HasValue:
-                    var target = this.configuration.RepoList.FirstOrDefault(
-                        r => string.Equals(r.Url, trimmed, StringComparison.OrdinalIgnoreCase));
-                    if (target is null)
-                        return;
+                case "toggle" when target != null && isEnabled.HasValue:
                     target.IsEnabled = isEnabled.Value;
                     break;
                 case "retry":
                     var pm = Service<PluginManager>.GetNullable();
-                    var existing = pm?.Repos?.FirstOrDefault(
-                        r => string.Equals(r.PluginMasterUrl, trimmed, StringComparison.OrdinalIgnoreCase));
-                    if (pm is not null && existing is not null && existing.IsEnabled)
+                    var existing = pm?.Repos?.FirstOrDefault(r => Same(r.PluginMasterUrl, trimmed));
+                    if (pm is not null && existing is { IsEnabled: true })
                     {
                         _ = pm.ReloadRepoAsync(existing);
                         this.onChanged();
-                        return;
+                        return null;
                     }
 
                     break;
                 default:
-                    return;
+                    return "无法修改该仓库。";
             }
 
             this.configuration.QueueSave();
             _ = Service<PluginManager>.GetNullable()?.SetPluginReposFromConfigAsync(true);
             this.onChanged();
+            return null;
         });
-    }
 
-    public void MutateDevLocation(string action, string path, bool? isEnabled)
+    public async Task<string?> MutateDevLocation(string action, string path, bool? isEnabled, string? replacement)
     {
-        var trimmed = path.Trim();
-        if (string.IsNullOrWhiteSpace(trimmed))
-            return;
-
-        this.framework.RunOnTick(() =>
+        var next = (action == "edit" ? replacement : path)?.Trim() ?? string.Empty;
+        if (action is "add" or "edit" || (action == "toggle" && isEnabled == true))
         {
+            // File and manifest I/O must not block the game thread.
+            var error = await Task.Run(() => ValidateDevPlugin(next)).ConfigureAwait(false);
+            if (error != null)
+                return error;
+
+            next = Path.GetFullPath(next);
+        }
+
+        return await this.framework.RunOnTick<string?>(() =>
+        {
+            var locations = this.configuration.DevPluginLoadLocations;
+            var target = locations.FirstOrDefault(d => Same(d.Path, path));
             switch (action)
             {
                 case "add":
-                    if (!File.Exists(trimmed) && !Directory.Exists(trimmed))
-                        return;
-                    if (this.configuration.DevPluginLoadLocations.Any(
-                            d => string.Equals(d.Path, trimmed, StringComparison.OrdinalIgnoreCase)))
-                        return;
-                    this.configuration.DevPluginLoadLocations.Add(
-                        new DevPluginLocationSettings { Path = trimmed, IsEnabled = true });
+                case "edit" when target != null:
+                    if (locations.Any(d => Same(d.Path, next) && (action == "add" || d != target)))
+                        return "该插件路径已存在。";
+                    if (action == "add")
+                        locations.Add(new DevPluginLocationSettings { Path = next, IsEnabled = true });
+                    else
+                        target!.Path = next;
                     break;
-                case "remove":
-                    this.configuration.DevPluginLoadLocations.RemoveAll(
-                        d => string.Equals(d.Path, trimmed, StringComparison.OrdinalIgnoreCase));
+                case "remove" when target != null:
+                    locations.Remove(target);
                     break;
-                case "toggle" when isEnabled.HasValue:
-                    var target = this.configuration.DevPluginLoadLocations.FirstOrDefault(
-                        d => string.Equals(d.Path, trimmed, StringComparison.OrdinalIgnoreCase));
-                    if (target is null)
-                        return;
+                case "toggle" when target != null && isEnabled.HasValue:
                     target.IsEnabled = isEnabled.Value;
                     break;
                 default:
-                    return;
+                    return "找不到该开发插件路径。";
             }
 
             this.configuration.QueueSave();
             _ = Service<PluginManager>.GetNullable()?.ScanDevPluginsAsync();
             this.onChanged();
-        });
+            return null;
+        }).ConfigureAwait(false);
     }
+
+    internal static string? ValidateDevPlugin(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || !string.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase))
+            return "请选择本地插件 DLL 文件，不能使用目录或相对路径。";
+
+        if (!File.Exists(path))
+            return "找不到插件 DLL 文件。";
+
+        try
+        {
+            var manifest = LocalPluginManifest.GetManifestFile(new FileInfo(path));
+            if (!manifest.Exists)
+                return "缺少与 DLL 同名的插件 JSON 清单。";
+            if (LocalPluginManifest.Load(manifest) == null)
+                return "插件清单为空。";
+            _ = System.Reflection.AssemblyName.GetAssemblyName(path);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException or BadImageFormatException)
+        {
+            return "无法读取插件 DLL 或 JSON 清单，请检查文件格式和访问权限。";
+        }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 }

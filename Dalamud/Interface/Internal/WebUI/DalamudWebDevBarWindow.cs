@@ -55,12 +55,12 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     private readonly IReadOnlyDictionary<string, Action> toggleHandlers;
     private readonly IReadOnlyDictionary<string, Action> actionHandlers;
 
-    private IWebWindow? webWindow;
-    private long        lastPushTs;
-    private float       lastViewportWidth;
-    private float       lastViewportHeight;
-    private int         forcePushFlag = 1;
-    private bool        disposed;
+    private IWebWindow?  webWindow;
+    private long         lastPushTs;
+    private DevBarState? lastState;
+    private DevBarLayout lastLayout;
+    private int          forcePushFlag = 1;
+    private bool         disposed;
 
     public DalamudWebDevBarWindow(
         Dalamud              dalamud,
@@ -102,36 +102,45 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
             return;
         }
 
-        if (!this.EnsureWindowCreated() || this.webWindow is not { } win)
+        var vp = ImGui.GetMainViewport();
+        var layout = DevBarLayout.FromViewport(vp.Pos, vp.Size, ImGuiHelpers.GlobalScale);
+        if (!this.EnsureWindowCreated(layout.LogicalSize) || this.webWindow is not { } win)
             return;
 
-        var vp           = ImGui.GetMainViewport();
-        var targetHeight = Math.Clamp(vp.Size.Y > 200f ? vp.Size.Y - 8f : 720f, 320f, 4096f);
-        if (vp.Size.X > 100f &&
-            (MathF.Abs(vp.Size.X - this.lastViewportWidth) > 1f ||
-             MathF.Abs(targetHeight - this.lastViewportHeight) > 1f))
+        // Size and position are one-shot requests. Reapply them on reopen, including after GC.
+        if (!win.IsOpen || this.lastLayout == default || (vp.Size.X > 100f && layout != this.lastLayout))
         {
-            this.lastViewportWidth  = vp.Size.X;
-            this.lastViewportHeight = targetHeight;
-            win.Position            = vp.Pos;
-            win.Size                = new Vector2(vp.Size.X, targetHeight);
+            win.Position        = layout.Position;
+            win.Size            = layout.LogicalSize;
+            win.SizeConstraints = layout.Constraints;
+            this.lastLayout     = layout;
         }
 
         if (!win.IsOpen)
         {
-            win.Position = vp.Size.X > 100f ? vp.Pos : Vector2.Zero;
-            win.IsOpen   = true;
+            win.IsOpen = true;
             Interlocked.Exchange(ref this.forcePushFlag, 1);
         }
 
-        var now   = Stopwatch.GetTimestamp();
+        if (!win.IsVisible)
+            return;
+
+        // Keep the live counter independent of the relatively expensive menu snapshot.
+        if (this.configuration.ShowDevBarInfo && win.IsReady)
+        {
+            Span<byte> bytes = stackalloc byte[sizeof(ulong)];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(bytes, frameCount);
+            win.Bridge.PublishStream("devbar.frame", bytes);
+        }
+
+        var now = Stopwatch.GetTimestamp();
         var force = Volatile.Read(ref this.forcePushFlag) != 0;
-        if (!win.IsVisible || (!force && now - this.lastPushTs < StatsIntervalTicks))
+        if (!force && now - this.lastPushTs < StatsIntervalTicks)
             return;
 
         this.lastPushTs = now;
         Interlocked.Exchange(ref this.forcePushFlag, 0);
-        this.PushState(frameCount);
+        this.PushState(force);
     }
 
     internal void SyncCoreContext() => this.PushLanguageContext();
@@ -147,25 +156,16 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         this.webWindow = null;
     }
 
-    private bool EnsureWindowCreated()
+    private bool EnsureWindowCreated(Vector2 initialSize)
     {
         if (this.webWindow is not null)
             return true;
 
-        var vp         = ImGui.GetMainViewport();
-        var initWidth  = vp.Size.X > 100f ? vp.Size.X : 1280f;
-        var initHeight = Math.Clamp(vp.Size.Y > 200f ? vp.Size.Y - 8f : 720f, 320f, 4096f);
-
         var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
             Title: "Dalamud DevBar###DalamudCoreDevBar",
             Route: "devbar",
-            InitialSize: new Vector2(initWidth, initHeight))
+            InitialSize: initialSize)
         {
-            SizeConstraints = new WindowSizeConstraints
-            {
-                MinimumSize = new Vector2(480f, 36f),
-                MaximumSize = new Vector2(8192f, 4096f),
-            },
             RememberLayout       = false,
             RespectCloseHotkey   = false,
             AllowResize          = false,
@@ -179,9 +179,6 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         if (win is null)
             return false;
 
-        this.lastViewportWidth  = initWidth;
-        this.lastViewportHeight = initHeight;
-        win.Position           = vp.Size.X > 100f ? vp.Pos : Vector2.Zero;
         win.VisibilityChanged += visible =>
         {
             win.IsAudioMuted = !visible;
@@ -203,6 +200,25 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     private void RegisterBridgeHandlers(IWebWindow win)
     {
         var bridge = win.Bridge;
+
+        bridge.RegisterCommand("devbar.loadedCount", _ =>
+        {
+            var pm = Service<PluginManager>.GetNullable();
+            return new { count = pm is not null && win.IsVisible ? CountLoadedPlugins(pm) : 0 };
+        });
+
+        if (this.webUIHost.UsesBundledAssets)
+        {
+            bridge.RegisterCommand("devbar.openNativeCrashMenu", _ =>
+            {
+                this.framework.RunOnTick(() =>
+                {
+                    if (!this.disposed && win.IsVisible && win.IsFocused)
+                        this.callbacks.RequestNativeCrashMenu();
+                });
+                return new { ok = true };
+            });
+        }
 
         bridge.RegisterCommand("devbar.hide", _ =>
         {
@@ -382,7 +398,13 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         }
     }
 
-    private void PushState(ulong frameCount)
+    internal static int CountLoadedPlugins(PluginManager pm)
+    {
+        using (pm.GetSyncScope())
+            return pm.InstalledPlugins.Count(p => p.IsLoaded);
+    }
+
+    private void PushState(bool force)
     {
         var win = this.webWindow;
         if (this.disposed || win is null)
@@ -392,15 +414,14 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         var addonLifecycle = Service<AddonLifecycle>.GetNullable();
         var agentLifecycle = Service<AgentLifecycle>.GetNullable();
 
-        var videoMem = this.interfaceManager.GetD3dMemoryInfo();
-        var fps      = ImGui.GetIO().Framerate;
-        var memBytes = GC.GetTotalMemory(false);
-
-        var installedCount = 0;
-        if (pm is not null)
+        DevBarStats? stats = null;
+        if (this.configuration.ShowDevBarInfo)
         {
-            using (pm.GetSyncScope())
-                installedCount = pm.InstalledPlugins.Count();
+            var videoMem = this.interfaceManager.GetD3dMemoryInfo();
+            stats = new DevBarStats(
+                ImGui.GetIO().Framerate,
+                Util.FormatBytes(GC.GetTotalMemory(false)),
+                videoMem.HasValue ? Util.FormatBytes(videoMem.Value.Used) : "???");
         }
 
         var csVersion = typeof(ThisAssembly).Assembly.GetName().Version?.ToString() ?? "unknown";
@@ -411,7 +432,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
             ClientStructsVersion: $"{csVersion}[{ThisAssembly.Git.Commit}]",
             RuntimeVersion: Environment.Version.ToString(),
             ApiLevel: PluginManager.DalamudApiLevel,
-            InstalledPluginCount: installedCount,
+            CanOpenCrashMenu: this.webUIHost.UsesBundledAssets,
             SafeMode: pm?.SafeMode ?? false,
             LoadBannedPlugins: pm?.LoadBannedPlugins ?? false,
             DevBarOpenAtStartup: this.configuration.DevBarOpenAtStartup,
@@ -426,14 +447,15 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
             ImPlotDemoWindow: this.callbacks.GetPlotDemoWindow(),
             ImGuiMetricsWindow: this.callbacks.GetMetricsWindow(),
             GameUiHidden: this.gameGui.GameUiHidden,
-            FrameCount: frameCount,
-            Fps: fps,
-            ManagedMemoryText: Util.FormatBytes(memBytes),
-            VideoMemoryText: videoMem.HasValue ? Util.FormatBytes(videoMem.Value.Used) : "???",
+            Stats: stats,
             CurrentLanguage: this.localization.CurrentLanguageCode,
             ApplicableLanguages: LanguageCodes);
 
+        if (!force && state == this.lastState)
+            return;
+
         win.Bridge.SetState("devbar.state", state);
+        this.lastState = state;
     }
 
     private void OnLocalizationChanged(string _) => this.PushLanguageContext();
@@ -477,6 +499,33 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         Log.Information("{Style:l}", sb.ToString());
     }
 
+    // WindowHost scales logical dimensions, but viewport positions are already in screen pixels.
+    internal readonly record struct DevBarLayout(Vector2 Position, Vector2 LogicalSize, float Scale)
+    {
+        // This non-resizable overlay always follows the viewport, even at high UI scales.
+        internal WindowSizeConstraints Constraints => new() { MinimumSize = LogicalSize, MaximumSize = LogicalSize };
+
+        internal static DevBarLayout FromViewport(Vector2 position, Vector2 size, float scale)
+        {
+            var width = size.X > 100f ? size.X : 1280f;
+            var height = Math.Clamp(size.Y > 200f ? size.Y - 8f : 720f, 320f, 4096f);
+            var logical = new Vector2(ToLogical(width), ToLogical(height));
+            return new(size.X > 100f ? position : Vector2.Zero, logical, scale);
+
+            float ToLogical(float pixels)
+            {
+                // ImGui truncates fractional pixels. Avoid losing a column on the round trip.
+                var value = pixels / scale;
+                return value * scale < pixels ? MathF.BitIncrement(value) : value;
+            }
+        }
+    }
+
+    private sealed record DevBarStats(
+        [property: JsonPropertyName("fps")] float Fps,
+        [property: JsonPropertyName("managedMemoryText")] string ManagedMemoryText,
+        [property: JsonPropertyName("videoMemoryText")] string VideoMemoryText);
+
     private sealed record DevBarState(
         [property: JsonPropertyName("branch")]                string   Branch,
         [property: JsonPropertyName("version")]               string   Version,
@@ -484,7 +533,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         [property: JsonPropertyName("clientStructsVersion")]  string   ClientStructsVersion,
         [property: JsonPropertyName("runtimeVersion")]        string   RuntimeVersion,
         [property: JsonPropertyName("apiLevel")]              int      ApiLevel,
-        [property: JsonPropertyName("installedPluginCount")]  int      InstalledPluginCount,
+        [property: JsonPropertyName("canOpenCrashMenu")]      bool     CanOpenCrashMenu,
         [property: JsonPropertyName("safeMode")]              bool     SafeMode,
         [property: JsonPropertyName("loadBannedPlugins")]     bool     LoadBannedPlugins,
         [property: JsonPropertyName("devBarOpenAtStartup")]   bool     DevBarOpenAtStartup,
@@ -499,10 +548,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         [property: JsonPropertyName("implotDemoWindow")]      bool     ImPlotDemoWindow,
         [property: JsonPropertyName("imguiMetricsWindow")]    bool     ImGuiMetricsWindow,
         [property: JsonPropertyName("gameUiHidden")]          bool     GameUiHidden,
-        [property: JsonPropertyName("frameCount")]            ulong    FrameCount,
-        [property: JsonPropertyName("fps")]                   float    Fps,
-        [property: JsonPropertyName("managedMemoryText")]     string   ManagedMemoryText,
-        [property: JsonPropertyName("videoMemoryText")]       string   VideoMemoryText,
+        [property: JsonPropertyName("stats")]                DevBarStats? Stats,
         [property: JsonPropertyName("currentLanguage")]       string   CurrentLanguage,
         [property: JsonPropertyName("applicableLanguages")]   string[] ApplicableLanguages);
 }
@@ -512,6 +558,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 /// </summary>
 internal sealed record DevBarCallbacks
 (
+    Action       RequestNativeCrashMenu,
     Func<bool>   GetMonospace,
     Action<bool> SetMonospace,
     Func<bool>   GetDemoWindow,
