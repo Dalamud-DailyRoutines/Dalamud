@@ -219,7 +219,7 @@ internal static class HubContracts
         [property: JsonPropertyName("imeStateIndicatorOpacity")]       float ImeStateIndicatorOpacity,
         [property: JsonPropertyName("enableGamepadNav")]               bool  EnableGamepadNav,
         [property: JsonPropertyName("autoExitGamepadNavigation")]      bool  AutoExitGamepadNavigation,
-        [property: JsonPropertyName("useLegacyUi")]                    bool  UseLegacyUi
+        [property: JsonPropertyName("useLegacyUI")]                    bool  UseLegacyUI
     );
 
     internal sealed record PluginSettingsDto
@@ -264,7 +264,7 @@ internal static class HubContracts
         [property: JsonPropertyName("reshadeModes")]           IReadOnlyList<string> ReshadeModes
     );
 
-    internal sealed record WebUiThemeDto
+    internal sealed record WebUIThemeDto
     (
         [property: JsonPropertyName("presetId")]        string PresetId,
         [property: JsonPropertyName("accent")]          string Accent,
@@ -282,7 +282,7 @@ internal static class HubContracts
     (
         [property: JsonPropertyName("general")]      GeneralSettingsDto      General,
         [property: JsonPropertyName("look")]         LookSettingsDto         Look,
-        [property: JsonPropertyName("theme")]        WebUiThemeDto           Theme,
+        [property: JsonPropertyName("theme")]        WebUIThemeDto           Theme,
         [property: JsonPropertyName("plugins")]      PluginSettingsDto       Plugins,
         [property: JsonPropertyName("dtr")]          DtrSettingsDto          Dtr,
         [property: JsonPropertyName("experimental")] ExperimentalSettingsDto Experimental

@@ -32,7 +32,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
     private readonly Dalamud              dalamud;
     private readonly ClientState          clientState;
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly Framework            framework;
     private readonly GameGui              gameGui;
@@ -49,7 +49,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
         Dalamud              dalamud,
         ClientState          clientState,
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         Framework            framework,
         GameGui              gameGui,
@@ -59,7 +59,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
         this.dalamud         = dalamud;
         this.clientState     = clientState;
         this.configuration   = configuration;
-        this.webUiHost       = webUiHost;
+        this.webUIHost       = webUIHost;
         this.localization    = localization;
         this.framework       = framework;
         this.gameGui         = gameGui;
@@ -90,7 +90,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
             return;
 
         var shouldShow = !this.clientState.IsLoggedIn &&
-                         !this.configuration.UseLegacyUi &&
+                         !this.configuration.UseLegacyUI &&
                          this.configuration.ShowTsm &&
                          this.showTsm.Value &&
                          this.IsTitleMenuReady();
@@ -157,7 +157,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
         if (this.webWindow is not null)
             return true;
 
-        var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+        var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
             Title: "Dalamud Title Menu###DalamudCoreTitleMenu",
             Route: "titlemenu",
             InitialSize: new Vector2(320f, 440f))
@@ -204,7 +204,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
 
         bridge.RegisterCommand("titlemenu.trigger", payload =>
         {
-            var idText = WebUiBridgeJson.ReadString(payload, "id");
+            var idText = WebUIBridgeJson.ReadString(payload, "id");
             if (Guid.TryParse(idText, out var id))
             {
                 this.framework.RunOnTick(() =>
@@ -279,7 +279,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
     private void OnLocalizationChanged(string _) => this.PushLanguageContext();
 
     private void PushLanguageContext() =>
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
 
     private sealed record TitleMenuSnapshot(
         [property: JsonPropertyName("dalamudVersion")]    string                          DalamudVersion,

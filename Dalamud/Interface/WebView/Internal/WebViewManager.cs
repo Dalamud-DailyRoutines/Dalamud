@@ -221,7 +221,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             return existing;
 
         var config   = Service<DalamudConfiguration>.GetNullable();
-        var theme    = (config?.WebUiTheme ?? WebUiThemeConfig.CreatePreset(WebUiThemeConfig.PresetDefault)).Clone();
+        var theme    = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
         theme.Normalize();
         var scale    = Volatile.Read(ref this.lastThemeScale);
         var fontSize = Volatile.Read(ref this.lastThemeFontSize);
@@ -698,11 +698,11 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (!this.initialImGuiThemeSynced && config is not null)
         {
             this.initialImGuiThemeSynced = true;
-            if (config.WebUiTheme is { SyncToImGui: true } configuredTheme)
+            if (config.WebUITheme is { SyncToImGui: true } configuredTheme)
                 configuredTheme.ApplyToImGuiStyle();
         }
 
-        var theme = (config?.WebUiTheme ?? WebUiThemeConfig.CreatePreset(WebUiThemeConfig.PresetDefault)).Clone();
+        var theme = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
         theme.Normalize();
 
         var scale    = MathF.Round(ImGuiHelpers.GlobalScale, 2);

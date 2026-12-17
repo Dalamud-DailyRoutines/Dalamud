@@ -799,6 +799,10 @@
     refreshRegions: scheduleRegions
   });
 
+  try {
+    window.dispatchEvent(new CustomEvent('dalamud:ready'));
+  } catch (_) {}
+
   const wireObservers = () => {
     if (!document.documentElement) return;
     if (typeof MutationObserver !== 'undefined') {

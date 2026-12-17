@@ -5,7 +5,6 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Threading;
 using CheapLoc;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Bindings.ImPlot;
@@ -25,9 +24,7 @@ using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.WebUI;
 using Dalamud.Interface.Internal.Windows;
 using Dalamud.Interface.Internal.Windows.Data;
-using Dalamud.Interface.Internal.Windows.PluginInstaller;
 using Dalamud.Interface.Internal.Windows.SelfTest;
-using Dalamud.Interface.Internal.Windows.Settings;
 using Dalamud.Interface.Internal.Windows.StyleEditor;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Style;
@@ -70,31 +67,16 @@ internal class DalamudInterface : IInternalDisposableService
     private readonly PluginImageCache     pluginImageCache;
     private readonly GameGui              gameGui;
 
-    private readonly ColorDemoWindow         colorDemoWindow;
-    private readonly ComponentDemoWindow     componentDemoWindow;
-    private readonly DataWindow              dataWindow;
-    private readonly GamepadModeNotifier     gamepadModeNotifier;
-    private readonly DalamudWebUiHost          webUiHost;
-    private readonly DalamudWebConsoleWindow   consoleWindow;
-    private readonly DalamudWebHubWindow       hubWindow;
-    private readonly DalamudWebErrorWindow     errorWindow;
-    private readonly DalamudWebDevBarWindow    devBarWindow;
-    private readonly DalamudWebDiagnosticsWindow diagnosticsWindow;
-    private readonly DalamudWebTitleMenuWindow?  titleMenuWindow;
-    private readonly PluginStatWindow          pluginStatWindow;
-    private readonly SelfTestWindow            selfTestWindow;
-    private readonly StyleEditorWindow         styleEditorWindow;
-    private readonly TitleScreenMenuWindow?    titleScreenMenuWindow;
-    private readonly ProfilerWindow            profilerWindow;
-    private readonly HitchSettingsWindow       hitchSettingsWindow;
-
-    private SettingsWindow?        legacySettingsWindow;
-    private PluginInstallerWindow? legacyPluginInstallerWindow;
-    private ConsoleWindow?         legacyConsoleWindow;
-    private bool?                  devMenuLegacyOverride;
-    private int                    lastUseLegacyUi;
-    private int                    legacySettingsInitiatedSwitch;
-    private volatile bool          disposed;
+    private readonly ColorDemoWindow       colorDemoWindow;
+    private readonly ComponentDemoWindow   componentDemoWindow;
+    private readonly DataWindow            dataWindow;
+    private readonly GamepadModeNotifier   gamepadModeNotifier;
+    private readonly BuiltInUIRouter       uiRouter;
+    private readonly PluginStatWindow      pluginStatWindow;
+    private readonly SelfTestWindow        selfTestWindow;
+    private readonly StyleEditorWindow     styleEditorWindow;
+    private readonly ProfilerWindow        profilerWindow;
+    private readonly HitchSettingsWindow   hitchSettingsWindow;
 
     private readonly OutCubic creditsDarkeningAnimation = new(TimeSpan.FromSeconds(10));
     private          bool     isCreditsDarkening;
@@ -155,71 +137,11 @@ internal class DalamudInterface : IInternalDisposableService
         componentDemoWindow = new ComponentDemoWindow { IsOpen      = false };
         dataWindow          = new DataWindow(WindowSystem) { IsOpen = false };
         gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
-        webUiHost           = new DalamudWebUiHost(webViewManager, dalamudAssetManager);
-        consoleWindow       = new DalamudWebConsoleWindow(dalamud, configuration, webUiHost, localization, consoleManager, framework);
-        hubWindow           = new DalamudWebHubWindow(dalamud, configuration, webUiHost, localization, interfaceManager, webViewManager, framework);
-        errorWindow         = new DalamudWebErrorWindow(configuration, webUiHost, localization, framework);
-        devBarWindow        = new DalamudWebDevBarWindow(
-            dalamud,
-            configuration,
-            webUiHost,
-            localization,
-            interfaceManager,
-            pluginImageCache,
-            gameGui,
-            framework,
-            new DevBarCallbacks(
-                () => isImGuiTestWindowsInMonospace,
-                v => isImGuiTestWindowsInMonospace = v,
-                () => isImGuiDrawDemoWindow,
-                v => isImGuiDrawDemoWindow = v,
-                () => isImPlotDrawDemoWindow,
-                v => isImPlotDrawDemoWindow = v,
-                () => isImGuiDrawMetricsWindow,
-                v => isImGuiDrawMetricsWindow = v,
-                () =>
-                {
-                    isImGuiDrawDevMenu    = false;
-                    devMenuLegacyOverride = null;
-                }));
-        diagnosticsWindow   = new DalamudWebDiagnosticsWindow(configuration, webUiHost, localization, framework);
-        pluginStatWindow    = new PluginStatWindow { IsOpen                                       = false };
-        selfTestWindow      = new SelfTestWindow(selfTestRegistry) { IsOpen                       = false };
-        styleEditorWindow   = new StyleEditorWindow { IsOpen                                      = false };
-        if (webUiHost.IsAvailable)
-        {
-            titleMenuWindow = new DalamudWebTitleMenuWindow(
-                dalamud,
-                clientState,
-                configuration,
-                webUiHost,
-                localization,
-                framework,
-                gameGui,
-                titleScreenMenu,
-                consoleManager);
-        }
-        else
-        {
-            titleScreenMenuWindow = new TitleScreenMenuWindow
-            (
-                clientState,
-                configuration,
-                dalamudAssetManager,
-                fontAtlasFactory,
-                framework,
-                gameGui,
-                titleScreenMenu,
-                consoleManager,
-                addonLifecycle
-            )
-            {
-                IsOpen = false
-            };
-        }
-
-        profilerWindow      = new ProfilerWindow { IsOpen      = false };
-        hitchSettingsWindow = new HitchSettingsWindow { IsOpen = false };
+        pluginStatWindow    = new PluginStatWindow { IsOpen                 = false };
+        selfTestWindow      = new SelfTestWindow(selfTestRegistry) { IsOpen = false };
+        styleEditorWindow   = new StyleEditorWindow { IsOpen                = false };
+        profilerWindow      = new ProfilerWindow { IsOpen                   = false };
+        hitchSettingsWindow = new HitchSettingsWindow { IsOpen              = false };
 
         WindowSystem.AddWindow(colorDemoWindow);
         WindowSystem.AddWindow(componentDemoWindow);
@@ -227,16 +149,48 @@ internal class DalamudInterface : IInternalDisposableService
         WindowSystem.AddWindow(pluginStatWindow);
         WindowSystem.AddWindow(selfTestWindow);
         WindowSystem.AddWindow(styleEditorWindow);
-        if (titleScreenMenuWindow is not null)
-            WindowSystem.AddWindow(titleScreenMenuWindow);
         WindowSystem.AddWindow(profilerWindow);
         WindowSystem.AddWindow(hitchSettingsWindow);
 
-        isImGuiDrawDevMenu = isImGuiDrawDevMenu || configuration.DevBarOpenAtStartup;
-        lastUseLegacyUi    = configuration.UseLegacyUi ? 1 : 0;
+        uiRouter = new BuiltInUIRouter(
+            dalamud,
+            configuration,
+            interfaceManager,
+            pluginImageCache,
+            dalamudAssetManager,
+            framework,
+            clientState,
+            gameGui,
+            new BuiltInUIServices(
+                titleScreenMenu,
+                consoleManager,
+                webViewManager,
+                localization,
+                addonLifecycle,
+                fontAtlasFactory),
+            new BuiltInLegacyHosts(
+                WindowSystem,
+                pluginStatWindow,
+                profilerWindow,
+                hitchSettingsWindow,
+                new DevBarCallbacks(
+                    () => isImGuiTestWindowsInMonospace,
+                    v => isImGuiTestWindowsInMonospace = v,
+                    () => isImGuiDrawDemoWindow,
+                    v => isImGuiDrawDemoWindow = v,
+                    () => isImPlotDrawDemoWindow,
+                    v => isImPlotDrawDemoWindow = v,
+                    () => isImGuiDrawMetricsWindow,
+                    v => isImGuiDrawMetricsWindow = v,
+                    () =>
+                    {
+                        isImGuiDrawDevMenu = false;
+                        uiRouter?.ClearDevMenuOverride();
+                    })));
 
-        configuration.DalamudConfigurationSaved += this.OnConfigurationSaved;
-        this.interfaceManager.Draw              += OnDraw;
+        isImGuiDrawDevMenu = isImGuiDrawDevMenu || configuration.DevBarOpenAtStartup;
+
+        this.interfaceManager.Draw += OnDraw;
 
         Service<InterfaceManager.InterfaceManagerWithScene>.GetAsync().ContinueWith
         (_ =>
@@ -318,33 +272,19 @@ internal class DalamudInterface : IInternalDisposableService
     /// </summary>
     public bool IsPluginInstallerOpen
     {
-        get => hubWindow.IsOpen || (legacyPluginInstallerWindow?.IsOpen ?? false);
-        set
-        {
-            if (ShouldUseLegacy(null))
-                GetLegacyPluginInstallerWindow().IsOpen = value;
-            else
-                hubWindow.IsOpen = value;
-        }
+        get => this.uiRouter.IsPluginInstallerOpen;
+        set => this.uiRouter.IsPluginInstallerOpen = value;
     }
 
     /// <inheritdoc />
     void IInternalDisposableService.DisposeService()
     {
-        this.disposed = true;
-        configuration.DalamudConfigurationSaved -= this.OnConfigurationSaved;
-        interfaceManager.Draw                   -= OnDraw;
+        interfaceManager.Draw -= OnDraw;
 
         WindowSystem.Windows.OfType<IDisposable>().AggregateToDisposable().Dispose();
         WindowSystem.RemoveAllWindows();
 
-        consoleWindow.Dispose();
-        hubWindow.Dispose();
-        errorWindow.Dispose();
-        devBarWindow.Dispose();
-        diagnosticsWindow.Dispose();
-        titleMenuWindow?.Dispose();
-        webUiHost.Dispose();
+        uiRouter.Dispose();
         gamepadModeNotifier.Dispose();
     }
 
@@ -382,131 +322,83 @@ internal class DalamudInterface : IInternalDisposableService
     /// </summary>
     /// <param name="textFilter">The filter to set, if not null.</param>
     public void OpenLogWindow(string? textFilter = "") =>
-        this.OpenLogWindow(textFilter, null);
+        this.uiRouter.OpenLogWindow(textFilter, null);
 
     /// <summary>
     ///     Opens the built-in console log window using either WebUI or legacy ImGui.
     /// </summary>
     /// <param name="textFilter">The filter to set, if not null.</param>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenLogWindow(string? textFilter, bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            var legacy = this.GetLegacyConsoleWindow();
-            if (textFilter is not null)
-                legacy.TextFilter = textFilter;
-            legacy.IsOpen = true;
-            legacy.BringToFront();
-            return;
-        }
-
-        consoleWindow.Open(textFilter);
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenLogWindow(string? textFilter, bool? forceLegacy) =>
+        this.uiRouter.OpenLogWindow(textFilter, forceLegacy);
 
     /// <summary>
     ///     Opens the built-in Diagnostics window on the plugin stats tab.
     /// </summary>
-    public void OpenPluginStats() => this.OpenPluginStats(null);
+    public void OpenPluginStats() => this.uiRouter.OpenPluginStats(null);
 
     /// <summary>
     ///     Opens the plugin stats window using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenPluginStats(bool? forceLegacy)
-    {
-        if (!this.ShouldUseLegacy(forceLegacy))
-        {
-            diagnosticsWindow.OpenTab(DiagnosticsContracts.TabDraw);
-            return;
-        }
-
-        pluginStatWindow.IsOpen = true;
-        pluginStatWindow.BringToFront();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenPluginStats(bool? forceLegacy) =>
+        this.uiRouter.OpenPluginStats(forceLegacy);
 
     /// <summary>
     ///     Opens the unified Hub on the default installer page.
     /// </summary>
     public void OpenPluginInstaller() =>
-        this.OpenPluginInstallerTo(configuration.PluginInstallerOpen, null);
+        this.uiRouter.OpenPluginInstallerTo(configuration.PluginInstallerOpen, null);
 
     /// <summary>
     ///     Opens the plugin installer using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
     public void OpenPluginInstaller(bool? forceLegacy) =>
-        this.OpenPluginInstallerTo(configuration.PluginInstallerOpen, forceLegacy);
+        this.uiRouter.OpenPluginInstallerTo(configuration.PluginInstallerOpen, forceLegacy);
 
     /// <summary>
     ///     Opens the unified Hub on the specified installer page.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
     public void OpenPluginInstallerTo(PluginInstallerOpenKind kind) =>
-        this.OpenPluginInstallerTo(kind, null);
+        this.uiRouter.OpenPluginInstallerTo(kind, null);
 
     /// <summary>
     ///     Opens the plugin installer on the specified page using either WebUI or legacy ImGui.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenPluginInstallerTo(PluginInstallerOpenKind kind, bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            this.GetLegacyPluginInstallerWindow().OpenTo(kind);
-            return;
-        }
-
-        hubWindow.OpenInstaller(kind);
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenPluginInstallerTo(PluginInstallerOpenKind kind, bool? forceLegacy) =>
+        this.uiRouter.OpenPluginInstallerTo(kind, forceLegacy);
 
     /// <summary>
     ///     Opens the unified Hub on the Settings page.
     /// </summary>
     public void OpenSettings() =>
-        this.OpenSettings((bool?)null);
+        this.uiRouter.OpenSettings(null);
 
     /// <summary>
     ///     Opens Dalamud Settings using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenSettings(bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            this.GetLegacySettingsWindow().IsOpen = true;
-            this.GetLegacySettingsWindow().BringToFront();
-            return;
-        }
-
-        hubWindow.OpenSettings();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenSettings(bool? forceLegacy) =>
+        this.uiRouter.OpenSettings(forceLegacy);
 
     /// <summary>
     ///     Opens the unified Hub on the specified settings tab.
     /// </summary>
     /// <param name="kind">The tab of the settings to open.</param>
     public void OpenSettingsTo(SettingsOpenKind kind) =>
-        this.OpenSettingsTo(kind, null);
+        this.uiRouter.OpenSettingsTo(kind, null);
 
     /// <summary>
     ///     Opens Dalamud Settings on the specified tab using either WebUI or legacy ImGui.
     /// </summary>
     /// <param name="kind">The tab of the settings to open.</param>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenSettingsTo(SettingsOpenKind kind, bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            var legacy = this.GetLegacySettingsWindow();
-            legacy.OpenTo(kind);
-            legacy.BringToFront();
-            return;
-        }
-
-        hubWindow.OpenSettings(kind);
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenSettingsTo(SettingsOpenKind kind, bool? forceLegacy) =>
+        this.uiRouter.OpenSettingsTo(kind, forceLegacy);
 
     /// <summary>
     ///     Opens the <see cref="SelfTestWindow" />.
@@ -529,38 +421,20 @@ internal class DalamudInterface : IInternalDisposableService
     /// <summary>
     ///     Opens the built-in Diagnostics window on the profiler timeline tab.
     /// </summary>
-    public void OpenProfiler() => this.OpenProfiler(null);
+    public void OpenProfiler() => this.uiRouter.OpenProfiler(null);
 
     /// <summary>
     ///     Opens the profiler window using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void OpenProfiler(bool? forceLegacy)
-    {
-        if (!this.ShouldUseLegacy(forceLegacy))
-        {
-            diagnosticsWindow.OpenTab(DiagnosticsContracts.TabProfiler);
-            return;
-        }
-
-        profilerWindow.IsOpen = true;
-        profilerWindow.BringToFront();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void OpenProfiler(bool? forceLegacy) =>
+        this.uiRouter.OpenProfiler(forceLegacy);
 
     /// <summary>
     ///     Opens the built-in Diagnostics window on the Hitch thresholds tab.
     /// </summary>
-    public void OpenHitchSettings()
-    {
-        if (!this.ShouldUseLegacy(null))
-        {
-            diagnosticsWindow.OpenTab(DiagnosticsContracts.TabHitch);
-            return;
-        }
-
-        hitchSettingsWindow.IsOpen = true;
-        hitchSettingsWindow.BringToFront();
-    }
+    public void OpenHitchSettings() =>
+        this.uiRouter.OpenHitchSettings();
 
     #endregion
 
@@ -596,114 +470,60 @@ internal class DalamudInterface : IInternalDisposableService
     /// <summary>
     ///     Toggles the dev menu bar using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void ToggleDevMenu(bool? forceLegacy)
-    {
-        if (forceLegacy.HasValue)
-        {
-            var prevMode = !devBarWindow.IsAvailable || (devMenuLegacyOverride ?? configuration.UseLegacyUi);
-            devMenuLegacyOverride = forceLegacy.Value;
-            if (isImGuiDrawDevMenu && prevMode != forceLegacy.Value)
-                return;
-        }
-        else
-        {
-            devMenuLegacyOverride = null;
-        }
-
-        isImGuiDrawDevMenu ^= true;
-        if (!isImGuiDrawDevMenu)
-            devMenuLegacyOverride = null;
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void ToggleDevMenu(bool? forceLegacy) =>
+        isImGuiDrawDevMenu = this.uiRouter.ToggleDevMenu(isImGuiDrawDevMenu, forceLegacy);
 
     /// <summary>
     ///     Toggles the <see cref="ConsoleWindow" />.
     /// </summary>
-    public void ToggleLogWindow() => this.ToggleLogWindow(null);
+    public void ToggleLogWindow() => this.uiRouter.ToggleLogWindow(null);
 
     /// <summary>
     ///     Toggles the console log window using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void ToggleLogWindow(bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            var legacy = this.GetLegacyConsoleWindow();
-            legacy.Toggle();
-            if (legacy.IsOpen)
-                legacy.BringToFront();
-            return;
-        }
-
-        consoleWindow.Toggle();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void ToggleLogWindow(bool? forceLegacy) =>
+        this.uiRouter.ToggleLogWindow(forceLegacy);
 
     /// <summary>
     ///     Toggles the built-in Diagnostics window on the plugin stats tab.
     /// </summary>
-    public void TogglePluginStatsWindow() => this.TogglePluginStatsWindow(null);
+    public void TogglePluginStatsWindow() => this.uiRouter.TogglePluginStatsWindow(null);
 
     /// <summary>
     ///     Toggles the plugin stats window using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void TogglePluginStatsWindow(bool? forceLegacy)
-    {
-        if (!this.ShouldUseLegacy(forceLegacy))
-        {
-            diagnosticsWindow.ToggleTab(DiagnosticsContracts.TabDraw);
-            return;
-        }
-
-        pluginStatWindow.Toggle();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void TogglePluginStatsWindow(bool? forceLegacy) =>
+        this.uiRouter.TogglePluginStatsWindow(forceLegacy);
 
     /// <summary>
     ///     Toggles the unified Hub installer page.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
     public void TogglePluginInstallerWindowTo(PluginInstallerOpenKind kind) =>
-        this.TogglePluginInstallerWindowTo(kind, null);
+        this.uiRouter.TogglePluginInstallerWindowTo(kind, null);
 
     /// <summary>
     ///     Toggles the plugin installer using either WebUI or legacy ImGui.
     /// </summary>
     /// <param name="kind">The page of the installer to open.</param>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void TogglePluginInstallerWindowTo(PluginInstallerOpenKind kind, bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            this.GetLegacyPluginInstallerWindow().ToggleTo(kind);
-            return;
-        }
-
-        hubWindow.ToggleInstaller(kind);
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void TogglePluginInstallerWindowTo(PluginInstallerOpenKind kind, bool? forceLegacy) =>
+        this.uiRouter.TogglePluginInstallerWindowTo(kind, forceLegacy);
 
     /// <summary>
     ///     Toggles the unified Hub settings page.
     /// </summary>
-    public void ToggleSettingsWindow() => this.ToggleSettingsWindow(null);
+    public void ToggleSettingsWindow() => this.uiRouter.ToggleSettingsWindow(null);
 
     /// <summary>
     ///     Toggles Dalamud Settings using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void ToggleSettingsWindow(bool? forceLegacy)
-    {
-        if (this.ShouldUseLegacy(forceLegacy))
-        {
-            var legacy = this.GetLegacySettingsWindow();
-            legacy.Toggle();
-            if (legacy.IsOpen)
-                legacy.BringToFront();
-            return;
-        }
-
-        hubWindow.ToggleSettings();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void ToggleSettingsWindow(bool? forceLegacy) =>
+        this.uiRouter.ToggleSettingsWindow(forceLegacy);
 
     /// <summary>
     ///     Toggles the <see cref="SelfTestWindow" />.
@@ -718,22 +538,14 @@ internal class DalamudInterface : IInternalDisposableService
     /// <summary>
     ///     Toggles the built-in Diagnostics window on the profiler tab.
     /// </summary>
-    public void ToggleProfilerWindow() => this.ToggleProfilerWindow(null);
+    public void ToggleProfilerWindow() => this.uiRouter.ToggleProfilerWindow(null);
 
     /// <summary>
     ///     Toggles the profiler window using either WebUI or legacy ImGui.
     /// </summary>
-    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUi" />.</param>
-    public void ToggleProfilerWindow(bool? forceLegacy)
-    {
-        if (!this.ShouldUseLegacy(forceLegacy))
-        {
-            diagnosticsWindow.ToggleTab(DiagnosticsContracts.TabProfiler);
-            return;
-        }
-
-        profilerWindow.Toggle();
-    }
+    /// <param name="forceLegacy">Optional per-call override; null follows <see cref="DalamudConfiguration.UseLegacyUI" />.</param>
+    public void ToggleProfilerWindow(bool? forceLegacy) =>
+        this.uiRouter.ToggleProfilerWindow(forceLegacy);
 
     internal bool TryShowPluginRenderError(
         string                              pluginKey,
@@ -742,10 +554,10 @@ internal class DalamudInterface : IInternalDisposableService
         Action                              onRetry,
         Func<System.Threading.Tasks.Task>   onReload,
         Func<System.Threading.Tasks.Task>?  onUnload) =>
-        errorWindow.TryShowError(pluginKey, pluginName, exception, onRetry, onReload, onUnload);
+        this.uiRouter.TryShowPluginRenderError(pluginKey, pluginName, exception, onRetry, onReload, onUnload);
 
     internal void DismissPluginRenderError(string pluginKey) =>
-        errorWindow.Dismiss(pluginKey);
+        this.uiRouter.DismissPluginRenderError(pluginKey);
 
     #endregion
 
@@ -753,143 +565,22 @@ internal class DalamudInterface : IInternalDisposableService
     ///     Sets the current search text for the plugin installer.
     /// </summary>
     /// <param name="text">The search term.</param>
-    public void SetPluginInstallerSearchText(string text)
-    {
-        hubWindow.SetPluginSearchText(text);
-        this.legacyPluginInstallerWindow?.SetSearchText(text);
-    }
+    public void SetPluginInstallerSearchText(string text) =>
+        this.uiRouter.SetPluginInstallerSearchText(text);
 
     /// <summary>
     ///     Sets the current search text for the settings window.
     /// </summary>
     /// <param name="text">The search term.</param>
-    public void SetSettingsSearchText(string text)
-    {
-        hubWindow.SetSettingsSearchText(text);
-        this.legacySettingsWindow?.SetSearchText(text);
-    }
+    public void SetSettingsSearchText(string text) =>
+        this.uiRouter.SetSettingsSearchText(text);
 
-    private bool ShouldUseLegacy(bool? forceLegacy) =>
-        !webUiHost.IsAvailable || (forceLegacy ?? configuration.UseLegacyUi);
+    internal void ClearWebConsole() => this.uiRouter.ClearWebConsole();
 
-    internal void ClearWebConsole() => this.consoleWindow.Clear();
-
-    internal void ClearLegacyConsole() => this.legacyConsoleWindow?.QueueClear();
+    internal void ClearLegacyConsole() => this.uiRouter.ClearLegacyConsole();
 
     internal void NotifyLegacySettingsBackendChange() =>
-        Interlocked.Exchange(ref this.legacySettingsInitiatedSwitch, 1);
-
-    private void OnConfigurationSaved(DalamudConfiguration cfg)
-    {
-        if (this.disposed)
-            return;
-
-        this.errorWindow.SyncCoreContext();
-        this.diagnosticsWindow.SyncCoreContext();
-        this.devBarWindow.SyncCoreContext();
-        this.titleMenuWindow?.SyncCoreContext();
-
-        var newLegacy = cfg.UseLegacyUi ? 1 : 0;
-        var initiatedFromLegacySettings = Interlocked.Exchange(ref this.legacySettingsInitiatedSwitch, 0) == 1;
-        if (Interlocked.Exchange(ref this.lastUseLegacyUi, newLegacy) == newLegacy)
-            return;
-
-        var useLegacy = cfg.UseLegacyUi;
-
-        // Dispatch window swap on main thread because QueueSave may notify off-thread
-        Service<Framework>.Get().RunOnTick(() =>
-        {
-            if (this.disposed)
-                return;
-
-            if (useLegacy)
-                this.SwapToLegacyUi();
-            else
-                this.SwapToWebUi(initiatedFromLegacySettings);
-        });
-    }
-
-    private void SwapToLegacyUi()
-    {
-        var hubWasOpen  = this.hubWindow.IsOpen;
-        var logWasOpen  = this.consoleWindow.IsOpen;
-        var diagWasOpen = this.diagnosticsWindow.IsOpen;
-
-        this.consoleWindow.CloseIfOpen();
-        this.hubWindow.IsOpen = false;
-        this.diagnosticsWindow.Close();
-
-        if (hubWasOpen)
-            this.OpenSettingsTo(SettingsOpenKind.LookAndFeel, forceLegacy: true);
-        if (logWasOpen)
-            this.OpenLogWindow(null, forceLegacy: true);
-        if (diagWasOpen)
-            this.OpenPluginStats(forceLegacy: true);
-    }
-
-    private void SwapToWebUi(bool initiatedFromLegacySettings)
-    {
-        var settingsWasOpen   = this.legacySettingsWindow?.IsOpen == true;
-        var pluginsWasOpen    = this.legacyPluginInstallerWindow?.IsOpen == true;
-        var legacyLogWasOpen  = this.legacyConsoleWindow?.IsOpen == true;
-        var legacyDiagWasOpen =
-            this.pluginStatWindow.IsOpen ||
-            this.profilerWindow.IsOpen ||
-            this.hitchSettingsWindow.IsOpen;
-        var cameFromLegacySettings = settingsWasOpen || initiatedFromLegacySettings;
-
-        if (this.legacySettingsWindow is not null)
-            this.legacySettingsWindow.IsOpen = false;
-        if (this.legacyPluginInstallerWindow is not null)
-            this.legacyPluginInstallerWindow.IsOpen = false;
-        if (this.legacyConsoleWindow is not null)
-            this.legacyConsoleWindow.IsOpen = false;
-        this.pluginStatWindow.IsOpen    = false;
-        this.profilerWindow.IsOpen      = false;
-        this.hitchSettingsWindow.IsOpen = false;
-
-        if (cameFromLegacySettings)
-            this.OpenSettingsTo(SettingsOpenKind.LookAndFeel, forceLegacy: false);
-        else if (pluginsWasOpen)
-            this.OpenPluginInstaller(forceLegacy: false);
-        if (legacyLogWasOpen)
-            this.OpenLogWindow(null, forceLegacy: false);
-        if (legacyDiagWasOpen)
-            this.OpenPluginStats(forceLegacy: false);
-    }
-
-    private SettingsWindow GetLegacySettingsWindow()
-    {
-        if (this.legacySettingsWindow is not null)
-            return this.legacySettingsWindow;
-
-        var win = new SettingsWindow { IsOpen = false };
-        WindowSystem.AddWindow(win);
-        this.legacySettingsWindow = win;
-        return win;
-    }
-
-    private PluginInstallerWindow GetLegacyPluginInstallerWindow()
-    {
-        if (this.legacyPluginInstallerWindow is not null)
-            return this.legacyPluginInstallerWindow;
-
-        var win = new PluginInstallerWindow(this.pluginImageCache, this.configuration) { IsOpen = false };
-        WindowSystem.AddWindow(win);
-        this.legacyPluginInstallerWindow = win;
-        return win;
-    }
-
-    private ConsoleWindow GetLegacyConsoleWindow()
-    {
-        if (this.legacyConsoleWindow is not null)
-            return this.legacyConsoleWindow;
-
-        var win = new ConsoleWindow(this.configuration) { IsOpen = false };
-        WindowSystem.AddWindow(win);
-        this.legacyConsoleWindow = win;
-        return win;
-    }
+        this.uiRouter.NotifyLegacySettingsBackendChange();
 
     /// <summary>
     ///     Toggle the screen darkening effect used for the credits.
@@ -1137,18 +828,8 @@ internal class DalamudInterface : IInternalDisposableService
 
     private unsafe void DrawDevMenu()
     {
-        if (!isImGuiDrawDevMenu)
-            this.devMenuLegacyOverride = null;
-
-        var useLegacy = !devBarWindow.IsAvailable || (this.devMenuLegacyOverride ?? configuration.UseLegacyUi);
-        if (!useLegacy)
-        {
-            devBarWindow.Sync(isImGuiDrawDevMenu, FrameCount);
+        if (!this.uiRouter.ShouldDrawLegacyDevMenu(isImGuiDrawDevMenu, FrameCount))
             return;
-        }
-
-        if (devBarWindow.IsAvailable)
-            devBarWindow.Sync(false, FrameCount);
 
         if (isImGuiDrawDevMenu)
         {

@@ -174,7 +174,7 @@
       <None Remove="Interface\ImGuiBackend\Renderers\fullscreen-quad.hlsl.bytes" />
     </ItemGroup>
 
-    <Target Name="_WarnMissingWebUiAssets" BeforeTargets="ResolveReferences" Condition="!Exists('..\Dalamud.WebUI\UIRoot\index.html')">
+    <Target Name="_WarnMissingWebUIAssets" BeforeTargets="ResolveReferences" Condition="!Exists('..\Dalamud.WebUI\UIRoot\index.html')">
         <Warning Text="Dalamud.WebUI assets (..\Dalamud.WebUI\UIRoot\index.html) are missing; WebUI windows will fall back to Legacy ImGui unless built or DALAMUD_WEBUI_DEV_URL is set." />
     </Target>
 

@@ -45,7 +45,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
     private readonly Dalamud              dalamud;
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly InterfaceManager     interfaceManager;
     private readonly PluginImageCache     pluginImageCache;
@@ -65,7 +65,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     public DalamudWebDevBarWindow(
         Dalamud              dalamud,
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         InterfaceManager     interfaceManager,
         PluginImageCache     pluginImageCache,
@@ -75,7 +75,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     {
         this.dalamud           = dalamud;
         this.configuration     = configuration;
-        this.webUiHost         = webUiHost;
+        this.webUIHost         = webUIHost;
         this.localization      = localization;
         this.interfaceManager  = interfaceManager;
         this.pluginImageCache  = pluginImageCache;
@@ -88,7 +88,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         this.actionHandlers                    = this.BuildActionHandlers();
     }
 
-    public bool IsAvailable => this.webUiHost.IsAvailable;
+    public bool IsAvailable => this.webUIHost.IsAvailable;
 
     public void Sync(bool open, ulong frameCount)
     {
@@ -156,7 +156,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         var initWidth  = vp.Size.X > 100f ? vp.Size.X : 1280f;
         var initHeight = Math.Clamp(vp.Size.Y > 200f ? vp.Size.Y - 8f : 720f, 320f, 4096f);
 
-        var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+        var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
             Title: "Dalamud DevBar###DalamudCoreDevBar",
             Route: "devbar",
             InitialSize: new Vector2(initWidth, initHeight))
@@ -212,7 +212,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         bridge.RegisterCommand("devbar.toggleSetting", payload =>
         {
-            var key = WebUiBridgeJson.ReadString(payload, "key") ?? string.Empty;
+            var key = WebUIBridgeJson.ReadString(payload, "key") ?? string.Empty;
             this.framework.RunOnTick(() =>
             {
                 this.HandleToggleSetting(key);
@@ -223,7 +223,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         bridge.RegisterCommand("devbar.setLogLevel", payload =>
         {
-            var levelText = WebUiBridgeJson.ReadString(payload, "level") ?? string.Empty;
+            var levelText = WebUIBridgeJson.ReadString(payload, "level") ?? string.Empty;
             if (Enum.TryParse<LogEventLevel>(levelText, true, out var parsed))
             {
                 this.framework.RunOnTick(() =>
@@ -240,7 +240,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         bridge.RegisterCommand("devbar.setLanguage", payload =>
         {
-            var mode = WebUiBridgeJson.ReadString(payload, "mode") ?? string.Empty;
+            var mode = WebUIBridgeJson.ReadString(payload, "mode") ?? string.Empty;
             this.framework.RunOnTick(() =>
             {
                 switch (mode)
@@ -263,7 +263,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         bridge.RegisterCommand("devbar.action", payload =>
         {
-            var action = WebUiBridgeJson.ReadString(payload, "action") ?? string.Empty;
+            var action = WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty;
             this.framework.RunOnTick(() =>
             {
                 this.HandleDevBarAction(action);
@@ -439,7 +439,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     private void OnLocalizationChanged(string _) => this.PushLanguageContext();
 
     private void PushLanguageContext() =>
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
 
     private static void ExportImGuiStyleToLog()
     {

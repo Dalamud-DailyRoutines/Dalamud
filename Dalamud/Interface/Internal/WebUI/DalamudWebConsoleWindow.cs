@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -32,36 +31,29 @@ namespace Dalamud.Interface.Internal.WebUI;
 /// </summary>
 internal sealed class DalamudWebConsoleWindow : IDisposable
 {
-    private const int HistorySize      = 50;
-    private const int MaxPendingLines  = 50_000;
-
-    internal static readonly ConcurrentQueue<(string Line, LogEvent LogEvent)> PendingLogLines = new();
+    private const int HistorySize = 50;
 
     private static readonly long      PushIntervalTicks = Stopwatch.Frequency / 20;
     private static readonly ModuleLog Log               = ModuleLog.Create<DalamudWebConsoleWindow>();
 
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly ConsoleManager       consoleManager;
     private readonly Framework            framework;
     private readonly ConsoleLogStore      store;
+    private readonly List<SharedLogEntry> logReadScratch = [];
     private readonly string               logDirectory;
     private readonly string               logFilePath;
 
     private IWebWindow? webWindow;
+    private long        logCursorSequenceId;
+    private long        logClearEpoch;
     private long        lastPushedVersion = -1;
     private long        lastPushTs;
     private long        lastSourcesSyncTs;
     private int         forcePushFlag = 1;
     private bool        disposed;
-
-    internal static void EnqueueLogLine((string Line, LogEvent LogEvent) ev)
-    {
-        if (PendingLogLines.Count >= MaxPendingLines)
-            PendingLogLines.TryDequeue(out _);
-        PendingLogLines.Enqueue(ev);
-    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DalamudWebConsoleWindow"/> class.
@@ -70,18 +62,19 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
     (
         Dalamud              dalamud,
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         ConsoleManager       consoleManager,
         Framework            framework
     )
     {
         this.configuration  = configuration;
-        this.webUiHost      = webUiHost;
+        this.webUIHost      = webUIHost;
         this.localization   = localization;
         this.consoleManager = consoleManager;
         this.framework      = framework;
         this.store          = new ConsoleLogStore(configuration.LogLinesLimit, EntryPoint.LogLevelSwitch.MinimumLevel);
+        SharedConsoleLogBuffer.Instance.SetCapacity(configuration.LogLinesLimit);
 
         this.logDirectory = !string.IsNullOrWhiteSpace(dalamud.StartInfo.LogPath)
                                 ? dalamud.StartInfo.LogPath
@@ -97,7 +90,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         this.RegisterConsoleCommands();
 
-        if (this.configuration.LogOpenAtStartup && !this.configuration.UseLegacyUi)
+        if (this.configuration.LogOpenAtStartup && !this.configuration.UseLegacyUI)
             this.EnsureWindowCreated(open: true);
     }
 
@@ -147,8 +140,8 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
     internal void Clear()
     {
+        SharedConsoleLogBuffer.Instance.Clear();
         this.store.Clear();
-        PendingLogLines.Clear();
         Interlocked.Exchange(ref this.forcePushFlag, 1);
     }
 
@@ -203,7 +196,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         if (this.webWindow is null)
         {
-            var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+            var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
                 Title: "Dalamud Console###DalamudCoreConsole",
                 Route: "console",
                 InitialSize: new Vector2(860f, 520f))
@@ -253,16 +246,16 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
     {
         bridge.RegisterCommand("console.getRange", payload =>
         {
-            var start = WebUiBridgeJson.ReadInt(payload, "start", 0);
-            var count = WebUiBridgeJson.ReadInt(payload, "count", 120);
+            var start = WebUIBridgeJson.ReadInt(payload, "start", 0);
+            var count = WebUIBridgeJson.ReadInt(payload, "count", 120);
             return this.store.GetRange(start, count);
         });
 
         bridge.RegisterCommand("console.setFilter", payload =>
         {
-            var textFilter   = WebUiBridgeJson.ReadString(payload, "textFilter");
-            var highlight    = WebUiBridgeJson.ReadString(payload, "textHighlight");
-            var showUncaught = WebUiBridgeJson.ReadBool(payload, "showUncaughtExceptions");
+            var textFilter   = WebUIBridgeJson.ReadString(payload, "textFilter");
+            var highlight    = WebUIBridgeJson.ReadString(payload, "textHighlight");
+            var showUncaught = WebUIBridgeJson.ReadBool(payload, "showUncaughtExceptions");
             var minLevel     = ReadLogLevel(payload, "minLevel");
             var pluginSpecs  = ReadPluginFilters(payload);
 
@@ -283,13 +276,14 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         bridge.RegisterCommand("console.setOptions", payload =>
         {
-            var autoScroll = WebUiBridgeJson.ReadBool(payload, "autoScroll");
-            var autoOpen   = WebUiBridgeJson.ReadBool(payload, "autoOpen");
-            var limitOpt   = WebUiBridgeJson.ReadIntNullable(payload, "logLinesLimit");
+            var autoScroll = WebUIBridgeJson.ReadBool(payload, "autoScroll");
+            var autoOpen   = WebUIBridgeJson.ReadBool(payload, "autoOpen");
+            var limitOpt   = WebUIBridgeJson.ReadIntNullable(payload, "logLinesLimit");
 
             if (limitOpt is { } rawLimit)
             {
                 var clamped = Math.Clamp(rawLimit, ConsoleLogStore.MinLinesLimit, ConsoleLogStore.MaxLinesLimit);
+                SharedConsoleLogBuffer.Instance.SetCapacity(clamped);
                 this.store.ResizeLimit(clamped);
             }
 
@@ -329,8 +323,8 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         bridge.RegisterCommand("console.copyLines", payload =>
         {
-            var start = WebUiBridgeJson.ReadInt(payload, "start", 0);
-            var count = WebUiBridgeJson.ReadInt(payload, "count", 0);
+            var start = WebUIBridgeJson.ReadInt(payload, "start", 0);
+            var count = WebUIBridgeJson.ReadInt(payload, "count", 0);
             var text  = this.store.FormatRange(start, count, out var copied);
             if (copied > 0)
                 this.framework.RunOnTick(() => ImGui.SetClipboardText(text));
@@ -387,7 +381,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
     {
         bridge.RegisterCommand("console.execCommand", async payload =>
         {
-            var command = WebUiBridgeJson.ReadString(payload, "command")?.Trim();
+            var command = WebUIBridgeJson.ReadString(payload, "command")?.Trim();
             if (string.IsNullOrEmpty(command) || this.disposed)
                 return new { ok = false };
 
@@ -399,7 +393,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         bridge.RegisterCommand("console.completeCommand", payload =>
         {
-            var prefix = (WebUiBridgeJson.ReadString(payload, "prefix") ?? string.Empty).Trim();
+            var prefix = (WebUIBridgeJson.ReadString(payload, "prefix") ?? string.Empty).Trim();
             var candidates = this.consoleManager.Entries.Keys
                                  .Where(k => string.IsNullOrEmpty(prefix) ||
                                              k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -424,7 +418,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
             null,
             new MessageTemplate(string.Empty, []),
             []);
-        this.store.Add(command, logEvent);
+        SharedConsoleLogBuffer.Instance.Append(command, logEvent);
 
         if (this.configuration.LogCommandHistory.LastOrDefault() != command)
         {
@@ -453,11 +447,15 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
         if (this.disposed)
             return;
 
-        this.store.DrainFrom(PendingLogLines);
-
         var win = this.webWindow;
         if (win is null || !win.IsVisible)
             return;
+
+        this.store.DrainFrom(
+            SharedConsoleLogBuffer.Instance,
+            ref this.logCursorSequenceId,
+            ref this.logClearEpoch,
+            this.logReadScratch);
 
         var now       = Stopwatch.GetTimestamp();
         var forcePush = Volatile.Read(ref this.forcePushFlag) != 0;
@@ -489,6 +487,7 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
     private void OnConfigurationSaved(DalamudConfiguration cfg)
     {
+        SharedConsoleLogBuffer.Instance.SetCapacity(cfg.LogLinesLimit);
         this.store.ResizeLimit(cfg.LogLinesLimit);
         this.PushLanguageContext();
         Interlocked.Exchange(ref this.forcePushFlag, 1);
@@ -497,11 +496,11 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
     private void OnLocalizationChanged(string _) => this.PushLanguageContext();
 
     private void PushLanguageContext() =>
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
 
     private static LogEventLevel? ReadLogLevel(JsonElement payload, string prop)
     {
-        var raw = WebUiBridgeJson.ReadString(payload, prop);
+        var raw = WebUIBridgeJson.ReadString(payload, prop);
         return raw is not null && Enum.TryParse<LogEventLevel>(raw, true, out var lvl) ? lvl : null;
     }
 
@@ -520,12 +519,12 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
             if (item.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var source = WebUiBridgeJson.ReadString(item, "source");
+            var source = WebUIBridgeJson.ReadString(item, "source");
             if (string.IsNullOrWhiteSpace(source))
                 continue;
 
             var level  = ReadLogLevel(item, "level") ?? LogEventLevel.Debug;
-            var filter = WebUiBridgeJson.ReadString(item, "filter");
+            var filter = WebUIBridgeJson.ReadString(item, "filter");
             list.Add(new ConsoleLogStore.PluginFilterSpec(source, level, filter));
         }
 

@@ -789,8 +789,8 @@ internal partial class InterfaceManager : IInternalDisposableService
 
             style.Apply();
 
-            if (this.dalamudConfiguration.WebUiTheme is { SyncToImGui: true } configuredWebUiTheme)
-                configuredWebUiTheme.ApplyToImGuiStyle(invokeStyleChanged: false);
+            if (this.dalamudConfiguration.WebUITheme is { SyncToImGui: true } configuredWebUITheme)
+                configuredWebUITheme.ApplyToImGuiStyle(invokeStyleChanged: false);
 
             ImGui.GetIO().FontGlobalScale = configuration.GlobalUiScale;
 

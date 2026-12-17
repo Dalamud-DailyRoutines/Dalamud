@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
@@ -7,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 
+using Dalamud.Console;
 using Dalamud.Utility;
 
 using Serilog.Events;
@@ -95,30 +95,43 @@ internal sealed class ConsoleLogStore
     }
 
     /// <summary>
-    /// Drains pending log entries from a concurrent queue into the store.
+    /// Drains unseen log entries from <see cref="SharedConsoleLogBuffer"/> into the store.
     /// </summary>
-    /// <param name="queue">Source concurrent queue.</param>
+    /// <param name="buffer">Shared bounded log ring buffer.</param>
+    /// <param name="cursorSequenceId">Consumer's last observed sequence identifier.</param>
+    /// <param name="cursorClearEpoch">Consumer's last observed buffer clear epoch.</param>
+    /// <param name="scratch">Reusable scratch list for lock-free batch reading.</param>
     /// <param name="maxPerDrain">Optional cap per drain pass to avoid starving callers under extreme bursts.</param>
-    /// <returns>Number of dequeued events processed.</returns>
-    public int DrainFrom(ConcurrentQueue<(string Line, LogEvent LogEvent)> queue, int maxPerDrain = 2048)
+    /// <returns>Number of newly ingested entries.</returns>
+    public int DrainFrom(
+        SharedConsoleLogBuffer buffer,
+        ref long               cursorSequenceId,
+        ref long               cursorClearEpoch,
+        List<SharedLogEntry>   scratch,
+        int                    maxPerDrain = 2048)
     {
-        var drained = 0;
+        var wasCleared = buffer.ReadSince(ref cursorSequenceId, ref cursorClearEpoch, scratch, maxPerDrain);
+        if (!wasCleared && scratch.Count == 0)
+            return 0;
 
         lock (this.sync)
         {
-            while (drained < maxPerDrain && queue.TryDequeue(out var item))
+            if (wasCleared)
             {
-                this.IngestLocked(item.Line, item.LogEvent);
-                drained++;
+                this.rawEntries.Clear();
+                this.filteredEntries.Clear();
             }
 
-            if (drained > 0)
+            for (var i = 0; i < scratch.Count; i++)
+                this.IngestLocked(scratch[i].Line, scratch[i].LogEvent);
+
+            if (wasCleared || scratch.Count > 0)
                 this.Version++;
 
-            this.UpdateRateLocked(drained);
+            this.UpdateRateLocked(scratch.Count);
         }
 
-        return drained;
+        return scratch.Count;
     }
 
     /// <summary>

@@ -34,7 +34,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
     private static readonly ModuleLog Log               = ModuleLog.Create<DalamudWebDiagnosticsWindow>();
 
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly Framework            framework;
 
@@ -74,12 +74,12 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
     public DalamudWebDiagnosticsWindow(
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         Framework            framework)
     {
         this.configuration = configuration;
-        this.webUiHost     = webUiHost;
+        this.webUIHost     = webUIHost;
         this.localization  = localization;
         this.framework     = framework;
 
@@ -146,7 +146,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         if (this.webWindow is null)
         {
-            var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+            var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
                 Title: "Dalamud Diagnostics###DalamudCoreDiagnostics",
                 Route: $"diagnostics/{this.currentTab}",
                 InitialSize: new Vector2(960f, 620f))
@@ -194,7 +194,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.nav.set", payload =>
         {
-            var nextTab = DiagnosticsContracts.NormalizeTab(WebUiBridgeJson.ReadString(payload, "tab"));
+            var nextTab = DiagnosticsContracts.NormalizeTab(WebUIBridgeJson.ReadString(payload, "tab"));
             this.framework.RunOnTick(() =>
             {
                 if (this.disposed)
@@ -209,7 +209,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.draw.toggle", payload =>
         {
-            var enabled = WebUiBridgeJson.ReadBool(payload, "enabled") ?? !UiBuilder.DoStats;
+            var enabled = WebUIBridgeJson.ReadBool(payload, "enabled") ?? !UiBuilder.DoStats;
             this.framework.RunOnTick(() =>
             {
                 UiBuilder.DoStats = enabled;
@@ -238,7 +238,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.framework.toggle", payload =>
         {
-            var enabled = WebUiBridgeJson.ReadBool(payload, "enabled") ?? !Framework.StatsEnabled;
+            var enabled = WebUIBridgeJson.ReadBool(payload, "enabled") ?? !Framework.StatsEnabled;
             this.framework.RunOnTick(() =>
             {
                 Framework.StatsEnabled = enabled;
@@ -259,7 +259,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.hooks.copy", payload =>
         {
-            var value = WebUiBridgeJson.ReadString(payload, "text");
+            var value = WebUIBridgeJson.ReadString(payload, "text");
             if (!string.IsNullOrWhiteSpace(value))
             {
                 this.framework.RunOnTick(() =>
@@ -277,10 +277,10 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.hitch.set", payload =>
         {
-            var ui      = WebUiBridgeJson.ReadDouble(payload, "uiBuilderHitch");
-            var fw      = WebUiBridgeJson.ReadDouble(payload, "frameworkUpdateHitch");
-            var netUp   = WebUiBridgeJson.ReadDouble(payload, "gameNetworkUpHitch");
-            var netDown = WebUiBridgeJson.ReadDouble(payload, "gameNetworkDownHitch");
+            var ui      = WebUIBridgeJson.ReadDouble(payload, "uiBuilderHitch");
+            var fw      = WebUIBridgeJson.ReadDouble(payload, "frameworkUpdateHitch");
+            var netUp   = WebUIBridgeJson.ReadDouble(payload, "gameNetworkUpHitch");
+            var netDown = WebUIBridgeJson.ReadDouble(payload, "gameNetworkDownHitch");
 
             this.framework.RunOnTick(() =>
             {
@@ -311,7 +311,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
 
         bridge.RegisterCommand("diag.webview.reclaim", payload =>
         {
-            var surfaceId = WebUiBridgeJson.ReadString(payload, "surfaceId") ?? string.Empty;
+            var surfaceId = WebUIBridgeJson.ReadString(payload, "surfaceId") ?? string.Empty;
             this.framework.RunOnTick(() =>
             {
                 if (!string.IsNullOrWhiteSpace(surfaceId))
@@ -588,5 +588,5 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
     private void OnLocalizationChanged(string _) => this.PushLanguageContext();
 
     private void PushLanguageContext() =>
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
 }

@@ -6,7 +6,7 @@ namespace Dalamud.Interface.Internal.WebUI;
 /// <summary>
 /// Shared JSON payload readers and URL validation helpers for built-in WebUI bridge commands.
 /// </summary>
-internal static class WebUiBridgeJson
+internal static class WebUIBridgeJson
 {
     public static string? ReadString(JsonElement payload, string prop) =>
         payload.ValueKind == JsonValueKind.Object &&
@@ -40,6 +40,44 @@ internal static class WebUiBridgeJson
         double.IsFinite(v)
             ? v
             : null;
+
+    public static bool TryReadBool(JsonElement value, out bool result)
+    {
+        if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            result = value.GetBoolean();
+            return true;
+        }
+
+        result = false;
+        return false;
+    }
+
+    public static bool TryReadClampedFloat(JsonElement value, float min, float max, out float result)
+    {
+        if (value.ValueKind == JsonValueKind.Number &&
+            value.TryGetSingle(out var raw) &&
+            float.IsFinite(raw))
+        {
+            result = Math.Clamp(raw, min, max);
+            return true;
+        }
+
+        result = 0f;
+        return false;
+    }
+
+    public static bool TryReadClampedInt(JsonElement value, int min, int max, out int result)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var raw))
+        {
+            result = Math.Clamp(raw, min, max);
+            return true;
+        }
+
+        result = 0;
+        return false;
+    }
 
     public static bool IsSafeHttpUrl(string? rawUrl)
     {

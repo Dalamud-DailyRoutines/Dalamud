@@ -29,7 +29,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
     private readonly Lock                 sync   = new();
     private readonly List<ErrorEntry>     errors = [];
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly Framework            framework;
 
@@ -38,12 +38,12 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
     public DalamudWebErrorWindow(
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         Framework            framework)
     {
         this.configuration = configuration;
-        this.webUiHost     = webUiHost;
+        this.webUIHost     = webUIHost;
         this.localization  = localization;
         this.framework     = framework;
 
@@ -58,7 +58,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
         Func<Task> onReload,
         Func<Task>? onUnload)
     {
-        if (this.disposed || this.configuration.UseLegacyUi || !this.webUiHost.IsAvailable)
+        if (this.disposed || this.configuration.UseLegacyUI || !this.webUIHost.IsAvailable)
             return false;
 
         var win = this.EnsureWindowCreated();
@@ -146,7 +146,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
         if (this.webWindow is not null)
             return this.webWindow;
 
-        var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+        var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
             Title: "Dalamud Error###DalamudCoreErrorWindow",
             Route: "error",
             InitialSize: new Vector2(580f, 420f))
@@ -189,7 +189,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
         bridge.RegisterCommand("error.retry", payload =>
         {
-            var entry = this.RemoveEntry(WebUiBridgeJson.ReadString(payload, "pluginKey"));
+            var entry = this.RemoveEntry(WebUIBridgeJson.ReadString(payload, "pluginKey"));
             if (entry is not null)
                 this.framework.RunOnTick(entry.Callbacks.OnRetry);
             this.SyncOpenAfterRemoval();
@@ -198,7 +198,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
         bridge.RegisterCommand("error.reload", payload =>
         {
-            var entry = this.RemoveEntry(WebUiBridgeJson.ReadString(payload, "pluginKey"));
+            var entry = this.RemoveEntry(WebUIBridgeJson.ReadString(payload, "pluginKey"));
             if (entry is not null)
                 this.DispatchPluginTask(entry.Callbacks.OnReload, "reload", entry.PluginName);
             this.SyncOpenAfterRemoval();
@@ -207,7 +207,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
         bridge.RegisterCommand("error.unload", payload =>
         {
-            var entry = this.RemoveEntry(WebUiBridgeJson.ReadString(payload, "pluginKey"));
+            var entry = this.RemoveEntry(WebUIBridgeJson.ReadString(payload, "pluginKey"));
             if (entry?.Callbacks.OnUnload is { } unload)
                 this.DispatchPluginTask(unload, "unload", entry.PluginName);
             this.SyncOpenAfterRemoval();
@@ -216,7 +216,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
         bridge.RegisterCommand("error.dismiss", payload =>
         {
-            var key = WebUiBridgeJson.ReadString(payload, "pluginKey");
+            var key = WebUIBridgeJson.ReadString(payload, "pluginKey");
             if (!string.IsNullOrEmpty(key))
             {
                 var entry = this.RemoveEntry(key);
@@ -250,7 +250,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
 
         bridge.RegisterCommand("error.copy", payload =>
         {
-            var key = WebUiBridgeJson.ReadString(payload, "pluginKey");
+            var key = WebUIBridgeJson.ReadString(payload, "pluginKey");
             ErrorEntry? target;
             lock (this.sync)
             {
@@ -390,7 +390,7 @@ internal sealed class DalamudWebErrorWindow : IDisposable
         if (this.disposed)
             return;
 
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
     }
 
     private static Vector2 ComputeCenteredPosition()

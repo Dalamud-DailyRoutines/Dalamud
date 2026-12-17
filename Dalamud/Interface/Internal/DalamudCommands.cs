@@ -373,7 +373,7 @@ internal class DalamudCommands : IServiceType
         }
     }
 
-    internal static bool? ParseUiModeOverride(string? arguments)
+    internal static bool? ParseUIModeOverride(string? arguments)
     {
         if (string.IsNullOrWhiteSpace(arguments))
             return null;
@@ -388,13 +388,13 @@ internal class DalamudCommands : IServiceType
 
     private void OnDebugDrawDevMenu(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleDevMenu(ParseUiModeOverride(arguments));
+        Service<DalamudInterface>.Get().ToggleDevMenu(ParseUIModeOverride(arguments));
         Service<DalamudConfiguration>.Get().DevMode = true;
     }
 
     private void OnTogglePluginStats(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().TogglePluginStatsWindow(ParseUiModeOverride(arguments));
+        Service<DalamudInterface>.Get().TogglePluginStatsWindow(ParseUIModeOverride(arguments));
     }
 
     private void OnDebugDrawDataMenu(string command, string arguments)
@@ -409,7 +409,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenLog(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleLogWindow(ParseUiModeOverride(arguments));
+        Service<DalamudInterface>.Get().ToggleLogWindow(ParseUIModeOverride(arguments));
     }
 
     private void OnVersionInfoCommand(string command, string arguments)
@@ -438,7 +438,7 @@ internal class DalamudCommands : IServiceType
         var configuration = Service<DalamudConfiguration>.Get();
         Service<DalamudInterface>.Get().TogglePluginInstallerWindowTo(
             configuration.PluginInstallerOpen,
-            ParseUiModeOverride(arguments));
+            ParseUIModeOverride(arguments));
     }
 
     private void OnSetLanguageCommand(string command, string arguments)
@@ -465,7 +465,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenSettingsCommand(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleSettingsWindow(ParseUiModeOverride(arguments));
+        Service<DalamudInterface>.Get().ToggleSettingsWindow(ParseUIModeOverride(arguments));
     }
 
     private void OnUiCommand(string command, string arguments)
@@ -496,7 +496,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenProfilerCommand(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleProfilerWindow(ParseUiModeOverride(arguments));
+        Service<DalamudInterface>.Get().ToggleProfilerWindow(ParseUIModeOverride(arguments));
     }
 
     private void OnCopyLogCommand(string command, string arguments)

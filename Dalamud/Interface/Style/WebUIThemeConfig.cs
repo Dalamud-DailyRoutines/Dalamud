@@ -16,7 +16,7 @@ namespace Dalamud.Interface.Style;
 /// <summary>
 /// Authoritative CSS-token WebUI theme configuration projected onto WebViews and optionally onto ImGui plugins.
 /// </summary>
-internal sealed partial class WebUiThemeConfig
+internal sealed partial class WebUIThemeConfig
 {
     public const string PresetDefault  = "default";
     public const string PresetMidnight = "midnight";
@@ -43,10 +43,10 @@ internal sealed partial class WebUiThemeConfig
 
     public bool SyncToImGui { get; set; } = true;
 
-    public static WebUiThemeConfig CreatePreset(string? presetId) =>
+    public static WebUIThemeConfig CreatePreset(string? presetId) =>
         presetId?.Trim().ToLowerInvariant() switch
         {
-            PresetMidnight => new WebUiThemeConfig
+            PresetMidnight => new WebUIThemeConfig
             {
                 PresetId        = PresetMidnight,
                 Accent          = "#7c6cf2",
@@ -58,7 +58,7 @@ internal sealed partial class WebUiThemeConfig
                 BlurScale       = 1f,
                 SyncToImGui     = true,
             },
-            PresetRose => new WebUiThemeConfig
+            PresetRose => new WebUIThemeConfig
             {
                 PresetId        = PresetRose,
                 Accent          = "#d85c79",
@@ -70,7 +70,7 @@ internal sealed partial class WebUiThemeConfig
                 BlurScale       = 1f,
                 SyncToImGui     = true,
             },
-            PresetEmerald => new WebUiThemeConfig
+            PresetEmerald => new WebUIThemeConfig
             {
                 PresetId        = PresetEmerald,
                 Accent          = "#10b981",
@@ -82,7 +82,7 @@ internal sealed partial class WebUiThemeConfig
                 BlurScale       = 1f,
                 SyncToImGui     = true,
             },
-            PresetLight => new WebUiThemeConfig
+            PresetLight => new WebUIThemeConfig
             {
                 PresetId        = PresetLight,
                 Accent          = "#2563eb",
@@ -94,10 +94,10 @@ internal sealed partial class WebUiThemeConfig
                 BlurScale       = 0.9f,
                 SyncToImGui     = true,
             },
-            _ => new WebUiThemeConfig(),
+            _ => new WebUIThemeConfig(),
         };
 
-    public WebUiThemeConfig Clone() => new()
+    public WebUIThemeConfig Clone() => new()
     {
         PresetId        = this.PresetId,
         Accent          = this.Accent,
@@ -477,7 +477,7 @@ internal sealed partial class WebUiThemeConfig
             Service<InterfaceManager>.GetNullable()?.InvokeStyleChanged();
     }
 
-    public static unsafe WebUiThemeConfig ExtractFromImGuiStyle()
+    public static unsafe WebUIThemeConfig ExtractFromImGuiStyle()
     {
         var style = ImGui.GetStyle();
         if (style.Handle == null)
@@ -493,7 +493,7 @@ internal sealed partial class WebUiThemeConfig
             childColor.Z,
             Math.Clamp(childColor.W * 0.65f, 0.25f, 0.8f));
 
-        return new WebUiThemeConfig
+        return new WebUIThemeConfig
         {
             PresetId        = PresetCustom,
             Accent          = ToHex(colors[(int)ImGuiCol.Button]),

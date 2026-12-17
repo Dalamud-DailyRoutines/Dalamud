@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 
+using Dalamud.Console;
 using Dalamud.Interface.Internal.WebUI;
 
 using Serilog.Events;
@@ -36,13 +37,16 @@ public class ConsoleLogStoreTests
     [Fact]
     public void RollingLimit_EvictsOldestEntriesAndPreservesLatestOrder()
     {
-        var store = new ConsoleLogStore(linesLimit: 100, minLevel: LogEventLevel.Verbose);
-        var queue = new ConcurrentQueue<(string Line, LogEvent LogEvent)>();
+        var store   = new ConsoleLogStore(linesLimit: 100, minLevel: LogEventLevel.Verbose);
+        var buffer  = new SharedConsoleLogBuffer(capacity: 300);
+        var scratch = new List<SharedLogEntry>();
+        long cursor = 0;
+        long epoch  = 0;
 
         for (var i = 0; i < 250; i++)
-            queue.Enqueue(($"line-{i}", MakeEvent()));
+            buffer.Append($"line-{i}", MakeEvent());
 
-        var drained = store.DrainFrom(queue);
+        var drained = store.DrainFrom(buffer, ref cursor, ref epoch, scratch);
         Assert.Equal(250, drained);
         Assert.Equal(100, store.RawCount);
         Assert.Equal(100, store.FilteredCount);
@@ -104,20 +108,67 @@ public class ConsoleLogStoreTests
     [Fact]
     public void HighVolumeIngestAndRefilter_StaysFastUnderLoad()
     {
-        var store = new ConsoleLogStore(linesLimit: 50_000, minLevel: LogEventLevel.Debug);
-        var queue = new ConcurrentQueue<(string Line, LogEvent LogEvent)>();
+        var store   = new ConsoleLogStore(linesLimit: 50_000, minLevel: LogEventLevel.Debug);
+        var buffer  = new SharedConsoleLogBuffer(capacity: 50_000);
+        var scratch = new List<SharedLogEntry>();
+        long cursor = 0;
+        long epoch  = 0;
 
         for (var i = 0; i < 50_000; i++)
-            queue.Enqueue(($"Frame sample #{i} territory=641 delta={(i % 17)}", MakeEvent(LogEventLevel.Information, internalModule: true)));
+        {
+            buffer.Append(
+                $"Frame sample #{i} territory=641 delta={(i % 17)}",
+                MakeEvent(LogEventLevel.Information, internalModule: true));
+        }
 
         var sw = Stopwatch.StartNew();
-        while (!queue.IsEmpty)
-            store.DrainFrom(queue, maxPerDrain: 10_000);
+        while (store.DrainFrom(buffer, ref cursor, ref epoch, scratch, maxPerDrain: 10_000) > 0)
+        {
+        }
 
         store.SetFilters("territory=641.*delta=10", null, null, null, null);
         sw.Stop();
 
         Assert.True(store.FilteredCount > 2_500);
         Assert.True(sw.ElapsedMilliseconds < 1500, $"50k ingest+refilter took {sw.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void SharedBuffer_SupportsIndependentCursorsAndClearEpochSync()
+    {
+        var buffer = new SharedConsoleLogBuffer(capacity: 100);
+        buffer.Append("boot-1", MakeEvent());
+        buffer.Append("boot-2", MakeEvent());
+
+        var webStore     = new ConsoleLogStore(linesLimit: 100, minLevel: LogEventLevel.Verbose);
+        var webScratch   = new List<SharedLogEntry>();
+        long webCursor   = 0;
+        long webEpoch    = 0;
+
+        var legacyScratch = new List<SharedLogEntry>();
+        long legacyCursor = 0;
+        long legacyEpoch  = 0;
+
+        // Web console drains initial lines; legacy console has not opened yet
+        Assert.Equal(2, webStore.DrainFrom(buffer, ref webCursor, ref webEpoch, webScratch));
+
+        buffer.Append("runtime-3", MakeEvent());
+        // Late-opening legacy cursor receives full buffered history (1..3)
+        Assert.False(buffer.ReadSince(ref legacyCursor, ref legacyEpoch, legacyScratch));
+        Assert.Equal(3, legacyScratch.Count);
+        Assert.Equal("boot-1", legacyScratch[0].Line);
+        Assert.Equal("runtime-3", legacyScratch[2].Line);
+
+        // Clearing shared buffer resets both stores cleanly on their next read
+        buffer.Clear();
+        buffer.Append("after-clear", MakeEvent());
+
+        Assert.Equal(1, webStore.DrainFrom(buffer, ref webCursor, ref webEpoch, webScratch));
+        Assert.Equal(1, webStore.FilteredCount);
+        Assert.Equal("after-clear", webStore.GetRange(0, 5).Entries[0].Line);
+
+        Assert.True(buffer.ReadSince(ref legacyCursor, ref legacyEpoch, legacyScratch));
+        Assert.Single(legacyScratch);
+        Assert.Equal("after-clear", legacyScratch[0].Line);
     }
 }

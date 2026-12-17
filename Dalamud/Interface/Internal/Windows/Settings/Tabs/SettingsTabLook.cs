@@ -59,23 +59,19 @@ internal sealed class SettingsTabLook : SettingsTab
             () => Service<NotificationManager>.Get().StartPositionChooser()),
 
         new SettingsEntry<bool>(
-            LazyLoc.Localize("DalamudSettingUiBackend", "内置界面模式"),
-            LazyLoc.Localize(
-                "DalamudSettingUiBackendHint",
-                "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | imgui）。"),
-            c => c.UseLegacyUi,
+            "内置界面模式",
+            "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | imgui）。",
+            c => c.UseLegacyUI,
             (v, c) =>
             {
-                if (c.UseLegacyUi != v)
+                if (c.UseLegacyUI != v)
                     Service<DalamudInterface>.GetNullable()?.NotifyLegacySettingsBackendChange();
-                c.UseLegacyUi = v;
+                c.UseLegacyUI = v;
             })
         {
             CustomDraw = static e =>
             {
-                var isZh = Service<Localization>.Get().CurrentLanguageCode == "zh";
-                var title = Loc.Localize("DalamudSettingUiBackend", isZh ? "内置界面模式" : "Built-in UI Mode");
-                ImGui.TextWrapped(title);
+                ImGui.TextWrapped("内置界面模式");
 
                 var isLegacy = e.Value;
                 var activeBg = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];

@@ -17,32 +17,32 @@ namespace Dalamud.Interface.Internal.WebUI;
 /// <summary>
 /// Manages Dalamud's built-in WebView UI host and routes under <c>https://dalamud.core/</c>.
 /// </summary>
-internal sealed class DalamudWebUiHost : IDisposable
+internal sealed class DalamudWebUIHost : IDisposable
 {
     private const string VirtualHostName = "dalamud.core";
 
-    private static readonly ModuleLog Log = ModuleLog.Create<DalamudWebUiHost>();
+    private static readonly ModuleLog Log = ModuleLog.Create<DalamudWebUIHost>();
 
     private readonly WebViewManager                              webViewManager;
     private readonly DalamudAssetManager                         assetManager;
     private readonly ConcurrentDictionary<DalamudAsset, byte[]>  assetCache = new();
-    private readonly string                                      webUiFolderPath;
+    private readonly string                                      webUIFolderPath;
     private readonly string?                                     devBaseUrl;
 
     private bool disposed;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="DalamudWebUiHost"/> class.
+    /// Initializes a new instance of the <see cref="DalamudWebUIHost"/> class.
     /// </summary>
     /// <param name="webViewManager">Process-wide WebView manager.</param>
     /// <param name="assetManager">Asset manager for official Dalamud logos and resources.</param>
-    public DalamudWebUiHost(WebViewManager webViewManager, DalamudAssetManager assetManager)
+    public DalamudWebUIHost(WebViewManager webViewManager, DalamudAssetManager assetManager)
     {
         this.webViewManager = webViewManager;
         this.assetManager   = assetManager;
 
-        var loaderDir = Path.GetDirectoryName(typeof(DalamudWebUiHost).Assembly.Location) ?? AppContext.BaseDirectory;
-        this.webUiFolderPath = Path.Combine(loaderDir, "webui");
+        var loaderDir = Path.GetDirectoryName(typeof(DalamudWebUIHost).Assembly.Location) ?? AppContext.BaseDirectory;
+        this.webUIFolderPath = Path.Combine(loaderDir, "webui");
         this.devBaseUrl      = NormalizeDevUrl(Environment.GetEnvironmentVariable("DALAMUD_WEBUI_DEV_URL"));
     }
 
@@ -59,7 +59,7 @@ internal sealed class DalamudWebUiHost : IDisposable
     public bool IsAvailable =>
         !this.disposed &&
         this.webViewManager.GetCapabilities().IsCEFRuntimeInstalled &&
-        (this.devBaseUrl is not null || File.Exists(Path.Combine(this.webUiFolderPath, "index.html")));
+        (this.devBaseUrl is not null || File.Exists(Path.Combine(this.webUIFolderPath, "index.html")));
 
     /// <summary>
     /// Creates a frameless DX11-accelerated built-in WebView window navigating to the specified hash route.
@@ -71,10 +71,10 @@ internal sealed class DalamudWebUiHost : IDisposable
         if (!this.IsAvailable)
         {
             Log.Warning(
-                "[DalamudWebUiHost] Cannot open built-in route #{Route}; CEFInstalled={Cef}, WebUiDir={Dir}",
+                "[DalamudWebUIHost] Cannot open built-in route #{Route}; CEFInstalled={Cef}, WebUIDir={Dir}",
                 spec.Route,
                 this.webViewManager.GetCapabilities().IsCEFRuntimeInstalled,
-                this.webUiFolderPath);
+                this.webUIFolderPath);
             return null;
         }
 
@@ -84,7 +84,7 @@ internal sealed class DalamudWebUiHost : IDisposable
             InitialSize: spec.InitialSize,
             SizeConstraints: spec.SizeConstraints,
             VirtualHostName: this.devBaseUrl is null ? VirtualHostName : null,
-            VirtualHostFolderPath: this.devBaseUrl is null ? this.webUiFolderPath : null
+            VirtualHostFolderPath: this.devBaseUrl is null ? this.webUIFolderPath : null
         )
         {
             ShowTitleBar          = false,
@@ -111,7 +111,6 @@ internal sealed class DalamudWebUiHost : IDisposable
     internal static void PushCoreContext
     (
         IWebWindow?          win,
-        Localization         localization,
         DalamudConfiguration configuration
     )
     {
@@ -119,7 +118,6 @@ internal sealed class DalamudWebUiHost : IDisposable
             "core.context",
             new
             {
-                language      = localization.CurrentLanguageCode,
                 reduceMotions = configuration.ReduceMotions ?? false,
             });
     }
@@ -151,7 +149,7 @@ internal sealed class DalamudWebUiHost : IDisposable
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not ObjectDisposedException)
             {
-                Log.Warning(ex, "[DalamudWebUiHost] Failed loading Dalamud asset {Asset}", asset.Value);
+                Log.Warning(ex, "[DalamudWebUIHost] Failed loading Dalamud asset {Asset}", asset.Value);
                 return null;
             }
         }
@@ -178,12 +176,12 @@ internal sealed class DalamudWebUiHost : IDisposable
         if (hashIdx >= 0)
             trimmed = trimmed[..hashIdx];
 
-        return WebUiBridgeJson.IsSafeHttpUrl(trimmed) ? trimmed : null;
+        return WebUIBridgeJson.IsSafeHttpUrl(trimmed) ? trimmed : null;
     }
 }
 
 /// <summary>
-/// Options describing how <see cref="DalamudWebUiHost.CreateCoreWindow"/> initializes a built-in WebView window.
+/// Options describing how <see cref="DalamudWebUIHost.CreateCoreWindow"/> initializes a built-in WebView window.
 /// </summary>
 internal sealed record CoreWindowOptions(string Title, string Route, Vector2 InitialSize)
 {

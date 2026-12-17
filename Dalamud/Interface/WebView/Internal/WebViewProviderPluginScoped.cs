@@ -51,13 +51,6 @@ internal sealed class WebViewProviderPluginScoped : IWebViewProvider, IInternalD
     }
 
     /// <inheritdoc/>
-    public void CollectIdleSurfaces(bool includeGracePeriod = false)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        this.webViewManager.CollectIdleSurfaces(includeGracePeriod);
-    }
-
-    /// <inheritdoc/>
     public void DisposeService()
     {
         if (this.disposed)

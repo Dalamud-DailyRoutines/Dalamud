@@ -78,9 +78,25 @@ public class HubContractsTests
     [InlineData("legacy", null)]
     [InlineData("", null)]
     [InlineData("other", null)]
-    public void ParseUiModeOverride_ParsesModesAccurately(string input, bool? expected)
+    public void ParseUIModeOverride_ParsesModesAccurately(string input, bool? expected)
     {
-        Assert.Equal(expected, DalamudCommands.ParseUiModeOverride(input));
+        Assert.Equal(expected, DalamudCommands.ParseUIModeOverride(input));
+    }
+
+    [Theory]
+    [InlineData(false, false, null, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, null, false)]
+    [InlineData(true, true, null, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, true)]
+    public void ResolveUseLegacyUI_RespectsAvailabilityAndOverrides(
+        bool  webUIAvailable,
+        bool  configUseLegacyUI,
+        bool? commandOverride,
+        bool  expected)
+    {
+        Assert.Equal(expected, BuiltInUIRouter.ResolveUseLegacyUI(webUIAvailable, configUseLegacyUI, commandOverride));
     }
 
     [Theory]
@@ -92,6 +108,6 @@ public class HubContractsTests
     [InlineData("", false)]
     public void IsSafeHttpUrl_AllowsOnlyHttpAndHttps(string url, bool expected)
     {
-        Assert.Equal(expected, WebUiBridgeJson.IsSafeHttpUrl(url));
+        Assert.Equal(expected, WebUIBridgeJson.IsSafeHttpUrl(url));
     }
 }

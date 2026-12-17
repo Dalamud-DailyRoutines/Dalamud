@@ -23,7 +23,7 @@ internal sealed class DalamudWebHubWindow : IDisposable
 {
     private readonly Dalamud              dalamud;
     private readonly DalamudConfiguration configuration;
-    private readonly DalamudWebUiHost     webUiHost;
+    private readonly DalamudWebUIHost     webUIHost;
     private readonly Localization         localization;
     private readonly Framework            framework;
     private readonly HubPluginsService    pluginsService;
@@ -46,7 +46,7 @@ internal sealed class DalamudWebHubWindow : IDisposable
     (
         Dalamud              dalamud,
         DalamudConfiguration configuration,
-        DalamudWebUiHost     webUiHost,
+        DalamudWebUIHost     webUIHost,
         Localization         localization,
         InterfaceManager     interfaceManager,
         WebViewManager       webViewManager,
@@ -55,7 +55,7 @@ internal sealed class DalamudWebHubWindow : IDisposable
     {
         this.dalamud       = dalamud;
         this.configuration = configuration;
-        this.webUiHost     = webUiHost;
+        this.webUIHost     = webUIHost;
         this.localization  = localization;
         this.framework     = framework;
         this.currentNav    = HubContracts.MapInstallerOpenKind(configuration.PluginInstallerOpen);
@@ -220,7 +220,7 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
         if (this.webWindow is null)
         {
-            var win = this.webUiHost.CreateCoreWindow(new CoreWindowOptions(
+            var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
                 Title: "Dalamud###DalamudCoreHub",
                 Route: "hub/installed",
                 InitialSize: new Vector2(1060f, 680f))
@@ -273,9 +273,9 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
         bridge.RegisterCommand("hub.nav.set", payload =>
         {
-            var section = WebUiBridgeJson.ReadString(payload, "section") ?? HubContracts.SectionInstalled;
-            var subTab  = WebUiBridgeJson.ReadString(payload, "subTab")  ?? string.Empty;
-            var search  = WebUiBridgeJson.ReadString(payload, "searchText") ?? string.Empty;
+            var section = WebUIBridgeJson.ReadString(payload, "section") ?? HubContracts.SectionInstalled;
+            var subTab  = WebUIBridgeJson.ReadString(payload, "subTab")  ?? string.Empty;
+            var search  = WebUIBridgeJson.ReadString(payload, "searchText") ?? string.Empty;
             this.currentNav = new HubContracts.HubNavState(section, subTab, search);
             Interlocked.Exchange(ref this.dirtyNav, 1);
             return new { ok = true };
@@ -301,15 +301,15 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
         bridge.RegisterCommand("hub.plugins.toggle", async payload =>
         {
-            var wid    = WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
-            var enable = WebUiBridgeJson.ReadBool(payload, "enable") ?? false;
+            var wid    = WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
+            var enable = WebUIBridgeJson.ReadBool(payload, "enable") ?? false;
             await this.pluginsService.TogglePluginAsync(wid, enable);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.plugins.reload", async payload =>
         {
-            var wid = WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
+            var wid = WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
             await this.pluginsService.ReloadPluginAsync(wid);
             return new { ok = true };
         });
@@ -317,15 +317,15 @@ internal sealed class DalamudWebHubWindow : IDisposable
         bridge.RegisterCommand("hub.plugins.install", async payload =>
         {
             await this.pluginsService.InstallPluginAsync(
-                WebUiBridgeJson.ReadString(payload, "internalName") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "repoUrl")      ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "useTesting")     ?? false);
+                WebUIBridgeJson.ReadString(payload, "internalName") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "repoUrl")      ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "useTesting")     ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.plugins.update", async payload =>
         {
-            var wid = WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
+            var wid = WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
             await this.pluginsService.UpdatePluginAsync(wid);
             return new { ok = true };
         });
@@ -339,120 +339,122 @@ internal sealed class DalamudWebHubWindow : IDisposable
         bridge.RegisterCommand("hub.plugins.uninstall", async payload =>
         {
             await this.pluginsService.UninstallPluginAsync(
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "deleteConfig") ?? false);
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "deleteConfig") ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.plugins.resetConfig", async payload =>
         {
-            var wid = WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
+            var wid = WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty;
             await this.pluginsService.ResetPluginConfigAsync(wid);
             return new { ok = true };
         });
 
-        bridge.RegisterCommand("hub.plugins.openUi", payload =>
+        bridge.RegisterCommand("hub.plugins.openUI", payload =>
         {
-            this.pluginsService.OpenPluginUi(
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "config") ?? false);
+            this.pluginsService.OpenPluginUI(
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "config") ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.plugins.openPath", payload =>
         {
             this.pluginsService.OpenPluginPath(
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "kind")      ?? string.Empty);
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "kind")      ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.plugins.setFlag", payload =>
         {
             this.pluginsService.SetPluginFlag(
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "flag")      ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "value") ?? false);
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "flag")      ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "value") ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.toggle", async payload =>
         {
-            await this.pluginsService.ToggleProfileAsync(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "enable") ?? false);
+            await this.pluginsService.Profiles.ToggleProfileAsync(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "enable") ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.create", payload =>
         {
-            this.pluginsService.CreateProfile(WebUiBridgeJson.ReadString(payload, "name") ?? string.Empty);
+            this.pluginsService.Profiles.CreateProfile(WebUIBridgeJson.ReadString(payload, "name") ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.delete", async payload =>
         {
-            await this.pluginsService.DeleteProfileAsync(WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty);
+            var guid = WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty;
+            await this.pluginsService.Profiles.DeleteProfileAsync(guid);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.rename", payload =>
         {
-            this.pluginsService.RenameProfile(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "name") ?? string.Empty);
+            this.pluginsService.Profiles.RenameProfile(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "name") ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.setStartupPolicy", payload =>
         {
-            this.pluginsService.SetProfileStartupPolicy(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "policy") ?? string.Empty);
+            this.pluginsService.Profiles.SetProfileStartupPolicy(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "policy") ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.addPlugin", async payload =>
         {
-            await this.pluginsService.AddPluginToProfileAsync(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty);
+            await this.pluginsService.Profiles.AddPluginToProfileAsync(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.removePlugin", async payload =>
         {
-            await this.pluginsService.RemovePluginFromProfileAsync(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty);
+            await this.pluginsService.Profiles.RemovePluginFromProfileAsync(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.togglePlugin", async payload =>
         {
-            await this.pluginsService.TogglePluginInProfileAsync(
-                WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "enable") ?? false);
+            await this.pluginsService.Profiles.TogglePluginInProfileAsync(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "workingId") ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "enable") ?? false);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.profiles.export", payload =>
         {
-            var data = this.pluginsService.ExportProfile(WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty);
+            var data = this.pluginsService.Profiles.ExportProfile(
+                WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty);
             return new { ok = data is not null, data };
         });
 
         bridge.RegisterCommand("hub.profiles.import", payload =>
         {
-            var data = WebUiBridgeJson.ReadString(payload, "data") ?? string.Empty;
-            var (ok, error) = this.pluginsService.ImportProfile(data);
+            var data = WebUIBridgeJson.ReadString(payload, "data") ?? string.Empty;
+            var (ok, error) = this.pluginsService.Profiles.ImportProfile(data);
             return new { ok, error };
         });
 
         bridge.RegisterCommand("hub.profiles.clone", payload =>
         {
-            this.pluginsService.CloneProfile(WebUiBridgeJson.ReadString(payload, "guid") ?? string.Empty);
+            this.pluginsService.Profiles.CloneProfile(WebUIBridgeJson.ReadString(payload, "guid") ?? string.Empty);
             return new { ok = true };
         });
 
@@ -464,59 +466,60 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
         bridge.RegisterCommand("hub.settings.repos", payload =>
         {
-            this.settingsService.MutateRepo(
-                WebUiBridgeJson.ReadString(payload, "action") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "url")    ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "isEnabled"));
+            this.settingsService.Repos.MutateRepo(
+                WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "url")    ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "isEnabled"));
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.settings.devPaths", payload =>
         {
-            this.settingsService.MutateDevLocation(
-                WebUiBridgeJson.ReadString(payload, "action") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "path")   ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "isEnabled"));
+            this.settingsService.Repos.MutateDevLocation(
+                WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "path")   ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "isEnabled"));
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.settings.dtr", payload =>
         {
             this.settingsService.MutateDtr(
-                WebUiBridgeJson.ReadString(payload, "action") ?? string.Empty,
-                WebUiBridgeJson.ReadString(payload, "title")  ?? string.Empty,
-                WebUiBridgeJson.ReadBool(payload, "visible"));
+                WebUIBridgeJson.ReadString(payload, "action") ?? string.Empty,
+                WebUIBridgeJson.ReadString(payload, "title")  ?? string.Empty,
+                WebUIBridgeJson.ReadBool(payload, "visible"));
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.theme.preset", payload =>
         {
-            var presetId = WebUiBridgeJson.ReadString(payload, "presetId") ?? WebUiThemeConfig.PresetDefault;
-            this.settingsService.ApplyThemePreset(presetId);
+            var presetId = WebUIBridgeJson.ReadString(payload, "presetId") ?? WebUIThemeConfig.PresetDefault;
+            this.settingsService.Theme.ApplyThemePreset(presetId);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.theme.update", payload =>
         {
-            this.settingsService.UpdateTheme(payload);
+            this.settingsService.Theme.UpdateTheme(payload);
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.theme.importCss", payload =>
         {
-            var ok = this.settingsService.ImportThemeCss(WebUiBridgeJson.ReadString(payload, "css") ?? string.Empty);
+            var css = WebUIBridgeJson.ReadString(payload, "css") ?? string.Empty;
+            var ok  = this.settingsService.Theme.ImportThemeCss(css);
             return new { ok };
         });
 
         bridge.RegisterCommand("hub.theme.extractFromImGui", _ =>
         {
-            this.settingsService.ExtractThemeFromImGui();
+            this.settingsService.Theme.ExtractThemeFromImGui();
             return new { ok = true };
         });
 
         bridge.RegisterCommand("hub.theme.reset", _ =>
         {
-            this.settingsService.ResetTheme();
+            this.settingsService.Theme.ResetTheme();
             return new { ok = true };
         });
 
@@ -562,8 +565,8 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
         bridge.RegisterCommand("hub.action.openUrl", payload =>
         {
-            var url = WebUiBridgeJson.ReadString(payload, "url");
-            if (string.IsNullOrWhiteSpace(url) || !WebUiBridgeJson.IsSafeHttpUrl(url))
+            var url = WebUIBridgeJson.ReadString(payload, "url");
+            if (string.IsNullOrWhiteSpace(url) || !WebUIBridgeJson.IsSafeHttpUrl(url))
                 return new { ok = false };
 
             Util.OpenLink(url.Trim());
@@ -642,6 +645,6 @@ internal sealed class DalamudWebHubWindow : IDisposable
         if (this.disposed)
             return;
 
-        DalamudWebUiHost.PushCoreContext(this.webWindow, this.localization, this.configuration);
+        DalamudWebUIHost.PushCoreContext(this.webWindow, this.configuration);
     }
 }
