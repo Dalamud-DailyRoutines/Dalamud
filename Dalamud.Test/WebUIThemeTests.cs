@@ -10,7 +10,7 @@ public sealed class WebUIThemeTests
     public void DefaultPresetMatchesModernLiquidGlassTokens()
     {
         var theme = WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault);
-        Assert.Equal("default", theme.PresetId);
+        Assert.Equal("default", theme.PresetID);
         Assert.Equal("#3b78e7", theme.Accent);
         Assert.True(theme.SyncToImGui);
 
@@ -25,7 +25,7 @@ public sealed class WebUIThemeTests
         var theme = WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault);
         var okCss = theme.TryApplyCssOrJson(":root { --ui-accent: #d85c79; --ui-radius-shell: 18px; }");
         Assert.True(okCss);
-        Assert.Equal(WebUIThemeConfig.PresetCustom, theme.PresetId);
+        Assert.Equal(WebUIThemeConfig.PresetCustom, theme.PresetID);
         Assert.Equal("#d85c79", theme.Accent);
         Assert.Equal(18f, theme.RadiusPx);
 
@@ -51,7 +51,7 @@ public sealed class WebUIThemeTests
     public void PresetLightProducesLightSchemeAndExpectedTokens()
     {
         var light = WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetLight);
-        Assert.Equal(WebUIThemeConfig.PresetLight, light.PresetId);
+        Assert.Equal(WebUIThemeConfig.PresetLight, light.PresetID);
         Assert.Equal("#2563eb", light.Accent);
         Assert.Equal(0.9f, light.BlurScale);
 
@@ -83,7 +83,7 @@ public sealed class WebUIThemeTests
     {
         var legacyDark = new WebUIThemeConfig
         {
-            PresetId = WebUIThemeConfig.PresetDefault,
+            PresetID = WebUIThemeConfig.PresetDefault,
             SurfaceAcrylic = "rgba(18, 20, 28, 0.56)",
             SurfaceGaussian = "rgba(24, 28, 40, 0.34)",
         };
@@ -93,7 +93,7 @@ public sealed class WebUIThemeTests
 
         var custom = new WebUIThemeConfig
         {
-            PresetId = WebUIThemeConfig.PresetCustom,
+            PresetID = WebUIThemeConfig.PresetCustom,
             SurfaceAcrylic = "rgba(18, 20, 28, 0.56)",
             SurfaceGaussian = "rgba(24, 28, 40, 0.34)",
         };

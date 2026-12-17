@@ -415,7 +415,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a value indicating whether Dalamud renders its built-in windows using legacy ImGui instead of WebUI.
     /// </summary>
-    public bool UseLegacyUI { get; set; }
+    public bool UseLegacyUI { get; set; } = true;
 
     /// <summary>
     /// Gets or sets the order of DTR elements, by title.

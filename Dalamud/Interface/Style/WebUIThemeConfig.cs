@@ -25,7 +25,7 @@ internal sealed partial class WebUIThemeConfig
     public const string PresetLight    = "light";
     public const string PresetCustom   = "custom";
 
-    public string PresetId { get; set; } = PresetDefault;
+    public string PresetID { get; set; } = PresetLight;
 
     public string Accent { get; set; } = "#3b78e7";
 
@@ -41,14 +41,14 @@ internal sealed partial class WebUIThemeConfig
 
     public float BlurScale { get; set; } = 1f;
 
-    public bool SyncToImGui { get; set; } = true;
+    public bool SyncToImGui { get; set; }
 
     public static WebUIThemeConfig CreatePreset(string? presetId) =>
         presetId?.Trim().ToLowerInvariant() switch
         {
             PresetMidnight => new WebUIThemeConfig
             {
-                PresetId        = PresetMidnight,
+                PresetID        = PresetMidnight,
                 Accent          = "#7c6cf2",
                 SurfaceAcrylic  = "rgba(11, 13, 24, 0.80)",
                 SurfaceGaussian = "rgba(16, 19, 34, 0.72)",
@@ -60,7 +60,7 @@ internal sealed partial class WebUIThemeConfig
             },
             PresetRose => new WebUIThemeConfig
             {
-                PresetId        = PresetRose,
+                PresetID        = PresetRose,
                 Accent          = "#d85c79",
                 SurfaceAcrylic  = "rgba(26, 16, 24, 0.78)",
                 SurfaceGaussian = "rgba(36, 22, 32, 0.70)",
@@ -72,7 +72,7 @@ internal sealed partial class WebUIThemeConfig
             },
             PresetEmerald => new WebUIThemeConfig
             {
-                PresetId        = PresetEmerald,
+                PresetID        = PresetEmerald,
                 Accent          = "#10b981",
                 SurfaceAcrylic  = "rgba(12, 24, 22, 0.78)",
                 SurfaceGaussian = "rgba(18, 34, 30, 0.70)",
@@ -84,7 +84,7 @@ internal sealed partial class WebUIThemeConfig
             },
             PresetLight => new WebUIThemeConfig
             {
-                PresetId        = PresetLight,
+                PresetID        = PresetLight,
                 Accent          = "#2563eb",
                 SurfaceAcrylic  = "rgba(244, 246, 252, 0.88)",
                 SurfaceGaussian = "rgba(248, 250, 255, 0.82)",
@@ -99,7 +99,7 @@ internal sealed partial class WebUIThemeConfig
 
     public WebUIThemeConfig Clone() => new()
     {
-        PresetId        = this.PresetId,
+        PresetID        = this.PresetID,
         Accent          = this.Accent,
         SurfaceAcrylic  = this.SurfaceAcrylic,
         SurfaceGaussian = this.SurfaceGaussian,
@@ -119,18 +119,18 @@ internal sealed partial class WebUIThemeConfig
         this.BorderColor     = NormalizeColorOrFallback(this.BorderColor,     "rgba(255, 255, 255, 0.18)");
         this.RadiusPx        = Math.Clamp(float.IsFinite(this.RadiusPx) ? this.RadiusPx : 14f, 4f, 24f);
         this.BlurScale       = Math.Clamp(float.IsFinite(this.BlurScale) ? this.BlurScale : 1f, 0f, 1.5f);
-        if (string.IsNullOrWhiteSpace(this.PresetId))
-            this.PresetId = PresetCustom;
+        if (string.IsNullOrWhiteSpace(this.PresetID))
+            this.PresetID = PresetCustom;
 
         // upgrade legacy low-opacity preset defaults without altering user custom presets
-        if (this.PresetId == PresetDefault &&
+        if (this.PresetID == PresetDefault &&
             this.SurfaceAcrylic == "rgba(18, 20, 28, 0.56)" &&
             this.SurfaceGaussian == "rgba(24, 28, 40, 0.34)")
         {
             this.SurfaceAcrylic  = "rgba(18, 20, 28, 0.76)";
             this.SurfaceGaussian = "rgba(20, 24, 34, 0.68)";
         }
-        else if (this.PresetId == PresetLight &&
+        else if (this.PresetID == PresetLight &&
                  this.SurfaceAcrylic == "rgba(244, 246, 252, 0.78)" &&
                  this.SurfaceGaussian == "rgba(250, 251, 255, 0.66)")
         {
@@ -171,7 +171,7 @@ internal sealed partial class WebUIThemeConfig
         if (!updated)
             return false;
 
-        this.PresetId = PresetCustom;
+        this.PresetID = PresetCustom;
         this.Normalize();
         return true;
     }
@@ -495,7 +495,7 @@ internal sealed partial class WebUIThemeConfig
 
         return new WebUIThemeConfig
         {
-            PresetId        = PresetCustom,
+            PresetID        = PresetCustom,
             Accent          = ToHex(colors[(int)ImGuiCol.Button]),
             SurfaceAcrylic  = ToCssRgba(saVec),
             SurfaceGaussian = ToCssRgba(sgVec),

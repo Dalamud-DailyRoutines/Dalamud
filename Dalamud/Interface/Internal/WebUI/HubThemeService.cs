@@ -43,7 +43,7 @@ internal sealed class HubThemeService
         theme.Normalize();
 
         return new HubContracts.WebUIThemeDto(
-            PresetId: theme.PresetId,
+            PresetId: theme.PresetID,
             Accent: theme.Accent,
             SurfaceAcrylic: theme.SurfaceAcrylic,
             SurfaceGaussian: theme.SurfaceGaussian,
@@ -123,7 +123,7 @@ internal sealed class HubThemeService
             visualChanged |= ApplyThemeProperty(next, prop);
 
         if (visualChanged)
-            next.PresetId = WebUIThemeConfig.PresetCustom;
+            next.PresetID = WebUIThemeConfig.PresetCustom;
 
         this.CommitThemeChangeOnMainThread(
             next,

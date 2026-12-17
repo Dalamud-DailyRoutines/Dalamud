@@ -764,7 +764,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         var sig = string.Create
         (
             CultureInfo.InvariantCulture,
-            $"{theme.PresetId}|{theme.Accent}|{theme.SurfaceAcrylic}|{theme.SurfaceGaussian}|{theme.TextColor}|{theme.BorderColor}|{theme.RadiusPx:0.##}|{theme.BlurScale:0.##}|{scale}|{fontSize}"
+            $"{theme.PresetID}|{theme.Accent}|{theme.SurfaceAcrylic}|{theme.SurfaceGaussian}|{theme.TextColor}|{theme.BorderColor}|{theme.RadiusPx:0.##}|{theme.BlurScale:0.##}|{scale}|{fontSize}"
         );
         if (sig == lastThemeSig)
             return;
