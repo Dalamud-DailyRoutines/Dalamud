@@ -8,7 +8,9 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Hooking.WndProcHook;
+using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.Internal;
+using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.WebView.Protocol;
@@ -227,11 +229,29 @@ internal sealed class WebViewManager : IInternalDisposableService
         var config = Service<DalamudConfiguration>.GetNullable();
         var theme  = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
         theme.Normalize();
-        var scale    = Volatile.Read(ref lastThemeScale);
-        var fontSize = Volatile.Read(ref lastThemeFontSize);
-        var payload  = theme.BuildRuntimePayload(scale, fontSize);
+        var scale      = Volatile.Read(ref lastThemeScale);
+        var fontSize   = Volatile.Read(ref lastThemeFontSize);
+        var fontFamily = ResolveWebUIFontFamily(config);
+        var payload    = theme.BuildRuntimePayload(scale, fontSize, fontFamily);
         Volatile.Write(ref latestThemePayload, payload);
         return payload;
+    }
+
+    private static string ResolveWebUIFontFamily(DalamudConfiguration? config)
+    {
+        var spec = Service<FontAtlasFactory>.GetNullable()?.DefaultFontSpec ?? config?.DefaultFontSpec;
+        if (spec is not SingleFontSpec { FontId: SystemFontId sysFont })
+            return string.Empty;
+
+        var familyName = sysFont.Family.EnglishName.Trim();
+        if (string.IsNullOrEmpty(familyName))
+            return string.Empty;
+
+        var safeName = familyName
+                       .Replace("\\", string.Empty, StringComparison.Ordinal)
+                       .Replace("\"", string.Empty, StringComparison.Ordinal);
+
+        return $"\"{safeName}\", \"Segoe UI\", \"Microsoft YaHei UI\", system-ui, sans-serif";
     }
 
     internal static string ScopeWindowTitle(string title, string pluginScopeId)
@@ -761,16 +781,17 @@ internal sealed class WebViewManager : IInternalDisposableService
                 13f
         );
 
+        var fontFamily = ResolveWebUIFontFamily(config);
         var sig = string.Create
         (
             CultureInfo.InvariantCulture,
-            $"{theme.PresetID}|{theme.Accent}|{theme.SurfaceAcrylic}|{theme.SurfaceGaussian}|{theme.TextColor}|{theme.BorderColor}|{theme.RadiusPx:0.##}|{theme.BlurScale:0.##}|{scale}|{fontSize}"
+            $"{theme.PresetID}|{theme.Accent}|{theme.SurfaceAcrylic}|{theme.SurfaceGaussian}|{theme.TextColor}|{theme.BorderColor}|{theme.RadiusPx:0.##}|{theme.BlurScale:0.##}|{scale}|{fontSize}|{fontFamily}"
         );
         if (sig == lastThemeSig)
             return;
 
         lastThemeSig = sig;
-        var payload = theme.BuildRuntimePayload(scale, fontSize);
+        var payload = theme.BuildRuntimePayload(scale, fontSize, fontFamily);
         Volatile.Write(ref latestThemePayload, payload);
 
         foreach (var win in windowsSnapshot)

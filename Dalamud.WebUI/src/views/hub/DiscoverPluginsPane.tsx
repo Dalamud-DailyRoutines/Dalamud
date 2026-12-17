@@ -324,9 +324,9 @@ function DiscoverPluginRow({
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-3.5 text-left"
         >
           <PluginAvatar name={plugin.name} iconUrl={plugin.iconUrl} size={56} className="mt-0.5" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              <span className="text-[15px] font-bold leading-snug text-[color:var(--ui-text)]">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <span className="text-lg font-bold leading-tight text-[color:var(--ui-text)]">
                 {plugin.name}
               </span>
               <span className="font-mono text-xs font-normal text-[color:var(--ui-text-muted)]">
@@ -349,10 +349,10 @@ function DiscoverPluginRow({
                 </Badge>
               )}
             </div>
-            <p className="text-sm leading-relaxed text-[color:var(--ui-text)]/90">
+            <p className="mt-1 text-sm leading-snug text-[color:var(--ui-text)]/90">
               {plugin.punchline || plugin.internalName}
             </p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[color:var(--ui-text-muted)]">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[color:var(--ui-text-muted)]">
               {plugin.author && <span className="font-medium text-[color:var(--ui-text)]/75">{plugin.author}</span>}
               {plugin.downloadCount > 0 && (
                 <span className="tabular-nums">

@@ -176,7 +176,9 @@
       ['--ui-border', safeCssVal(t.border)],
       ['--ui-radius-shell', shellRadius + 'px'],
       ['--ui-radius-control', ctrlRadius + 'px'],
-      ['--ui-blur-scale', String(blurScaleVal)]
+      ['--ui-blur-scale', String(blurScaleVal)],
+      ['--font-sans', safeCssVal(t.fontFamily)],
+      ['--dalamud-font-family', safeCssVal(t.fontFamily)]
     ];
 
     const body = decls

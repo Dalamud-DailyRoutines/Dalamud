@@ -147,8 +147,8 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
     <div className="pointer-events-none relative flex h-full w-full flex-col overflow-hidden select-none text-xs">
       <Surface
         material="acrylic"
-        blur={3.0}
-        noise={0.08}
+        blur={3.5}
+        noise={0.04}
         blurRounding={0}
         data-dalamud-interactive=""
         className={cn(
@@ -256,8 +256,9 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
             className="pointer-events-none absolute top-9 z-20"
           >
             <Surface
-              material="gaussian"
-              blur={3.6}
+              material="acrylic"
+              blur={4.0}
+              noise={0}
               blurRounding={12}
               data-dalamud-interactive=""
               className={cn(

@@ -109,8 +109,9 @@ export function DiagnosticsView({
     >
       <Surface
         material="acrylic"
-        blur={3.2}
-        noise={0.1}
+        blur={4.0}
+        noise={0.04}
+        blurRounding={0}
         className={SIDEBAR_SURFACE_CLASS}
       >
         {navItems.map((item) => {
@@ -147,7 +148,13 @@ export function DiagnosticsView({
         })}
       </Surface>
 
-      <div className={cn(SIDEBAR_MAIN_CLASS, 'p-3')}>
+      <Surface
+        material="acrylic"
+        blur={4.0}
+        noise={0}
+        blurRounding={0}
+        className={cn(SIDEBAR_MAIN_CLASS, 'rounded-none border-0 bg-[color:var(--ui-surface-gaussian)] p-3')}
+      >
         {tab === 'draw' && (
           <TimingStatsTab
             mode="draw"
@@ -228,7 +235,7 @@ export function DiagnosticsView({
             onReclaimWindow={(surfaceId) => void invokeSafe('diag.webview.reclaim', { surfaceId })}
           />
         )}
-      </div>
+      </Surface>
       <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );

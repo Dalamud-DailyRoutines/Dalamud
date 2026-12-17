@@ -36,6 +36,12 @@
   *:focus-visible {
     outline: none !important;
   }
+
+  html,
+  body,
+  #root {
+    -webkit-font-smoothing: auto;
+  }
 }
 
 /* Unify WindowShell into a single cohesive window instead of separated floating slabs */
@@ -45,7 +51,7 @@
   padding: 0 !important;
   border-radius: var(--ui-radius-shell);
   border: 1px solid var(--ui-border);
-  background: var(--ui-surface-gaussian);
+  background: transparent;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
 }
 
@@ -68,6 +74,13 @@
 
 [data-dalamud-window] .webui-shell-body {
   gap: 0 !important;
+}
+
+/* Lift tiny hardcoded 10px count badges inside SegmentedControl tabs */
+[role="tablist"] [role="tab"] span.font-mono {
+  font-size: 0.75rem !important;
+  font-weight: 600;
+  opacity: 0.92;
 }
 
 /* Remove native number input spin buttons inside custom NumericSlider */

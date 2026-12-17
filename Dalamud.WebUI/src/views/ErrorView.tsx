@@ -5,6 +5,7 @@ import {
   SegmentedControl,
   Select,
   Skeleton,
+  Surface,
   WindowShell,
   cn,
 } from '@dalamud-dr/ui';
@@ -51,7 +52,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
 
   return (
     <WindowShell
-      title={active ? `${active.pluginName} Error` : t.title}
+      title={active ? `${active.pluginName} 异常` : t.title}
       gridCols={12}
       labels={messages.shell}
       bodyClassName="webui-shell-body min-h-0 overflow-hidden"
@@ -66,7 +67,13 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
         ) : undefined
       }
     >
-      <div className="col-span-12 flex min-h-0 flex-col overflow-hidden">
+      <Surface
+        material="acrylic"
+        blur={4.0}
+        noise={0}
+        blurRounding={0}
+        className="col-span-12 flex min-h-0 flex-col overflow-hidden rounded-none border-0 bg-[color:var(--ui-surface-gaussian)]"
+      >
         {errors.length > 1 && (
           <div className="shrink-0 border-b border-[color:var(--ui-border-subtle)] px-4 py-2.5">
             {errors.length <= 4 ? (
@@ -212,7 +219,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
             </div>
           </>
         )}
-      </div>
+      </Surface>
       <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );

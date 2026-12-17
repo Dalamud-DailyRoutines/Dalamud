@@ -67,7 +67,7 @@ export function ChangelogsPane({ messages, snapshot }: ChangelogsPaneProps) {
                 <div key={`${p.repoUrl}::${p.internalName}`} className="space-y-2 px-4 py-3.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="flex items-baseline gap-2.5">
-                      <span className="text-[15px] font-bold text-[color:var(--ui-text)]">{p.name}</span>
+                      <span className="text-lg font-bold leading-snug text-[color:var(--ui-text)]">{p.name}</span>
                       <span className="font-mono text-xs text-[color:var(--ui-text-muted)]">
                         v{p.version}
                       </span>

@@ -146,7 +146,7 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div>
-          <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
+          <div className="flex items-center gap-2 text-base font-bold text-[color:var(--ui-text)]">
             <span>{t.title}</span>
             {theme.presetId === 'custom' && (
               <Badge variant="outline" className="text-xs">
@@ -154,7 +154,7 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-[color:var(--ui-text-muted)]">{t.subtitle}</p>
+          <p className="mt-0.5 text-sm text-[color:var(--ui-text)]/78">{t.subtitle}</p>
         </div>
         <SegmentedControl
           size="sm"
@@ -174,7 +174,7 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
               'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
             }
           >
-            <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{field.label}</span>
+            <span className="shrink-0 text-sm font-semibold text-[color:var(--ui-text)]">{field.label}</span>
             <ColorPicker
               value={field.value}
               showAlpha={field.showAlpha}
@@ -192,7 +192,7 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
             'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
           }
         >
-          <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{t.radiusPx}</span>
+          <span className="shrink-0 text-sm font-semibold text-[color:var(--ui-text)]">{t.radiusPx}</span>
           <NumericSlider
             min={4}
             max={24}
@@ -215,10 +215,10 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
             'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
           }
         >
-          <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{t.blurScale}</span>
+          <span className="shrink-0 text-sm font-semibold text-[color:var(--ui-text)]">{t.blurScale}</span>
           <NumericSlider
             min={0}
-            max={1.5}
+            max={2}
             step={0.1}
             decimals={1}
             unit="x"
@@ -236,7 +236,7 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
       </div>
 
       <div className="flex items-center justify-between gap-3 border-t border-[color:var(--ui-border-subtle)] pt-2.5">
-        <span className="text-sm font-medium text-[color:var(--ui-text)]">{t.syncToImGui}</span>
+        <span className="text-base font-semibold text-[color:var(--ui-text)]">{t.syncToImGui}</span>
         <Switch
           checked={theme.syncToImGui}
           aria-label={t.syncToImGui}

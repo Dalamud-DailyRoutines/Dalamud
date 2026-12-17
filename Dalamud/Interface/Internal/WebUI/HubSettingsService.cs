@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
 using Dalamud.Configuration.Internal;
@@ -11,8 +11,12 @@ using Dalamud.Game;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text;
+using Dalamud.Interface.FontIdentifier;
+using Dalamud.Interface.GameFonts;
+using Dalamud.Interface.ImGuiFontChooserDialog;
 using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.ReShadeHandling;
+using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.WebView.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal;
@@ -38,6 +42,8 @@ internal sealed class HubSettingsService
     private readonly Framework            framework;
     private readonly Action               onChanged;
 
+    private SingleFontChooserDialog? activeFontDialog;
+
     public HubSettingsService
     (
         Dalamud              dalamud,
@@ -57,12 +63,14 @@ internal sealed class HubSettingsService
         this.framework        = framework;
         this.onChanged        = onChanged;
         this.Repos            = new HubRepoSettingsService(configuration, framework, onChanged);
-        this.Theme            = new HubThemeService(
+        this.Theme = new HubThemeService
+        (
             configuration,
             interfaceManager,
             webViewManager,
             framework,
-            onChanged);
+            onChanged
+        );
     }
 
     public HubRepoSettingsService Repos { get; }
@@ -71,18 +79,20 @@ internal sealed class HubSettingsService
 
     public HubContracts.HubSettingsSnapshot BuildSettingsSnapshot()
     {
-        var dtrBar     = Service<DtrBar>.GetNullable();
-        var repos      = this.Repos.BuildRepoDtos();
-        var devLocs    = this.configuration.DevPluginLoadLocations
-                             .Select(d => new HubContracts.DevLocationDto(d.Path, d.IsEnabled))
-                             .ToArray();
+        var dtrBar = Service<DtrBar>.GetNullable();
+        var repos  = this.Repos.BuildRepoDtos();
+        var devLocs = this.configuration.DevPluginLoadLocations
+                          .Select(d => new HubContracts.DevLocationDto(d.Path, d.IsEnabled))
+                          .ToArray();
         var dtrEntries = BuildDtrEntries(this.configuration, dtrBar);
 
-        return new HubContracts.HubSettingsSnapshot(
+        return new HubContracts.HubSettingsSnapshot
+        (
             General: this.BuildGeneralSettingsDto(),
             Look: this.BuildLookSettingsDto(),
             Theme: this.Theme.BuildThemeDto(),
-            Plugins: new HubContracts.PluginSettingsDto(
+            Plugins: new HubContracts.PluginSettingsDto
+            (
                 DoPluginTest: this.configuration.DoPluginTest,
                 UseSoilPluginManager: this.configuration.UseSoilPluginManager,
                 ProfilesEnabled: this.configuration.ProfilesEnabled,
@@ -92,19 +102,25 @@ internal sealed class HubSettingsService
                 SendUpdateNotificationToChat: this.configuration.SendUpdateNotificationToChat,
                 CheckPeriodicallyForUpdates: this.configuration.CheckPeriodicallyForUpdates,
                 Repos: repos,
-                DevLocations: devLocs),
-            Dtr: new HubContracts.DtrSettingsDto(
+                DevLocations: devLocs
+            ),
+            Dtr: new HubContracts.DtrSettingsDto
+            (
                 Entries: dtrEntries,
                 Spacing: this.configuration.DtrSpacing,
-                SwapDirection: this.configuration.DtrSwapDirection),
-            Experimental: new HubContracts.ExperimentalSettingsDto(
+                SwapDirection: this.configuration.DtrSwapDirection
+            ),
+            Experimental: new HubContracts.ExperimentalSettingsDto
+            (
                 DevMode: this.configuration.DevMode ?? false,
                 McpPort: this.configuration.MCPPort,
                 McpRunning: MCPRuntime.IsRunning,
                 McpError: MCPRuntime.LastError,
                 BackgroundBlurStrength: this.configuration.PluginUiBackgroundBlurStrength,
                 ReshadeHandlingMode: this.configuration.ReShadeHandlingMode.ToString(),
-                ReshadeModes: Enum.GetNames<ReShadeHandlingMode>()));
+                ReshadeModes: Enum.GetNames<ReShadeHandlingMode>()
+            )
+        );
     }
 
     public HubContracts.HubAboutSnapshot BuildAboutSnapshot()
@@ -115,6 +131,7 @@ internal sealed class HubSettingsService
         var installedCount = 0;
         var loadedCount    = 0;
         var authorSet      = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
         if (pluginManager is not null)
         {
             using (pluginManager.GetSyncScope())
@@ -130,6 +147,7 @@ internal sealed class HubSettingsService
                         continue;
 
                     var splitOpts = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+
                     foreach (var part in rawAuthor.Split([',', ';', '/'], splitOpts))
                     {
                         if (!string.IsNullOrWhiteSpace(part))
@@ -139,7 +157,8 @@ internal sealed class HubSettingsService
             }
         }
 
-        return new HubContracts.HubAboutSnapshot(
+        return new HubContracts.HubAboutSnapshot
+        (
             DalamudVersion: Versioning.GetScmVersion(),
             GitBranch: Versioning.GetGitBranch() ?? "unknown",
             ApiLevel: PluginManager.DalamudApiLevel,
@@ -151,8 +170,78 @@ internal sealed class HubSettingsService
             Dx11ZeroCopy: caps.SupportsDX11ZeroCopy,
             InstalledPluginCount: installedCount,
             LoadedPluginCount: loadedCount,
-            InstalledPluginAuthors: authorSet.Take(60).ToArray());
+            InstalledPluginAuthors: authorSet.Take(60).ToArray()
+        );
     }
+
+    public void OpenFontSelector() =>
+        this.framework.RunOnTick
+        (() =>
+            {
+                if (this.activeFontDialog is not null)
+                    return;
+
+                var faf = Service<FontAtlasFactory>.GetNullable();
+                if (faf is null)
+                    return;
+
+                var fcd = new SingleFontChooserDialog(faf, $"{nameof(HubSettingsService)}:Default");
+                if (faf.DefaultFontSpec is SingleFontSpec singleSpec)
+                    fcd.SelectedFont = singleSpec;
+
+                fcd.FontFamilyExcludeFilter =  x => x is DalamudDefaultFontAndFamilyId;
+                this.activeFontDialog       =  fcd;
+                this.interfaceManager.Draw  += fcd.Draw;
+
+                fcd.ResultTask.ContinueWith
+                (r => this.framework.RunOnTick
+                 (() =>
+                     {
+                         this.interfaceManager.Draw -= fcd.Draw;
+                         if (ReferenceEquals(this.activeFontDialog, fcd))
+                             this.activeFontDialog = null;
+
+                         fcd.Dispose();
+
+                         _ = r.Exception;
+                         if (!r.IsCompletedSuccessfully)
+                             return;
+
+                         this.configuration.DefaultFontSpec = r.Result;
+                         this.configuration.QueueSave();
+                         faf.DefaultFontSpecOverride = null;
+                         this.interfaceManager.RebuildFonts();
+                         this.interfaceManager.InvokeFontChanged();
+                         this.webViewManager.NotifyThemeChanged();
+                         this.onChanged();
+                     }
+                 )
+                );
+            }
+        );
+
+    public void ResetFont() =>
+        this.framework.RunOnTick
+        (() =>
+            {
+                var faf = Service<FontAtlasFactory>.GetNullable();
+                if (faf is null)
+                    return;
+
+                var resetSpec = new SingleFontSpec
+                {
+                    FontId = new GameFontAndFamilyId(GameFontFamily.Axis)
+                };
+
+                this.configuration.DefaultFontSpec = resetSpec;
+                this.configuration.QueueSave();
+                faf.DefaultFontSpecOverride = null;
+                this.interfaceManager.RebuildFonts();
+                this.interfaceManager.InvokeFontChanged();
+                this.webViewManager.NotifyThemeChanged();
+                this.onChanged();
+            }
+        );
 
     public void PatchSettings(JsonElement payload)
     {
@@ -165,46 +254,50 @@ internal sealed class HubSettingsService
 
     public void MutateDtr(string action, string title, bool? visible)
     {
-        this.framework.RunOnTick(() =>
-        {
-            var dtrBar = Service<DtrBar>.GetNullable();
-            var order  = this.configuration.DtrOrder ??= [];
-            var ignore = this.configuration.DtrIgnore ??= [];
-
-            switch (action)
+        this.framework.RunOnTick
+        (() =>
             {
-                case "moveUp":
-                    var upIdx = order.IndexOf(title);
-                    if (upIdx > 0)
-                    {
-                        (order[upIdx], order[upIdx - 1]) = (order[upIdx - 1], order[upIdx]);
-                        dtrBar?.MakeDirty(title);
-                    }
+                var dtrBar = Service<DtrBar>.GetNullable();
+                var order  = this.configuration.DtrOrder ??= [];
+                var ignore = this.configuration.DtrIgnore ??= [];
 
-                    break;
-                case "moveDown":
-                    var dnIdx = order.IndexOf(title);
-                    if (dnIdx >= 0 && dnIdx < order.Count - 1)
-                    {
-                        (order[dnIdx], order[dnIdx + 1]) = (order[dnIdx + 1], order[dnIdx]);
-                        dtrBar?.MakeDirty(title);
-                    }
+                switch (action)
+                {
+                    case "moveUp":
+                        var upIdx = order.IndexOf(title);
 
-                    break;
-                case "toggle" when visible.HasValue:
-                    if (visible.Value)
-                        ignore.RemoveAll(x => x == title);
-                    else if (!ignore.Contains(title))
-                        ignore.Add(title);
-                    dtrBar?.MakeDirty(title);
-                    break;
-                default:
-                    return;
+                        if (upIdx > 0)
+                        {
+                            (order[upIdx], order[upIdx - 1]) = (order[upIdx - 1], order[upIdx]);
+                            dtrBar?.MakeDirty(title);
+                        }
+
+                        break;
+                    case "moveDown":
+                        var dnIdx = order.IndexOf(title);
+
+                        if (dnIdx >= 0 && dnIdx < order.Count - 1)
+                        {
+                            (order[dnIdx], order[dnIdx + 1]) = (order[dnIdx + 1], order[dnIdx]);
+                            dtrBar?.MakeDirty(title);
+                        }
+
+                        break;
+                    case "toggle" when visible.HasValue:
+                        if (visible.Value)
+                            ignore.RemoveAll(x => x == title);
+                        else if (!ignore.Contains(title))
+                            ignore.Add(title);
+                        dtrBar?.MakeDirty(title);
+                        break;
+                    default:
+                        return;
+                }
+
+                this.configuration.QueueSave();
+                this.onChanged();
             }
-
-            this.configuration.QueueSave();
-            this.onChanged();
-        });
+        );
     }
 
     private HubContracts.GeneralSettingsDto BuildGeneralSettingsDto()
@@ -215,7 +308,8 @@ internal sealed class HubSettingsService
                                     .ToArray();
         var chatTypes = Enum.GetNames<XivChatType>();
 
-        return new HubContracts.GeneralSettingsDto(
+        return new HubContracts.GeneralSettingsDto
+        (
             Language: this.configuration.LanguageOverride,
             AvailableLanguages: languages,
             GeneralChatType: this.configuration.GeneralChatType.ToString(),
@@ -226,11 +320,17 @@ internal sealed class HubSettingsService
             PrintDalamudWelcomeMsg: this.configuration.PrintDalamudWelcomeMsg,
             PrintPluginsWelcomeMsg: this.configuration.PrintPluginsWelcomeMsg,
             DoButtonsSystemMenu: this.configuration.DoButtonsSystemMenu,
-            IsMbCollect: this.configuration.IsMbCollect);
+            IsMbCollect: this.configuration.IsMbCollect
+        );
     }
 
-    private HubContracts.LookSettingsDto BuildLookSettingsDto() =>
-        new(
+    private HubContracts.LookSettingsDto BuildLookSettingsDto()
+    {
+        var fontSpec    = Service<FontAtlasFactory>.GetNullable()?.DefaultFontSpec       ?? this.configuration.DefaultFontSpec;
+        var fontSummary = fontSpec?.ToLocalizedString(CultureInfo.CurrentUICulture.Name) ?? string.Empty;
+
+        return new
+        (
             GlobalUiScale: this.configuration.GlobalUiScale,
             WindowIsImmersive: this.configuration.WindowIsImmersive,
             IsWindows11: Util.IsWindows11(),
@@ -249,14 +349,17 @@ internal sealed class HubSettingsService
             ImeStateIndicatorOpacity: this.configuration.ImeStateIndicatorOpacity,
             EnableGamepadNav: this.configuration.IsGamepadNavigationEnabled,
             AutoExitGamepadNavigation: this.configuration.AutoExitGamepadNavigation,
-            UseLegacyUI: this.configuration.UseLegacyUI);
+            UseLegacyUI: this.configuration.UseLegacyUI,
+            DefaultFontSummary: fontSummary
+        );
+    }
 
     private void PatchSettingsOnMainThread(JsonElement payload)
     {
-        var c           = this.configuration;
-        var reloadRepos = false;
-        var syncUIFlags = false;
-        float? nextScale = null;
+        var    c           = this.configuration;
+        var    reloadRepos = false;
+        var    syncUIFlags = false;
+        float? nextScale   = null;
 
         foreach (var prop in payload.EnumerateObject())
         {
@@ -304,13 +407,13 @@ internal sealed class HubSettingsService
             ["enablePluginUiAdditionalOptions"] = (c, v) => c.EnablePluginUiAdditionalOptions = v,
             ["enablePluginUiSoundEffects"]      = (c, v) => c.EnablePluginUISoundEffects = v,
             ["showTsm"]                         = (c, v) => c.ShowTsm = v,
-            ["openInstalledByDefault"]          = (c, v) => c.PluginInstallerOpen = v
-                                                                ? PluginInstallerOpenKind.InstalledPlugins
-                                                                : PluginInstallerOpenKind.AllPlugins,
-            ["reduceMotions"]                   = (c, v) => c.ReduceMotions = v,
-            ["allowSeasonalEvents"]             = (c, v) => c.AllowSeasonalEvents = v,
-            ["autoExitGamepadNavigation"]       = (c, v) => c.AutoExitGamepadNavigation = v,
-            ["useLegacyUI"]                     = (c, v) => c.UseLegacyUI = v,
+            ["openInstalledByDefault"] = (c, v) => c.PluginInstallerOpen = v ?
+                                                                               PluginInstallerOpenKind.InstalledPlugins :
+                                                                               PluginInstallerOpenKind.AllPlugins,
+            ["reduceMotions"]             = (c, v) => c.ReduceMotions = v,
+            ["allowSeasonalEvents"]       = (c, v) => c.AllowSeasonalEvents = v,
+            ["autoExitGamepadNavigation"] = (c, v) => c.AutoExitGamepadNavigation = v,
+            ["useLegacyUI"]               = (c, v) => c.UseLegacyUI = v,
         };
 
     private static readonly Dictionary<string, Action<DalamudConfiguration, bool>> PluginBoolSetters =
@@ -335,13 +438,17 @@ internal sealed class HubSettingsService
 
         if (prop.Name == "language")
         {
-            var lang = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : null;
-            var pref = string.IsNullOrWhiteSpace(lang) || lang == "default" ? null : lang;
+            var lang = prop.Value.ValueKind == JsonValueKind.String ?
+                           prop.Value.GetString() :
+                           null;
+            var pref = string.IsNullOrWhiteSpace(lang) || lang == "default" ?
+                           null :
+                           lang;
             this.localization.ApplyLanguagePreference(c, pref);
             return true;
         }
 
-        if (prop.Name == "generalChatType" &&
+        if (prop.Name            == "generalChatType"    &&
             prop.Value.ValueKind == JsonValueKind.String &&
             Enum.TryParse<XivChatType>(prop.Value.GetString(), out var ct))
         {

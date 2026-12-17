@@ -133,8 +133,9 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
     >
       <Surface
         material="acrylic"
-        blur={3.2}
-        noise={0.1}
+        blur={4.0}
+        noise={0.04}
+        blurRounding={0}
         className={SIDEBAR_SURFACE_CLASS}
       >
         {navItems.map((item) => {
@@ -180,7 +181,13 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
         })}
       </Surface>
 
-      <div className={SIDEBAR_MAIN_CLASS}>
+      <Surface
+        material="acrylic"
+        blur={4.0}
+        noise={0}
+        blurRounding={0}
+        className={cn(SIDEBAR_MAIN_CLASS, 'rounded-none border-0 bg-[color:var(--ui-surface-gaussian)]')}
+      >
         {(plugins?.safeMode || busy?.error) && (
           <div className="flex shrink-0 flex-col gap-1.5 border-b border-[color:var(--ui-border-subtle)] px-4 py-2 text-xs">
             {plugins?.safeMode && (
@@ -250,7 +257,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
           />
         )}
         {section === 'about' && <AboutPane messages={messages} about={about} />}
-      </div>
+      </Surface>
       <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );

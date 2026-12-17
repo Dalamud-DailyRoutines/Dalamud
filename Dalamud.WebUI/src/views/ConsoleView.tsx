@@ -1,4 +1,4 @@
-import { Badge, Button, Input, Select, TogglePill, Tooltip, WindowShell, cn } from '@dalamud-dr/ui';
+import { Badge, Button, Input, Select, Surface, TogglePill, Tooltip, WindowShell, cn } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Bug, Check, Copy, FileText, FolderOpen, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -465,9 +465,16 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       }
       headerOverflow={headerOverflow}
     >
+      <Surface
+        material="acrylic"
+        blur={4.0}
+        noise={0}
+        blurRounding={0}
+        className="col-span-12 flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-0 bg-[color:var(--ui-surface-gaussian)]"
+      >
       <div
         className={
-          'col-span-12 flex shrink-0 flex-col gap-2 border-b border-[color:var(--ui-border-subtle)] ' +
+          'flex shrink-0 flex-col gap-2 border-b border-[color:var(--ui-border-subtle)] ' +
           'px-3 py-2 sm:flex-row sm:items-center'
         }
       >
@@ -480,7 +487,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
           />
           {snapshot?.filterError && (
             <Badge variant="destructive" className="shrink-0">
-              Regex
+              正则错误
             </Badge>
           )}
         </div>
@@ -493,7 +500,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
           />
           {snapshot?.highlightError && (
             <Badge variant="destructive" className="shrink-0">
-              Regex
+              正则错误
             </Badge>
           )}
         </div>
@@ -546,6 +553,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
         onKeyDown={handleCommandKeyDown}
         onSubmit={() => void handleExecCommand()}
       />
+      </Surface>
       <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );

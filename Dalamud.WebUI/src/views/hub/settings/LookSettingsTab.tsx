@@ -1,5 +1,5 @@
 import { Button, InlineCode, SegmentedControl } from '@dalamud-dr/ui';
-import { Bell, Palette } from 'lucide-react';
+import { Bell, Palette, RotateCcw, Type } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
@@ -27,6 +27,7 @@ export function hasLookSearchMatch(messages: UIMessages, query: string): boolean
   return (
     matchesKeywords(query, f.themeKeywords) ||
     matchesKeywords(query, f.uiScaleKeywords) ||
+    matchesKeywords(query, f.defaultFontKeywords) ||
     matchesKeywords(query, f.uiBackendKeywords) ||
     matchesKeywords(query, f.hideOnUiHideKeywords) ||
     matchesKeywords(query, f.hideOnCutsceneKeywords) ||
@@ -58,6 +59,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
 
   const themeMatch = matchesKeywords(query, f.themeKeywords);
   const scaleMatch = matchesKeywords(query, f.uiScaleKeywords);
+  const fontMatch = matchesKeywords(query, f.defaultFontKeywords);
   const legacyMatch = matchesKeywords(query, f.uiBackendKeywords);
   const hideUiMatch = matchesKeywords(query, f.hideOnUiHideKeywords);
   const cutsceneMatch = matchesKeywords(query, f.hideOnCutsceneKeywords);
@@ -81,7 +83,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
       {isSearching && <SectionHeader label={t.tabs.look} />}
       {themeMatch && <ThemeStudioSection theme={settings.theme} t={t.themeStudio} />}
 
-      {(scaleMatch || legacyMatch) && (
+      {(scaleMatch || fontMatch || legacyMatch) && (
         <SettingsGroup title={sec.lookScaleMode}>
           {scaleMatch && (
             <SliderRow
@@ -108,6 +110,38 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
                 onValueCommit: (next) => patchSetting({ globalUiScale: Number((next / 100).toFixed(2)) }),
               }}
             />
+          )}
+          {fontMatch && (
+            <SettingRow
+              label={
+                <span className="inline-flex flex-wrap items-baseline gap-2">
+                  <span>{f.defaultFontLabel}</span>
+                  <span className="font-mono text-xs font-normal text-[color:var(--ui-text-muted)]">
+                    {settings.look.defaultFontSummary || f.defaultFontFallback}
+                  </span>
+                </span>
+              }
+              description={f.defaultFontDesc}
+            >
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void invokeSafe('hub.action.openFontSelector')}
+                >
+                  <Type className="size-4" />
+                  <span>{f.defaultFontSelect}</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void invokeSafe('hub.action.resetFont')}
+                >
+                  <RotateCcw className="size-4" />
+                  <span>{f.defaultFontReset}</span>
+                </Button>
+              </div>
+            </SettingRow>
           )}
           {legacyMatch && (
             <SettingRow

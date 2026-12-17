@@ -163,6 +163,7 @@ export interface HubSettingsSnapshot {
     readonly enableGamepadNav: boolean;
     readonly autoExitGamepadNavigation: boolean;
     readonly useLegacyUI: boolean;
+    readonly defaultFontSummary?: string;
   };
   readonly theme: WebUIThemeDto;
   readonly plugins: {

@@ -68,7 +68,7 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
       onMouseLeave={scheduleClose}
     >
       <div
-        className="pointer-events-none flex flex-col items-start"
+        className="pointer-events-none flex w-[min(18rem,calc(100vw-1rem))] max-w-full flex-col items-stretch"
         onMouseEnter={() => {
           cancelPendingClose();
           setExpanded(true);
@@ -76,11 +76,11 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
       >
         <Surface
           material="acrylic"
-          blur={3.0}
-          noise={0.08}
+          blur={4.0}
+          noise={0.04}
           blurRounding={14}
           data-dalamud-interactive=""
-          className="pointer-events-auto flex items-center gap-2 rounded-[14px] px-3 py-2"
+          className="pointer-events-auto flex w-full max-w-full items-center overflow-hidden rounded-[14px] px-3 py-2"
         >
           <button
             type="button"
@@ -89,35 +89,34 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
               cancelPendingClose();
               setExpanded((v) => !v);
             }}
-            className={cn(
-              'flex cursor-pointer items-center gap-2 rounded-lg text-left',
-              'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
-            )}
+            className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg text-left"
           >
-            <DalamudLogo size={32} />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
-                <span>{t.badgeTitle}</span>
-                {state ? (
-                  <Badge variant="outline" className="text-xs">
-                    <span className="font-mono tabular-nums">{state.loadedPluginCount}</span>
-                    <span className="font-sans">{t.loadedLabel}</span>
-                  </Badge>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <DalamudLogo size={32} className="shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
+                  <span className="shrink-0">{t.badgeTitle}</span>
+                  {state ? (
+                    <Badge variant="outline" className="shrink-0 gap-0 text-xs">
+                      <span className="font-mono tabular-nums">{state.loadedPluginCount}</span>
+                      <span className="font-sans">{t.loadedLabel}</span>
+                    </Badge>
+                  ) : (
+                    <Skeleton className="h-4 w-16 rounded-full" />
+                  )}
+                </div>
+                {versionText ? (
+                  <div className="truncate font-mono text-xs text-[color:var(--ui-text-muted)]">
+                    {versionText}
+                  </div>
                 ) : (
-                  <Skeleton className="h-4 w-16 rounded-full" />
+                  !state && <Skeleton className="mt-1 h-3 w-24" />
                 )}
               </div>
-              {versionText ? (
-                <div className="truncate font-mono text-xs text-[color:var(--ui-text-muted)]">
-                  {versionText}
-                </div>
-              ) : (
-                !state && <Skeleton className="mt-1 h-3 w-24" />
-              )}
             </div>
             <ChevronRight
               className={cn(
-                'ml-1 size-4 text-[color:var(--ui-text-muted)] transition-transform',
+                'size-4 shrink-0 text-[color:var(--ui-text-muted)] transition-transform',
                 expanded && 'rotate-90',
               )}
             />
@@ -137,11 +136,12 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
               className="pointer-events-auto w-full pt-2"
             >
               <Surface
-                material="gaussian"
-                blur={3.6}
+                material="acrylic"
+                blur={4.0}
+                noise={0}
                 blurRounding={14}
                 data-dalamud-interactive=""
-                className="flex w-[min(18rem,calc(100vw-1rem))] flex-col gap-1.5 rounded-[14px] p-2 shadow-xl"
+                className="flex w-full flex-col gap-1.5 rounded-[14px] bg-[color:var(--ui-surface-gaussian)] p-2 shadow-xl"
               >
                 <div className="grid grid-cols-12 gap-1">
                   <QuickButton

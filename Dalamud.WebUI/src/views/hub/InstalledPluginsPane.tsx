@@ -235,15 +235,15 @@ function InstalledPluginRow({
       <div className="flex items-start gap-3.5">
         <PluginAvatar name={plugin.name} iconUrl={plugin.iconUrl} size={56} className="mt-0.5" />
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               data-dalamud-interactive=""
               onClick={onToggleExpand}
-              className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-2.5 gap-y-1 text-left"
+              className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-left"
             >
-              <span className="text-[15px] font-bold leading-snug text-[color:var(--ui-text)]">
+              <span className="text-lg font-bold leading-tight text-[color:var(--ui-text)]">
                 {plugin.name}
               </span>
               <span className="font-mono text-xs font-normal text-[color:var(--ui-text-muted)]">
@@ -353,12 +353,12 @@ function InstalledPluginRow({
 
           <p
             onClick={onToggleExpand}
-            className="cursor-pointer text-sm leading-relaxed text-[color:var(--ui-text)]/90"
+            className="mt-1 cursor-pointer text-sm leading-snug text-[color:var(--ui-text)]/90"
           >
             {plugin.punchline || plugin.internalName}
           </p>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[color:var(--ui-text-muted)]">
               {plugin.author && (
                 <span className="font-medium text-[color:var(--ui-text)]/75">{plugin.author}</span>
@@ -369,39 +369,39 @@ function InstalledPluginRow({
             </div>
 
             {hasQuickActions && (
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {plugin.hasUpdate && (
                   <Button
                     variant="pillActive"
-                    size="xs"
+                    size="sm"
                     disabled={busy}
                     onClick={() => void invokeSafe('hub.plugins.update', { workingId: plugin.workingId })}
                   >
-                    <Download className="size-3.5" />
+                    <Download className="size-4" />
                     <span>{t.update}</span>
                   </Button>
                 )}
                 {plugin.hasMainUi && (
                   <Button
                     variant="secondary"
-                    size="xs"
+                    size="sm"
                     onClick={() =>
                       void invokeSafe('hub.plugins.openUI', { workingId: plugin.workingId, config: false })
                     }
                   >
-                    <ExternalLink className="size-3.5" />
+                    <ExternalLink className="size-4" />
                     <span>{t.openUI}</span>
                   </Button>
                 )}
                 {plugin.hasConfigUi && (
                   <Button
                     variant="secondary"
-                    size="xs"
+                    size="sm"
                     onClick={() =>
                       void invokeSafe('hub.plugins.openUI', { workingId: plugin.workingId, config: true })
                     }
                   >
-                    <Settings className="size-3.5" />
+                    <Settings className="size-4" />
                     <span>{t.openConfig}</span>
                   </Button>
                 )}

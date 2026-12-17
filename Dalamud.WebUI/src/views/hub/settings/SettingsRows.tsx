@@ -90,7 +90,7 @@ export function patchTheme(values: Record<string, unknown>) {
 
 export function SectionHeader({ label }: { label: string }) {
   return (
-    <div className="pt-1 text-sm font-bold text-[color:var(--ui-accent)]">
+    <div className="pt-1 text-base font-bold text-[color:var(--ui-accent)]">
       {label}
     </div>
   );
@@ -98,7 +98,7 @@ export function SectionHeader({ label }: { label: string }) {
 
 export function GroupTitle({ title }: { title: string }) {
   return (
-    <div className="px-1 text-xs font-semibold text-[color:var(--ui-text-muted)]">
+    <div className="px-1 text-sm font-semibold text-[color:var(--ui-text)]/80">
       {title}
     </div>
   );
@@ -135,10 +135,10 @@ export function ToggleRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="text-base font-semibold leading-snug text-[color:var(--ui-text)]">{label}</div>
         {description && (
-          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+          <div className="text-sm leading-snug text-[color:var(--ui-text)]/78">{description}</div>
         )}
       </div>
       <Switch
@@ -161,10 +161,10 @@ export function SettingRow({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="text-base font-semibold leading-snug text-[color:var(--ui-text)]">{label}</div>
         {description && (
-          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+          <div className="text-sm leading-snug text-[color:var(--ui-text)]/78">{description}</div>
         )}
       </div>
       {children}
@@ -183,10 +183,10 @@ export function SliderRow({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div className="min-w-44 flex-1 space-y-0.5">
-        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+      <div className="min-w-44 flex-1 space-y-1">
+        <div className="text-base font-semibold leading-snug text-[color:var(--ui-text)]">{label}</div>
         {description && (
-          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+          <div className="text-sm leading-snug text-[color:var(--ui-text)]/78">{description}</div>
         )}
       </div>
       <NumericSlider {...sliderProps} className="min-w-56 max-w-80" />
