@@ -329,9 +329,6 @@ internal sealed class HubPluginsService
             var plugin = HubPluginCatalogBuilder.FindInstalledByWorkingId(pluginManager, wid)
                          ?? throw new InvalidOperationException("Plugin not found.");
 
-            if (plugin.IsDev)
-                throw new InvalidOperationException("无法通过插件中心卸载开发插件。");
-
             if (plugin.State is PluginState.Loaded or PluginState.LoadError)
                 await plugin.UnloadAsync();
 
@@ -342,8 +339,10 @@ internal sealed class HubPluginsService
             if (deleteConfig)
                 await pluginManager.DeleteConfigurationAsync(plugin);
 
-            // RemovePlugin only updates the live list. Startup cleanup needs the persisted flag.
-            plugin.ScheduleDeletion();
+            // Startup cleanup only manages regular installs. Leave developer files untouched.
+            if (!plugin.IsDev)
+                plugin.ScheduleDeletion();
+
             pluginManager.RemovePlugin(plugin);
             this.busyTracker.End(null);
         }
