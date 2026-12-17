@@ -59,7 +59,7 @@ internal sealed class BuiltInUIRouter : IDisposable
     private readonly DalamudWebDevBarWindow       devBarWindow;
     private readonly DalamudWebDiagnosticsWindow  diagnosticsWindow;
     private readonly DalamudWebTitleMenuWindow?   titleMenuWindow;
-    private readonly TitleScreenMenuWindow?       titleScreenMenuWindow;
+    private readonly Lazy<TitleScreenMenuWindow>  titleScreenMenuWindow;
 
     private SettingsWindow?        legacySettingsWindow;
     private PluginInstallerWindow? legacyPluginInstallerWindow;
@@ -124,6 +124,7 @@ internal sealed class BuiltInUIRouter : IDisposable
             services.Localization,
             framework);
 
+        var showTsm = services.ConsoleManager.AddVariable("dalamud.show_tsm", "显示标题界面菜单", true);
         if (this.webUIHost.IsAvailable)
         {
             this.titleMenuWindow = new DalamudWebTitleMenuWindow(
@@ -135,11 +136,12 @@ internal sealed class BuiltInUIRouter : IDisposable
                 framework,
                 gameGui,
                 services.TitleScreenMenu,
-                services.ConsoleManager);
+                showTsm);
         }
-        else
+
+        this.titleScreenMenuWindow = new(() =>
         {
-            this.titleScreenMenuWindow = new TitleScreenMenuWindow
+            var win = new TitleScreenMenuWindow
             (
                 clientState,
                 configuration,
@@ -148,14 +150,19 @@ internal sealed class BuiltInUIRouter : IDisposable
                 framework,
                 gameGui,
                 services.TitleScreenMenu,
-                services.ConsoleManager,
-                services.AddonLifecycle
+                showTsm,
+                services.AddonLifecycle,
+                hasWebTitleMenu: this.titleMenuWindow is not null
             )
             {
                 IsOpen = false,
             };
-            this.windowSystem.AddWindow(this.titleScreenMenuWindow);
-        }
+            this.windowSystem.AddWindow(win);
+            return win;
+        });
+
+        if (this.titleMenuWindow is null || configuration.UseLegacyUI)
+            _ = this.titleScreenMenuWindow.Value;
 
         this.lastUseLegacyUI                        =  configuration.UseLegacyUI ? 1 : 0;
         configuration.DalamudConfigurationSaved     += this.OnConfigurationSaved;
@@ -412,7 +419,8 @@ internal sealed class BuiltInUIRouter : IDisposable
         this.devBarWindow.Dispose();
         this.diagnosticsWindow.Dispose();
         this.titleMenuWindow?.Dispose();
-        this.titleScreenMenuWindow?.Dispose();
+        if (this.titleScreenMenuWindow.IsValueCreated)
+            this.titleScreenMenuWindow.Value.Dispose();
         this.webUIHost.Dispose();
     }
 
@@ -450,6 +458,8 @@ internal sealed class BuiltInUIRouter : IDisposable
 
     private void SwapToLegacyUI()
     {
+        _ = this.titleScreenMenuWindow.Value;
+
         var hubWasOpen  = this.hubWindow.IsOpen;
         var logWasOpen  = this.consoleWindow.IsOpen;
         var diagWasOpen = this.diagnosticsWindow.IsOpen;

@@ -49,6 +49,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     private readonly Dictionary<Guid, InOutCubic> logoEasings = [];
 
     private readonly IConsoleVariable<bool> showTsm;
+    private readonly bool hasWebTitleMenu;
 
     private InOutCubic? fadeOutEasing;
 
@@ -64,8 +65,9 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     /// <param name="framework">An instance of <see cref="Framework"/>.</param>
     /// <param name="titleScreenMenu">An instance of <see cref="TitleScreenMenu"/>.</param>
     /// <param name="gameGui">An instance of <see cref="GameGui"/>.</param>
-    /// <param name="consoleManager">An instance of <see cref="ConsoleManager"/>.</param>
+    /// <param name="showTsm">The shared title screen menu console variable.</param>
     /// <param name="addonLifecycle">An instance of <see cref="AddonLifecycle"/>.</param>
+    /// <param name="hasWebTitleMenu">Whether the WebUI title screen menu was created.</param>
     public TitleScreenMenuWindow(
         ClientState clientState,
         DalamudConfiguration configuration,
@@ -74,15 +76,17 @@ internal class TitleScreenMenuWindow : Window, IDisposable
         Framework framework,
         GameGui gameGui,
         TitleScreenMenu titleScreenMenu,
-        ConsoleManager consoleManager,
-        AddonLifecycle addonLifecycle)
+        IConsoleVariable<bool> showTsm,
+        AddonLifecycle addonLifecycle,
+        bool hasWebTitleMenu)
         : base(
             "TitleScreenMenuOverlay",
             ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar |
             ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNavFocus |
             ImGuiWindowFlags.NoDocking)
     {
-        this.showTsm = consoleManager.AddVariable("dalamud.show_tsm", "显示标题界面菜单", true);
+        this.showTsm = showTsm;
+        this.hasWebTitleMenu = hasWebTitleMenu;
 
         this.clientState = clientState;
         this.configuration = configuration;
@@ -454,8 +458,11 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     {
         this.IsOpen = !this.clientState.IsLoggedIn;
 
-        if (!this.configuration.ShowTsm)
+        if (!this.configuration.ShowTsm || (this.hasWebTitleMenu && !this.configuration.UseLegacyUI))
             this.IsOpen = false;
+
+        if (!this.IsOpen)
+            return;
 
         var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
         var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);

@@ -54,7 +54,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
         Framework            framework,
         GameGui              gameGui,
         TitleScreenMenu      titleScreenMenu,
-        ConsoleManager       consoleManager)
+        IConsoleVariable<bool> showTsm)
     {
         this.dalamud         = dalamud;
         this.clientState     = clientState;
@@ -64,7 +64,7 @@ internal sealed unsafe class DalamudWebTitleMenuWindow : IDisposable
         this.framework       = framework;
         this.gameGui         = gameGui;
         this.titleScreenMenu = titleScreenMenu;
-        this.showTsm         = consoleManager.AddVariable("dalamud.show_tsm", "显示标题界面菜单", true);
+        this.showTsm         = showTsm;
 
         this.titleScreenMenu.EntryListChange  += this.OnEntriesChanged;
         this.localization.LocalizationChanged += this.OnLocalizationChanged;
