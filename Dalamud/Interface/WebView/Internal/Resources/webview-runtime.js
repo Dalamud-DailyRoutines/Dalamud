@@ -10,6 +10,8 @@
 
   let windowState = Object.freeze({
     isOpen: true,
+    isHidden: false,
+    isDormant: false,
     isVisible: true,
     isTopMost: false,
     isPinned: false,
@@ -56,7 +58,8 @@
     windowRounding: 8,
     frameRounding: 4,
     scale: 1,
-    fontSize: 13
+    fontSize: 13,
+    blurScale: 1
   });
   const themeListeners = new Set();
   const eventListeners = new Map();
@@ -108,36 +111,102 @@
     } catch (_) {}
   };
 
+  const THEME_STYLE_ID = 'dalamud-global-theme';
+
   const applyThemeCss = (t) => {
     const root = document.documentElement;
-    if (!root || !t) return;
-    const s = root.style;
-    const map = {
-      '--dalamud-color-scheme': t.colorScheme,
-      '--dalamud-window-bg': t.windowBg,
-      '--dalamud-child-bg': t.childBg,
-      '--dalamud-text': t.text,
-      '--dalamud-text-muted': t.textMuted,
-      '--dalamud-border': t.border,
-      '--dalamud-accent': t.accent,
-      '--dalamud-accent-hover': t.accentHover,
-      '--dalamud-accent-active': t.accentActive,
-      '--dalamud-header': t.header,
-      '--dalamud-frame-bg': t.frameBg,
-      '--dalamud-window-rounding': (Number(t.windowRounding) || 0) + 'px',
-      '--dalamud-frame-rounding': (Number(t.frameRounding) || 0) + 'px',
-      '--dalamud-scale': String(Number(t.scale) || 1),
-      '--dalamud-font-size': (Number(t.fontSize) || 13) + 'px'
+    if (!root) return;
+
+    const existing = document.getElementById(THEME_STYLE_ID);
+    if (!t) {
+      if (existing) existing.remove();
+      delete root.dataset.dalamudTheme;
+      return;
+    }
+
+    const safeCssVal = (val) => {
+      if (val === undefined || val === null) return '';
+      const s = String(val).trim();
+      if (!s || /[{};\r\n<>]|\/\*|\*\/|url\(|expression\(/i.test(s)) return '';
+      return s;
     };
-    Object.keys(map).forEach((k) => {
-      if (map[k] !== undefined && map[k] !== null) s.setProperty(k, String(map[k]));
-    });
-    if (t.colorScheme) root.dataset.dalamudTheme = String(t.colorScheme);
+    const pickNum = (val, fallback) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    const rawScheme = safeCssVal(t.colorScheme);
+    const colorScheme = rawScheme === 'light' ? 'light' : 'dark';
+    root.dataset.dalamudTheme = colorScheme;
+
+    const winRounding = Math.max(0, pickNum(t.windowRounding, 0));
+    const frmRounding = Math.max(0, pickNum(t.frameRounding, 0));
+    const shellRadius = Math.max(0, pickNum(t.radiusShell != null ? t.radiusShell : t.windowRounding, 14));
+    const ctrlRadius = Math.max(0, pickNum(t.radiusControl != null ? t.radiusControl : t.frameRounding, 8));
+    const scaleVal = pickNum(t.scale, 1);
+    const fontSizeVal = pickNum(t.fontSize, 13);
+    const blurScaleVal = Math.max(0, pickNum(t.blurScale, 1));
+
+    const decls = [
+      ['--dalamud-color-scheme', colorScheme],
+      ['--dalamud-window-bg', safeCssVal(t.windowBg)],
+      ['--dalamud-child-bg', safeCssVal(t.childBg)],
+      ['--dalamud-text', safeCssVal(t.text)],
+      ['--dalamud-text-muted', safeCssVal(t.textMuted)],
+      ['--dalamud-border', safeCssVal(t.border)],
+      ['--dalamud-accent', safeCssVal(t.accent)],
+      ['--dalamud-accent-hover', safeCssVal(t.accentHover)],
+      ['--dalamud-accent-active', safeCssVal(t.accentActive)],
+      ['--dalamud-header', safeCssVal(t.header)],
+      ['--dalamud-frame-bg', safeCssVal(t.frameBg)],
+      ['--dalamud-window-rounding', winRounding + 'px'],
+      ['--dalamud-frame-rounding', frmRounding + 'px'],
+      ['--dalamud-scale', String(scaleVal > 0 ? scaleVal : 1)],
+      ['--dalamud-font-size', (fontSizeVal > 0 ? fontSizeVal : 13) + 'px'],
+      ['--ui-accent', safeCssVal(t.accent)],
+      ['--ui-accent-hover', safeCssVal(t.accentHover)],
+      ['--ui-accent-soft', safeCssVal(t.accentSoft)],
+      ['--ui-accent-glow', safeCssVal(t.accentGlow)],
+      ['--ui-surface-acrylic', safeCssVal(t.surfaceAcrylic || t.windowBg)],
+      ['--ui-surface-gaussian', safeCssVal(t.surfaceGaussian || t.childBg)],
+      ['--ui-surface-glass', safeCssVal(t.surfaceGlass)],
+      ['--ui-surface-control', safeCssVal(t.surfaceControl || t.frameBg)],
+      ['--ui-text', safeCssVal(t.text)],
+      ['--ui-text-muted', safeCssVal(t.textMuted)],
+      ['--ui-border', safeCssVal(t.border)],
+      ['--ui-radius-shell', shellRadius + 'px'],
+      ['--ui-radius-control', ctrlRadius + 'px'],
+      ['--ui-blur-scale', String(blurScaleVal)]
+    ];
+
+    const body = decls
+      .filter((pair) => pair[1] !== '')
+      .map((pair) => '  ' + pair[0] + ': ' + pair[1] + ';')
+      .join('\n');
+    const cssText = ':where(:root[data-dalamud-theme]:not([data-dalamud-theme-scope="isolated"])) {\n' + body + '\n}';
+
+    let styleEl = existing;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = THEME_STYLE_ID;
+      const mount = document.head || root;
+      mount.insertBefore(styleEl, mount.firstChild);
+    }
+    if (styleEl.textContent !== cssText) {
+      styleEl.textContent = cssText;
+    }
   };
 
   const notifyThemeListeners = (nextTheme) => {
-    themeState = Object.freeze(Object.assign({}, nextTheme));
+    const prevBlur = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+    const prevScale = themeState && themeState.scale != null ? Number(themeState.scale) : 1;
+    themeState = nextTheme ? Object.freeze(Object.assign({}, nextTheme)) : null;
     applyThemeCss(themeState);
+    const nextBlur = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+    const nextScale = themeState && themeState.scale != null ? Number(themeState.scale) : 1;
+    if (nextBlur !== prevBlur || nextScale !== prevScale) {
+      scheduleRegions();
+    }
     themeListeners.forEach((fn) => {
       try { fn(themeState); } catch (_) {}
     });
@@ -218,7 +287,9 @@
         if (msg.window && typeof msg.window === 'object') {
           notifyWindowListeners(msg.window);
         }
-        if (msg.theme && typeof msg.theme === 'object') {
+        if (msg.theme === null) {
+          notifyThemeListeners(null);
+        } else if (msg.theme && typeof msg.theme === 'object') {
           notifyThemeListeners(msg.theme);
         }
         if (msg.states && typeof msg.states === 'object') {
@@ -248,7 +319,9 @@
         }
         break;
       case 'theme':
-        if (msg.theme && typeof msg.theme === 'object') {
+        if (msg.theme === null) {
+          notifyThemeListeners(null);
+        } else if (msg.theme && typeof msg.theme === 'object') {
           notifyThemeListeners(msg.theme);
         }
         break;
@@ -552,28 +625,30 @@
     let top = raw.top;
     let right = raw.right;
     let bottom = raw.bottom;
-    let cur = el.parentElement;
-    while (cur && cur !== document.documentElement) {
-      const cs = getComputedStyle(cur);
-      if (cs) {
-        const ox = cs.overflowX;
-        const oy = cs.overflowY;
-        const clipsX = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || ox === 'clip';
-        const clipsY = oy === 'hidden' || oy === 'auto' || oy === 'scroll' || oy === 'clip';
-        if (clipsX || clipsY) {
-          const cr = cur.getBoundingClientRect();
-          if (clipsX) {
-            left = Math.max(left, cr.left);
-            right = Math.min(right, cr.right);
-          }
-          if (clipsY) {
-            top = Math.max(top, cr.top);
-            bottom = Math.min(bottom, cr.bottom);
+    if (!el.matches || !el.matches(':popover-open')) {
+      let cur = el.parentElement;
+      while (cur && cur !== document.documentElement) {
+        const cs = getComputedStyle(cur);
+        if (cs) {
+          const ox = cs.overflowX;
+          const oy = cs.overflowY;
+          const clipsX = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || ox === 'clip';
+          const clipsY = oy === 'hidden' || oy === 'auto' || oy === 'scroll' || oy === 'clip';
+          if (clipsX || clipsY) {
+            const cr = cur.getBoundingClientRect();
+            if (clipsX) {
+              left = Math.max(left, cr.left);
+              right = Math.min(right, cr.right);
+            }
+            if (clipsY) {
+              top = Math.max(top, cr.top);
+              bottom = Math.min(bottom, cr.bottom);
+            }
           }
         }
+        if (cur === document.body || (cur.matches && cur.matches(':popover-open'))) break;
+        cur = cur.parentElement;
       }
-      if (cur === document.body) break;
-      cur = cur.parentElement;
     }
     const width = right - left;
     const height = bottom - top;
@@ -600,7 +675,9 @@
       const defaultStrength = material === 'gaussian' ? 6.0 : (material === 'acrylic' ? 4.0 : 1.0);
       const parsedS = rawS === null || rawS === '' ? defaultStrength : parseFloat(rawS);
       const strength = Number.isFinite(parsedS) ? parsedS : defaultStrength;
-      const scaledStrength = Math.round(strength * effOp * 100) / 100;
+      const rawBlurScale = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+      const blurScale = Number.isFinite(rawBlurScale) ? Math.max(0, rawBlurScale) : 1;
+      const scaledStrength = Math.round(strength * effOp * blurScale * 100) / 100;
       if (material === 'acrylic' && scaledStrength <= 0.04) return;
       if (material === 'gaussian' && scaledStrength <= 0.12) return;
 
@@ -722,6 +799,10 @@
     refreshRegions: scheduleRegions
   });
 
+  try {
+    window.dispatchEvent(new CustomEvent('dalamud:ready'));
+  } catch (_) {}
+
   const wireObservers = () => {
     if (!document.documentElement) return;
     if (typeof MutationObserver !== 'undefined') {
@@ -775,13 +856,11 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       attachInbound();
-      applyThemeCss(themeState);
       wireObservers();
       postInternal({ __dalamud: 'ready' });
       scheduleRegions();
     }, { once: true });
   } else {
-    applyThemeCss(themeState);
     wireObservers();
     postInternal({ __dalamud: 'ready' });
     scheduleRegions();

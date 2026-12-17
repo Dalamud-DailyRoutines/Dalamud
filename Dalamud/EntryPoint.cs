@@ -250,7 +250,7 @@ public sealed class EntryPoint
     {
         if (!LoadingDialog.IsGloballyHidden)
             LoadingDialog.NewLogEntries.Enqueue(ev);
-        ConsoleWindow.NewLogEntries.Enqueue(ev);
+        Console.SharedConsoleLogBuffer.Instance.Append(ev.Line, ev.LogEvent);
 
         if (ev.LogEvent.Exception == null)
             return;

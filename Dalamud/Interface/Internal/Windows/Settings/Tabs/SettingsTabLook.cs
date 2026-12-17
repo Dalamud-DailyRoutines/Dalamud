@@ -16,6 +16,7 @@ using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.Settings.Widgets;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using Dalamud.Utility.Internal;
 
@@ -56,6 +57,41 @@ internal sealed class SettingsTabLook : SettingsTab
             "修改 Dalamud 通知",
             "调整 Dalamud 通知窗口出现的位置",
             () => Service<NotificationManager>.Get().StartPositionChooser()),
+
+        new SettingsEntry<bool>(
+            "内置界面模式",
+            "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | imgui）。",
+            c => c.UseLegacyUI,
+            (v, c) =>
+            {
+                if (c.UseLegacyUI != v)
+                    Service<DalamudInterface>.GetNullable()?.NotifyLegacySettingsBackendChange();
+                c.UseLegacyUI = v;
+            })
+        {
+            CustomDraw = static e =>
+            {
+                ImGui.TextWrapped("内置界面模式");
+
+                var isLegacy = e.Value;
+                var activeBg = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];
+                var idleBg = ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg];
+
+                using (ImRaii.PushColor(ImGuiCol.Button, !isLegacy ? activeBg : idleBg))
+                {
+                    if (ImGui.Button($"WebUI###{e}_webui"))
+                        e.Value = false;
+                }
+
+                ImGui.SameLine();
+
+                using (ImRaii.PushColor(ImGuiCol.Button, isLegacy ? activeBg : idleBg))
+                {
+                    if (ImGui.Button($"ImGui###{e}_imgui"))
+                        e.Value = true;
+                }
+            },
+        },
 
         new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingsUseDarkMode", "Use Windows immersive/dark mode"),

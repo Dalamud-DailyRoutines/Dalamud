@@ -66,4 +66,7 @@ public sealed record WebWindowOptions
 
     /// <summary>Gets an optional override for GPose hide; null inherits plugin UiBuilder.</summary>
     public bool? HideInGpose { get; init; }
+
+    /// <summary>Gets a value indicating whether global WebUI theme tokens are injected into this window.</summary>
+    public bool FollowGlobalTheme { get; init; } = true;
 }

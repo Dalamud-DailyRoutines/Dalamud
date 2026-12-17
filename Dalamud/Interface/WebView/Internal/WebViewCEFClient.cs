@@ -26,15 +26,16 @@ internal sealed class WebViewCEFClient : IDisposable
     private readonly string?                                         cefRuntimeDir;
     private readonly Lock                                            lifecycleLock   = new();
     private readonly ConcurrentDictionary<string, WebViewCEFSurface> surfaces        = new(StringComparer.Ordinal);
-    private readonly Channel<string>                                 outboundChannel = Channel.CreateUnbounded<string>();
-
+    private Channel<string>            outboundChannel = Channel.CreateUnbounded<string>();
     private NamedPipeServerStream?   pipeServer;
     private Process?                 hostProcess;
     private CancellationTokenSource? hostCts;
     private int                      targetFrameRate = 60;
     private int                      hostLaunchCount;
+    private long                     launchGeneration;
     private long                     restartWindowStartMs;
     private int                      restartsInWindow;
+    private bool                     needsSurfaceReplay;
     private bool                     restartScheduled;
     private bool                     restartSuspended;
     private bool                     starting;
@@ -71,9 +72,13 @@ internal sealed class WebViewCEFClient : IDisposable
         get
         {
             lock (this.lifecycleLock)
-                return this.started && this.hostProcess is { HasExited: false };
+                return (this.started || this.starting) && this.hostProcess is not { HasExited: true };
         }
     }
+
+    public bool HasActiveSurfaces => !this.surfaces.IsEmpty;
+
+    public int ActiveSurfaceCount => this.surfaces.Count;
 
     public void SetTargetFrameRate(int fps)
     {
@@ -85,11 +90,17 @@ internal sealed class WebViewCEFClient : IDisposable
             this.SendCommand(new WebViewIPC.SetFrameRateCommand(clamped));
     }
 
-    public void RegisterSurface(string id, WebViewCEFSurface surface) =>
-        this.surfaces[id] = surface;
+    public void RegisterSurface(string id, WebViewCEFSurface surface)
+    {
+        lock (this.lifecycleLock)
+            this.surfaces[id] = surface;
+    }
 
-    public void UnregisterSurface(string id) =>
-        _ = this.surfaces.TryRemove(id, out _);
+    public void UnregisterSurface(string id)
+    {
+        lock (this.lifecycleLock)
+            _ = this.surfaces.TryRemove(id, out _);
+    }
 
     public void PreWarmAsync()
     {
@@ -104,23 +115,72 @@ internal sealed class WebViewCEFClient : IDisposable
         if (!this.IsRuntimeAvailable)
             return;
 
+        var   json = JsonSerializer.Serialize(command, WebViewIPCJsonContext.Default.HostCommand);
+        long? nextGen;
+
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed)
+                return;
+
+            _       = this.outboundChannel.Writer.TryWrite(json);
+            nextGen = this.TryBeginHostLaunchLocked();
+        }
+
+        if (nextGen is { } gen)
+            _ = Task.Run(() => this.StartHostProcessBackground(gen), CancellationToken.None);
+    }
+
+    public bool TrySendCommandIfRunning(WebViewIPC.HostCommand command)
+    {
+        if (!this.IsRuntimeAvailable)
+            return false;
+
         var json = JsonSerializer.Serialize(command, WebViewIPCJsonContext.Default.HostCommand);
-        _ = this.outboundChannel.Writer.TryWrite(json);
-        this.EnsureHostStartedAsync();
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed || (!this.started && !this.starting))
+                return false;
+
+            return this.outboundChannel.Writer.TryWrite(json);
+        }
+    }
+
+    public bool StopHostIfIdle()
+    {
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed ||
+                !this.surfaces.IsEmpty ||
+                (!this.started && !this.starting && !this.restartScheduled))
+            {
+                return false;
+            }
+
+            ++this.launchGeneration;
+            this.starting           = false;
+            this.restartScheduled   = false;
+            this.needsSurfaceReplay = false;
+            this.CleanupHostConnectionLocked(killRunningProcess: true);
+        }
+
+        Log.Information("[WebViewCEFClient] Stopped idle CEFHost (0 active surfaces)");
+        return true;
     }
 
     public void Dispose()
     {
-        if (this.disposed)
-            return;
-
-        this.disposed = true;
-        this.surfaces.Clear();
-        _ = this.outboundChannel.Writer.TryComplete();
-
         lock (this.lifecycleLock)
         {
-            this.starting = false;
+            if (this.disposed)
+                return;
+
+            this.disposed = true;
+            ++this.launchGeneration;
+            this.starting           = false;
+            this.restartScheduled   = false;
+            this.needsSurfaceReplay = false;
+            this.surfaces.Clear();
             this.CleanupHostConnectionLocked(killRunningProcess: true);
         }
 
@@ -196,33 +256,51 @@ internal sealed class WebViewCEFClient : IDisposable
 
     private void EnsureHostStartedAsync()
     {
+        long? nextGen;
         lock (this.lifecycleLock)
-        {
-            if (this.restartSuspended && Environment.TickCount64 - this.restartWindowStartMs > RESTART_WINDOW_MS)
-            {
-                this.restartSuspended = false;
-                this.restartsInWindow = 0;
-            }
+            nextGen = this.TryBeginHostLaunchLocked();
 
-            if (this.disposed              ||
-                this.hostExePath is null   ||
-                this.cefRuntimeDir is null ||
-                this.starting              ||
-                this.restartScheduled      ||
-                this.restartSuspended      ||
-                (this.started && this.hostProcess is { HasExited: false }))
-            {
-                return;
-            }
-
-            this.starting = true;
-            this.CleanupHostConnectionLocked(killRunningProcess: false);
-        }
-
-        _ = Task.Run(this.StartHostProcessBackground, CancellationToken.None);
+        if (nextGen is { } gen)
+            _ = Task.Run(() => this.StartHostProcessBackground(gen), CancellationToken.None);
     }
 
-    private void StartHostProcessBackground()
+    private long? TryBeginHostLaunchLocked()
+    {
+        if (this.restartSuspended && Environment.TickCount64 - this.restartWindowStartMs > RESTART_WINDOW_MS)
+        {
+            this.restartSuspended = false;
+            this.restartsInWindow = 0;
+        }
+
+        if (this.disposed              ||
+            this.hostExePath is null   ||
+            this.cefRuntimeDir is null ||
+            this.starting              ||
+            this.restartScheduled      ||
+            this.restartSuspended      ||
+            (this.started && this.hostProcess is { HasExited: false }))
+        {
+            return null;
+        }
+
+        this.starting = true;
+        this.ReleaseExitedHostHandlesLocked();
+        return ++this.launchGeneration;
+    }
+
+    private void ReleaseExitedHostHandlesLocked()
+    {
+        this.started = false;
+        this.hostCts?.Cancel();
+        this.hostProcess?.Dispose();
+        this.pipeServer?.Dispose();
+        this.pipeServer  = null;
+        this.hostProcess = null;
+        this.hostCts?.Dispose();
+        this.hostCts = null;
+    }
+
+    private void StartHostProcessBackground(long expectedGeneration)
     {
         NamedPipeServerStream? pipe = null;
         Process?               proc = null;
@@ -273,21 +351,26 @@ internal sealed class WebViewCEFClient : IDisposable
             if (proc is null)
                 return;
 
-            var pid = proc.Id;
-            int launchSeq;
-            int currentFrameRate;
+            var                 pid = proc.Id;
+            int                 launchSeq;
+            int                 currentFrameRate;
+            WebViewCEFSurface[]? surfacesToReplay = null;
+            Channel<string>     channel;
 
             lock (this.lifecycleLock)
             {
-                if (this.disposed)
+                if (this.disposed || !this.starting || this.launchGeneration != expectedGeneration)
                     return;
 
                 var cts        = new CancellationTokenSource();
                 var ct         = cts.Token;
                 var activePipe = pipe;
 
-                launchSeq        = ++this.hostLaunchCount;
-                currentFrameRate = this.targetFrameRate;
+                launchSeq               = ++this.hostLaunchCount;
+                currentFrameRate        = this.targetFrameRate;
+                var shouldReplay        = this.needsSurfaceReplay;
+                this.needsSurfaceReplay = false;
+                channel                 = this.outboundChannel;
 
                 this.hostCts     = cts;
                 this.pipeServer  = activePipe;
@@ -297,15 +380,17 @@ internal sealed class WebViewCEFClient : IDisposable
                 pipe             = null;
                 proc             = null;
 
-                if (launchSeq > 1)
+                if (shouldReplay)
                 {
-                    while (this.outboundChannel.Reader.TryRead(out _))
+                    while (channel.Reader.TryRead(out _))
                     {
                     }
+
+                    surfacesToReplay = [.. this.surfaces.Values];
                 }
 
-                _ = Task.Run(() => this.PumpOutboundAsync(activePipe, ct), CancellationToken.None);
-                _ = Task.Run(() => this.PumpInboundAsync(activePipe, ct),  CancellationToken.None);
+                _ = Task.Run(() => this.PumpOutboundAsync(activePipe, channel, ct), CancellationToken.None);
+                _ = Task.Run(() => this.PumpInboundAsync(activePipe, ct),            CancellationToken.None);
             }
 
             Log.Information
@@ -316,10 +401,10 @@ internal sealed class WebViewCEFClient : IDisposable
                 launchSeq
             );
 
-            if (launchSeq > 1)
+            if (surfacesToReplay is not null)
             {
                 this.SendCommand(new WebViewIPC.SetFrameRateCommand(currentFrameRate));
-                foreach (var surface in this.surfaces.Values)
+                foreach (var surface in surfacesToReplay)
                     surface.ReplayToRecoveredHost();
             }
         }
@@ -339,7 +424,7 @@ internal sealed class WebViewCEFClient : IDisposable
 
             lock (this.lifecycleLock)
             {
-                if (!this.started)
+                if (!this.started && this.launchGeneration == expectedGeneration)
                     this.starting = false;
             }
         }
@@ -362,7 +447,7 @@ internal sealed class WebViewCEFClient : IDisposable
         }
     }
 
-    private async Task PumpOutboundAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    private async Task PumpOutboundAsync(NamedPipeServerStream pipe, Channel<string> channel, CancellationToken ct)
     {
         try
         {
@@ -370,7 +455,7 @@ internal sealed class WebViewCEFClient : IDisposable
             await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true);
             writer.AutoFlush = true;
 
-            await foreach (var line in this.outboundChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach (var line in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                 await writer.WriteLineAsync(line.AsMemory(), ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -449,9 +534,10 @@ internal sealed class WebViewCEFClient : IDisposable
 
                 if (this.restartsInWindow <= MAX_RESTARTS_PER_WINDOW)
                 {
-                    this.restartScheduled = true;
-                    scheduleRestart       = true;
-                    attempt               = this.restartsInWindow;
+                    this.restartScheduled   = true;
+                    this.needsSurfaceReplay = true;
+                    scheduleRestart         = true;
+                    attempt                 = this.restartsInWindow;
                 }
                 else
                 {
@@ -476,10 +562,21 @@ internal sealed class WebViewCEFClient : IDisposable
                 async () =>
                 {
                     await Task.Delay(250).ConfigureAwait(false);
+                    long? nextGen;
                     lock (this.lifecycleLock)
+                    {
                         this.restartScheduled = false;
+                        if (this.disposed || this.surfaces.IsEmpty)
+                        {
+                            this.needsSurfaceReplay = false;
+                            return;
+                        }
 
-                    this.EnsureHostStartedAsync();
+                        nextGen = this.TryBeginHostLaunchLocked();
+                    }
+
+                    if (nextGen is { } gen)
+                        this.StartHostProcessBackground(gen);
                 },
                 CancellationToken.None
             );
@@ -693,6 +790,9 @@ internal sealed class WebViewCEFClient : IDisposable
     {
         this.started = false;
         this.hostCts?.Cancel();
+        _ = this.outboundChannel.Writer.TryComplete();
+        if (!this.disposed)
+            this.outboundChannel = Channel.CreateUnbounded<string>();
 
         if (killRunningProcess && this.hostProcess is { } proc)
             TryKillAndDispose(proc);

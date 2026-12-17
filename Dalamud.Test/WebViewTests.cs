@@ -110,7 +110,7 @@ public class WebViewTests
             }
             catch (FileNotFoundException)
             {
-                // Writer replaced generation concurrently.
+                // writer replaced generation concurrently
             }
         }
 
@@ -198,30 +198,30 @@ public class WebViewTests
             File.WriteAllText(wrapperExe,                                   string.Empty);
             File.WriteAllText(Path.Combine(hostDir, "cef-runtime.version"), "158.0.7\n");
 
-            // Missing libcef.dll yields null runtime dir even when wrapper exists.
+            // missing libcef.dll yields null runtime dir even when wrapper exists
             var (h0, c0) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h0);
             Assert.Null(c0);
 
-            // Unversioned cefRoot must not be matched when cef-runtime.version is declared.
+            // unversioned cefRoot must not match when cef-runtime.version is declared
             File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
             var (h1, c1) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
             Assert.Null(c1);
 
-            // Exact versioned directory from cefhost/cef-runtime.version resolves.
+            // exact versioned directory from cefhost/cef-runtime.version resolves
             File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
             var (h2, c2) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe,      h2);
             Assert.Equal(versionedCefDir, c2);
 
-            // Explicit DALAMUD_CEF_DIR takes precedence over default webRuntimes directory.
+            // explicit DALAMUD_CEF_DIR overrides default webRuntimes directory
             File.WriteAllText(Path.Combine(explicitCefDir, "libcef.dll"), string.Empty);
             var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
             Assert.Equal(wrapperExe,     h3);
             Assert.Equal(explicitCefDir, c3);
 
-            // Local debugging fallback: libcef.dll placed next to Dalamud.CEFHost.exe works when versioned dir is absent.
+            // fallback: libcef.dll next to Dalamud.CEFHost.exe works without versioned dir
             File.Delete(Path.Combine(versionedCefDir, "libcef.dll"));
             File.WriteAllText(Path.Combine(hostDir,   "libcef.dll"), string.Empty);
             var (h4, c4) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
@@ -247,7 +247,7 @@ public class WebViewTests
         var focusDelta = tracker.Update(isOpen: true, isVisible: true, isFocused: true);
         Assert.Equal(new WebViewLifecycleDelta(false, false, true), focusDelta);
 
-        // UI hide (e.g. Scroll Lock or cutscene): remains open, loses visibility and focus.
+        // ui hide (scroll lock or cutscene): keeps window open, clears visibility and focus
         var hideDelta = tracker.Update(isOpen: true, isVisible: false, isFocused: false);
         Assert.Equal(new WebViewLifecycleDelta(false, true, true), hideDelta);
 
@@ -256,6 +256,61 @@ public class WebViewTests
 
         var closeDelta = tracker.Update(isOpen: false, isVisible: false, isFocused: false);
         Assert.Equal(new WebViewLifecycleDelta(true, true, false), closeDelta);
+    }
+
+    [Fact]
+    public void GCPolicy_ReclaimsOnlyClosedNonDormantSurfacesAfterGrace()
+    {
+        Assert.Equal(
+            WebViewLifecycleStateKind.Visible,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false));
+        Assert.Equal(
+            WebViewLifecycleStateKind.Hidden,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false));
+        Assert.Equal(
+            WebViewLifecycleStateKind.Closing,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false));
+        Assert.Equal(
+            WebViewLifecycleStateKind.Dormant,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true));
+
+        // open window (even hidden warm standby) is never reclaimed
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(true, false, closedSinceMs: 1_000, nowMs: 100_000));
+        // already dormant window does not trigger duplicate reclaim
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, true, closedSinceMs: 1_000, nowMs: 100_000));
+        // unset closed stamp waits
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0, nowMs: 100_000));
+
+        // closed 10s ago stays within 30s grace period with 20s remaining
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 20_000));
+        Assert.Equal(20_000, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 20_000));
+
+        // closed >= 30s triggers reclamation
+        Assert.True(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 40_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 40_000));
+    }
+
+    [Fact]
+    public void GCPolicy_StopsIdleHostAfterZeroSurfacesGrace()
+    {
+        // active surfaces keep host alive
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(
+            isHostRunning: true,
+            activeSurfaceCount: 1,
+            zeroSurfacesSinceMs: 1_000,
+            nowMs: 100_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 1, 1_000, 100_000));
+
+        // zero surfaces waits 30s before stopping host
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 20_000));
+        Assert.Equal(15_000, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 20_000));
+
+        Assert.True(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 35_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 35_000));
+
+        // stopped host returns false and 0ms remaining
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(false, 0, zeroSurfacesSinceMs: 5_000, nowMs: 50_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(false, 0, 5_000, 50_000));
     }
 
     private static byte[] CreatePattern(int length, byte marker)
