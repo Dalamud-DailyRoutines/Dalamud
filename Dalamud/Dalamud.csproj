@@ -166,9 +166,17 @@
       <Content Include="licenses.txt">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </Content>
+      <Content Include="..\Dalamud.WebUI\UIRoot\**\*" Condition="Exists('..\Dalamud.WebUI\UIRoot\index.html')">
+        <Link>webui\%(RecursiveDir)%(Filename)%(Extension)</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
       <None Remove="Interface\ImGuiBackend\Renderers\gaussian.hlsl" />
       <None Remove="Interface\ImGuiBackend\Renderers\fullscreen-quad.hlsl.bytes" />
     </ItemGroup>
+
+    <Target Name="_WarnMissingWebUiAssets" BeforeTargets="ResolveReferences" Condition="!Exists('..\Dalamud.WebUI\UIRoot\index.html')">
+        <Warning Text="Dalamud.WebUI assets (..\Dalamud.WebUI\UIRoot\index.html) are missing; WebUI windows will fall back to Legacy ImGui unless built or DALAMUD_WEBUI_DEV_URL is set." />
+    </Target>
 
     <ItemGroup>
         <EmbeddedResource Include="Interface\ImGuiSeStringRenderer\Internal\TextProcessing\DerivedGeneralCategory.txt" LogicalName="DerivedGeneralCategory.txt" />
