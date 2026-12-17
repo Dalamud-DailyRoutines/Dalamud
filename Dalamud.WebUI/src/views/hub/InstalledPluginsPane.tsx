@@ -189,12 +189,11 @@ export function InstalledPluginsPane({
                   busy={rowBusy}
                   expanded={expandedId === plugin.workingId}
                   confirmingUninstall={confirmUninstallId === plugin.workingId}
-                  onToggleExpand={() =>
-                    setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId))
-                  }
-                  onArmUninstall={() =>
-                    setConfirmUninstallId((cur) => (cur === plugin.workingId ? null : plugin.workingId))
-                  }
+                  onToggleExpand={() => {
+                    setConfirmUninstallId(null);
+                    setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId));
+                  }}
+                  onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
                 />
               );
             })}
@@ -220,8 +219,11 @@ function InstalledPluginRow({
   expanded: boolean;
   confirmingUninstall: boolean;
   onToggleExpand: () => void;
-  onArmUninstall: () => void;
+  onArmUninstall: (armed: boolean) => void;
 }) {
+  const mustDisable = plugin.isDev && plugin.isLoaded;
+  const uninstallLabel = plugin.isDev ? t.deleteDevDll : t.uninstall;
+  const confirmLabel = plugin.isDev ? t.confirmDeleteDevDll : t.confirmUninstall;
   const hasQuickActions = plugin.hasUpdate || plugin.hasMainUi || plugin.hasConfigUi;
 
   return (
@@ -511,26 +513,25 @@ function InstalledPluginRow({
               <RotateCcw className="size-3.5" />
               <span>{t.resetConfig}</span>
             </Button>
-            {!plugin.isDev && (
-              <Button
-                variant={confirmingUninstall ? 'destructive' : 'outline'}
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  if (!confirmingUninstall) {
-                    onArmUninstall();
-                    return;
-                  }
-                  void invokeSafe('hub.plugins.uninstall', {
-                    workingId: plugin.workingId,
-                    deleteConfig: false,
-                  });
-                }}
-              >
-                <Trash2 className="size-3.5" />
-                <span>{confirmingUninstall ? t.confirmUninstall : t.uninstall}</span>
-              </Button>
-            )}
+            <Button
+              variant={confirmingUninstall ? 'destructive' : 'outline'}
+              size="sm"
+              disabled={busy || mustDisable}
+              onBlur={() => onArmUninstall(false)}
+              onClick={() => {
+                onArmUninstall(!confirmingUninstall);
+                if (!confirmingUninstall) return;
+
+                void invokeSafe('hub.plugins.uninstall', {
+                  workingId: plugin.workingId,
+                  deleteConfig: false,
+                  deleteDevDll: plugin.isDev,
+                });
+              }}
+            >
+              <Trash2 className="size-3.5" />
+              <span>{mustDisable ? t.disableBeforeDeleteDevDll : confirmingUninstall ? confirmLabel : uninstallLabel}</span>
+            </Button>
           </div>
         </div>
       )}

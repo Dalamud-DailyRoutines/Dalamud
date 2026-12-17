@@ -411,7 +411,8 @@ internal sealed class DalamudWebHubWindow : IDisposable
                 await this.pluginsService.UninstallPluginAsync
                 (
                     WebUIBridgeJson.ReadString(payload, "workingId")  ?? string.Empty,
-                    WebUIBridgeJson.ReadBool(payload, "deleteConfig") ?? false
+                    WebUIBridgeJson.ReadBool(payload, "deleteConfig") ?? false,
+                    WebUIBridgeJson.ReadBool(payload, "deleteDevDll") ?? false
                 );
                 return new { ok = true };
             }
