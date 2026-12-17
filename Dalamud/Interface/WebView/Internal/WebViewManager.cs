@@ -39,6 +39,8 @@ internal sealed class WebViewManager : IInternalDisposableService
     private readonly Lock                       windowSystemLock    = new();
     private readonly List<WebViewInGameWindow>  inGameWindows       = [];
 
+    // Publish only on membership changes. Readers may call back into the manager.
+    private volatile WebViewInGameWindow[] windowSnapshot = [];
     private WebViewInGameWindow? focusedInGameWindow;
     private long                 lastFpsSyncTs;
     private long                 lastGCTickMs;
@@ -103,6 +105,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         {
             toDispose = [.. inGameWindows];
             inGameWindows.Clear();
+            windowSnapshot = [];
         }
 
         foreach (var item in toDispose)
@@ -149,8 +152,8 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (!cefClient.IsRuntimeAvailable)
         {
             const string msg = "Dalamud CEF WebView runtime is not installed. "                                  +
-                               @"Expected cefhost\Dalamud.CEFHost.exe and webRuntimes\cef\<version>\libcef.dll " +
-                               "(or DALAMUD_CEF_DIR).";
+                               @"Expected cefhost\Dalamud.CEFHost.exe and libcef.dll, icudtl.dat, resources.pak " +
+                               @"in webRuntimes\cef\<version> or DALAMUD_CEF_DIR.";
             Log.Error("[WebViewManager] {Message}", msg);
             throw new InvalidOperationException(msg);
         }
@@ -203,6 +206,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         lock (objectsLock)
         {
             inGameWindows.Add(inGame);
+            windowSnapshot = [.. inGameWindows];
         }
 
         return inGame;
@@ -283,7 +287,8 @@ internal sealed class WebViewManager : IInternalDisposableService
             {
                 if (ReferenceEquals(focusedInGameWindow, inGame))
                     focusedInGameWindow = null;
-                inGameWindows.Remove(inGame);
+                if (inGameWindows.Remove(inGame))
+                    windowSnapshot = [.. inGameWindows];
             }
         }
     }
@@ -303,12 +308,7 @@ internal sealed class WebViewManager : IInternalDisposableService
     /// <returns>Serialized JSON diagnostics payload.</returns>
     public string GetDiagnosticsSnapshot()
     {
-        WebViewInGameWindow[] inGameSnapshot;
-
-        lock (objectsLock)
-        {
-            inGameSnapshot = [.. inGameWindows];
-        }
+        var inGameSnapshot = windowSnapshot;
 
         var surfaces = new List<object>(inGameSnapshot.Length);
         foreach (var win in inGameSnapshot)
@@ -362,12 +362,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (disposed)
             return;
 
-        WebViewInGameWindow[] windowsSnapshot;
-
-        lock (objectsLock)
-        {
-            windowsSnapshot = [.. inGameWindows];
-        }
+        var windowsSnapshot = windowSnapshot;
 
         var nowMs             = Math.Max(1L, Environment.TickCount64);
         var reclaimedSurfaces = 0;
@@ -431,12 +426,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (disposed || string.IsNullOrWhiteSpace(surfaceId))
             return false;
 
-        WebViewInGameWindow[] windowsSnapshot;
-
-        lock (objectsLock)
-        {
-            windowsSnapshot = [.. inGameWindows];
-        }
+        var windowsSnapshot = windowSnapshot;
 
         foreach (var win in windowsSnapshot)
         {
@@ -464,12 +454,7 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     internal WebViewGCSnapshot CaptureGCSnapshot()
     {
-        WebViewInGameWindow[] windowsSnapshot;
-
-        lock (objectsLock)
-        {
-            windowsSnapshot = [.. inGameWindows];
-        }
+        var windowsSnapshot = windowSnapshot;
 
         var nowMs       = Math.Max(1L, Environment.TickCount64);
         var hostRunning = cefClient.IsHostRunning;
@@ -592,12 +577,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (!uiVisible)
             focusedInGameWindow = null;
 
-        WebViewInGameWindow[] inGameSnapshot;
-
-        lock (objectsLock)
-        {
-            inGameSnapshot = [.. inGameWindows];
-        }
+        var inGameSnapshot = windowSnapshot;
 
         if (inGameSnapshot.Length == 0)
             return;
@@ -668,25 +648,19 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (disposed)
             return;
 
-        if (cefClient.IsRuntimeAvailable)
-        {
-            observedGameFps = ImGui.GetIO().Framerate;
-            SyncCEFFrameRateWithGame();
-        }
-
-        WebViewInGameWindow[] windowsSnapshot;
-
-        lock (objectsLock)
-        {
-            windowsSnapshot = [.. inGameWindows];
-        }
-
         TickGarbageCollection();
+        var windowsSnapshot = windowSnapshot;
 
         if (windowsSnapshot.Length == 0)
         {
             focusedInGameWindow = null;
             return;
+        }
+
+        if (cefClient.IsRuntimeAvailable && Array.Exists(windowsSnapshot, static win => win.IsVisible))
+        {
+            observedGameFps = ImGui.GetIO().Framerate;
+            SyncCEFFrameRateWithGame();
         }
 
         var devicePtr = (ID3D11Device*)(Service<InterfaceManager>.GetNullable()?.Backend?.DeviceHandle ?? 0);

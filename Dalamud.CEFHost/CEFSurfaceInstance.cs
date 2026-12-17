@@ -378,7 +378,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             return;
 
         var flags = ToCefEventFlags(buttonsMask, modifiers);
-        host.SendMouseMoveEvent(new MouseEvent(x, y, flags), mouseLeave: false);
+        host.SendMouseMoveEvent(new MouseEvent(x, y, flags), mouseLeave: x < 0 && y < 0);
     }
 
     public void SendMouseButton(int button, bool isDown, int x, int y, int buttonsMask, int modifiers, int clickCount)

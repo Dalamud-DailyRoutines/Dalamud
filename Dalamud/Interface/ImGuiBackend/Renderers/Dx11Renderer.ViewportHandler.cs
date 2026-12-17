@@ -102,6 +102,7 @@ internal unsafe partial class Dx11Renderer
     private sealed class ViewportData : IDisposable
     {
         private readonly Dx11Renderer parent;
+        private readonly BackdropTextures textures = new();
 
         private GCHandle selfGcHandle;
         private ComPtr<IDXGISwapChain> swapChain;
@@ -296,7 +297,8 @@ internal unsafe partial class Dx11Renderer
                 this.renderTarget,
                 this.renderTargetView,
                 drawData,
-                clearRenderTarget);
+                clearRenderTarget,
+                this.textures);
         }
 
         public void PresentIfSwapChainAvailable()
@@ -310,6 +312,7 @@ internal unsafe partial class Dx11Renderer
 
         public void ResetBuffers()
         {
+            this.textures.Reset();
             this.renderTargetView.Reset();
             this.renderTarget.Reset();
         }

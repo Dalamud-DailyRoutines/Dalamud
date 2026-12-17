@@ -24,7 +24,7 @@ internal static partial class Program
         }
     }
 
-    private static Task<int> Main(string[] args)
+    private static int Main(string[] args)
     {
         string? pipeName           = null;
         string? cachePath          = null;
@@ -72,7 +72,7 @@ internal static partial class Program
             $"cache={cachePath} cefDir={cefDir}"
         );
         if (string.IsNullOrWhiteSpace(pipeName))
-            return Task.FromResult(2);
+            return 2;
 
         var resolvedCefDir = string.IsNullOrWhiteSpace(cefDir) ?
                                  AppContext.BaseDirectory :
@@ -81,7 +81,7 @@ internal static partial class Program
         if (!File.Exists(Path.Combine(resolvedCefDir, "libcef.dll")))
         {
             Log($"libcef.dll missing in cefDir={resolvedCefDir}");
-            return Task.FromResult(3);
+            return 3;
         }
 
         var sameDir = string.Equals
@@ -99,8 +99,8 @@ internal static partial class Program
                 Log($"SetDllDirectory failed err={Marshal.GetLastWin32Error()} dir={resolvedCefDir}");
         }
 
-        return RunWithPreciseTimersAsync
-        (() => CEFHostRunner.RunAsync
+        return RunWithPreciseTimers
+        (() => CEFHostRunner.Run
             (
                 pipeName,
                 resolvedCefDir,
@@ -118,13 +118,13 @@ internal static partial class Program
     /// tick and a 16 ms deadline can block CEF's UI thread for ~31 ms. Opt out of that (as Chromium's own GPU process does)
     /// and ask for 1 ms timers.
     /// </summary>
-    private static async Task<int> RunWithPreciseTimersAsync(Func<Task<int>> run)
+    private static int RunWithPreciseTimers(Func<int> run)
     {
         var periodSet = RequestPreciseTimers();
 
         try
         {
-            return await run().ConfigureAwait(false);
+            return run();
         }
         finally
         {
