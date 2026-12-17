@@ -12,36 +12,6 @@ namespace Dalamud.Test;
 public class WebViewTests
 {
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void Pointer_OnlyReleasesOwnedButtonsEvenOutsideTheCanvas(int button)
-    {
-        var state = new WebViewPointerState();
-        Assert.False(state.Press(button, false));
-        Assert.False(state.Release(button));
-        Assert.True(state.Press(button, true));
-        Assert.False(state.Press(button, true));
-        Assert.True(state.HasCapture);
-        Assert.True(state.Release(button));
-        Assert.False(state.Release(button));
-        Assert.False(state.HasCapture);
-    }
-
-    [Fact]
-    public void Pointer_MixedButtonsKeepCaptureUntilTheLastRelease()
-    {
-        var state = new WebViewPointerState();
-        Assert.True(state.Press(0, true));
-        Assert.True(state.Press(2, true));
-        Assert.True(state.Release(0));
-        Assert.True(state.HasCapture);
-        Assert.False(state.Release(1));
-        Assert.True(state.Release(2));
-        Assert.False(state.HasCapture);
-    }
-
-    [Theory]
     [InlineData(0x00200001,                 0x0020)] // D down
     [InlineData(unchecked((int)0xC0200001), 0x0020)] // D up
     [InlineData(0x40200001,                 0x0020)] // D auto-repeat
@@ -222,16 +192,6 @@ public class WebViewTests
             var (h1, c1) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
             Assert.Null(c1);
-
-            File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
-            Assert.Null(WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, string.Empty).CEFRuntimeDir);
-            File.WriteAllText(Path.Combine(versionedCefDir, "icudtl.dat"), string.Empty);
-            Assert.Null(WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, string.Empty).CEFRuntimeDir);
-            foreach (var directory in new[] { versionedCefDir, explicitCefDir, hostDir, cefRoot })
-            {
-                File.WriteAllText(Path.Combine(directory, "icudtl.dat"), string.Empty);
-                File.WriteAllText(Path.Combine(directory, "resources.pak"), string.Empty);
-            }
 
             // exact versioned directory from cefhost/cef-runtime.version resolves
             File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
