@@ -84,6 +84,15 @@
   gap: 0 !important;
 }
 
+/* WindowShell inserts its compact toolbar immediately before the body.
+   Only the outer shell owns the corners. Keep the toolbar's bottom divider. */
+[data-dalamud-window] > div > :has(+ .webui-shell-body) > [data-dalamud-material="acrylic"] {
+  border-radius: 0;
+  border-inline: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
 [data-dalamud-window] .webui-shell-body {
   gap: 0 !important;
 }
