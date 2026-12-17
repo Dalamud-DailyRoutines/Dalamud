@@ -1,5 +1,5 @@
-import { SegmentedControl, Select } from '@dalamud-dr/ui';
-import { type UiMessages } from '@/i18n/messages';
+import { Select } from '@dalamud-dr/ui';
+import { type UIMessages } from '@/i18n/messages';
 import type { HubSettingsSnapshot } from '../types';
 import {
   SectionHeader,
@@ -12,16 +12,15 @@ import {
 } from './SettingsRows';
 
 interface GeneralSettingsTabProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
   isSearching: boolean;
 }
 
-export function hasGeneralSearchMatch(messages: UiMessages, query: string): boolean {
+export function hasGeneralSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
-    matchesKeywords(query, f.languageKeywords) ||
     matchesKeywords(query, f.chatChannelKeywords) ||
     matchesKeywords(query, f.waitForPluginsKeywords) ||
     matchesKeywords(query, f.welcomeMsgKeywords) ||
@@ -42,7 +41,6 @@ export function GeneralSettingsTab({
   const sec = t.sections;
   const f = t.items;
 
-  const langMatch = matchesKeywords(query, f.languageKeywords);
   const chatMatch = matchesKeywords(query, f.chatChannelKeywords);
   const waitMatch = matchesKeywords(query, f.waitForPluginsKeywords);
   const welcomeMatch = matchesKeywords(query, f.welcomeMsgKeywords);
@@ -55,40 +53,24 @@ export function GeneralSettingsTab({
     return null;
   }
 
-  const langOptions = ['default', ...settings.general.availableLanguages].map((opt) => ({
-    value: opt,
-    label: opt === 'default' ? t.languageDefault : opt.toUpperCase(),
-  }));
   const chatOptions = buildGroupedChatOptions(settings.general.availableChatTypes, t.chatGroups);
 
   return (
     <div className="space-y-3">
       {isSearching && <SectionHeader label={t.tabs.general} />}
 
-      {(langMatch || chatMatch) && (
+      {chatMatch && (
         <SettingsGroup title={sec.generalLangChat}>
-          {langMatch && (
-            <SettingRow label={f.languageLabel}>
-              <SegmentedControl
-                size="xs"
-                value={settings.general.language || 'default'}
-                options={langOptions}
-                onValueChange={(val) => patchSetting({ language: val === 'default' ? '' : val })}
-              />
-            </SettingRow>
-          )}
-          {chatMatch && (
-            <SettingRow label={f.chatChannelLabel}>
-              <Select
-                size="xs"
-                align="end"
-                value={settings.general.generalChatType}
-                options={chatOptions}
-                onValueChange={(val) => patchSetting({ generalChatType: val })}
-                className="min-w-40 max-w-60"
-              />
-            </SettingRow>
-          )}
+          <SettingRow label={f.chatChannelLabel}>
+            <Select
+              size="xs"
+              align="end"
+              value={settings.general.generalChatType}
+              options={chatOptions}
+              onValueChange={(val) => patchSetting({ generalChatType: val })}
+              className="min-w-40 max-w-60"
+            />
+          </SettingRow>
         </SettingsGroup>
       )}
 

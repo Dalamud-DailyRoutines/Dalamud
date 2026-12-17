@@ -1,19 +1,21 @@
 import { Button, Surface, WindowShell } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { MotionConfig } from 'motion/react';
-import { Component, type ErrorInfo, type ReactNode, useEffect, useState } from 'react';
-import { detectLocale, getMessages, type UiMessages } from '@/i18n/messages';
-import { ConsoleView } from '@/views/ConsoleView';
-import { DevBarView } from '@/views/DevBarView';
+import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import { MESSAGES, type UIMessages } from '@/i18n/messages';
 import type { DiagnosticsTab } from '@/views/diagnostics/DiagnosticsTypes';
-import { DiagnosticsView } from '@/views/diagnostics/DiagnosticsView';
-import { ErrorView } from '@/views/ErrorView';
-import { HubView } from '@/views/hub/HubView';
 import type { HubSection } from '@/views/hub/types';
-import { TitleMenuView } from '@/views/TitleMenuView';
+
+const ConsoleView = lazy(() => import('@/views/ConsoleView').then((m) => ({ default: m.ConsoleView })));
+const DevBarView = lazy(() => import('@/views/DevBarView').then((m) => ({ default: m.DevBarView })));
+const DiagnosticsView = lazy(() =>
+  import('@/views/diagnostics/DiagnosticsView').then((m) => ({ default: m.DiagnosticsView })),
+);
+const ErrorView = lazy(() => import('@/views/ErrorView').then((m) => ({ default: m.ErrorView })));
+const HubView = lazy(() => import('@/views/hub/HubView').then((m) => ({ default: m.HubView })));
+const TitleMenuView = lazy(() => import('@/views/TitleMenuView').then((m) => ({ default: m.TitleMenuView })));
 
 interface HostContextState {
-  readonly language?: string;
   readonly reduceMotions?: boolean;
 }
 
@@ -36,7 +38,7 @@ const VALID_DIAG_TABS: ReadonlySet<DiagnosticsTab> = new Set([
 ]);
 
 class ViewErrorBoundary extends Component<
-  { route: string; labels: UiMessages['shell']; appMessages: UiMessages['app']; children: ReactNode },
+  { route: string; labels: UIMessages['shell']; appMessages: UIMessages['app']; children: ReactNode },
   { hasError: boolean; message: string }
 > {
   state = { hasError: false, message: '' };
@@ -91,8 +93,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const locale = detectLocale(hostContext?.language);
-  const messages = getMessages(locale);
+  const messages = MESSAGES;
 
   let content = (
     <WindowShell title={`Dalamud (#${route})`} labels={messages.shell}>
@@ -126,7 +127,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion={hostContext?.reduceMotions ? 'always' : 'user'}>
       <ViewErrorBoundary route={route} labels={messages.shell} appMessages={messages.app}>
-        {content}
+        <Suspense fallback={null}>{content}</Suspense>
       </ViewErrorBoundary>
     </MotionConfig>
   );

@@ -1,19 +1,19 @@
 import { Button, Switch, Tooltip } from '@dalamud-dr/ui';
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubSettingsSnapshot } from '../types';
 import { SectionHeader, SettingsGroup, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
 
 interface DtrSettingsTabProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
   isSearching: boolean;
 }
 
 export function hasDtrSearchMatch(
-  messages: UiMessages,
+  messages: UIMessages,
   settings: HubSettingsSnapshot,
   query: string,
 ): boolean {

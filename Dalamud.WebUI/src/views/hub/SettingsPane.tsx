@@ -1,6 +1,6 @@
 import { Input, ScrollArea, SegmentedControl, Skeleton, Surface } from '@dalamud-dr/ui';
 import { useEffect, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import type { HubSettingsSnapshot } from './types';
 import { DtrSettingsTab, hasDtrSearchMatch } from './settings/DtrSettingsTab';
 import { ExperimentalSettingsTab, hasExperimentalSearchMatch } from './settings/ExperimentalSettingsTab';
@@ -11,7 +11,7 @@ import { PluginsSettingsTab, hasPluginsSearchMatch } from './settings/PluginsSet
 export type SettingsSubTab = 'general' | 'look' | 'plugins' | 'dtr' | 'experimental';
 
 interface SettingsPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot | undefined;
   initialSubTab: string;
   searchText: string;

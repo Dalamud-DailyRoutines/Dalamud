@@ -2,7 +2,7 @@ import { Badge, Button, Input, Select, Surface, TogglePill, Tooltip, WindowShell
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Bug, Check, Copy, FileText, FolderOpen, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { ConsoleCommandBar } from './console/ConsoleCommandBar';
 import { ConsoleLogViewport } from './console/ConsoleLogViewport';
@@ -20,7 +20,7 @@ import {
 } from './console/ConsoleTypes';
 import { SourceFilterPopover } from './console/SourceFilterPopover';
 
-export function ConsoleView({ messages }: { messages: UiMessages }) {
+export function ConsoleView({ messages }: { messages: UIMessages }) {
   const t = messages.console;
   const snapshot = useDalamudChannel<ConsoleSnapshot>('console.snapshot');
 

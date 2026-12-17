@@ -1,10 +1,10 @@
 import { Button, Input, Surface, cn } from '@dalamud-dr/ui';
 import { Send } from 'lucide-react';
 import { type KeyboardEvent } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 
 interface ConsoleCommandBarProps {
-  t: UiMessages['console'];
+  t: UIMessages['console'];
   commandText: string;
   cmdStatus: boolean | null;
   onCommandChange: (next: string) => void;

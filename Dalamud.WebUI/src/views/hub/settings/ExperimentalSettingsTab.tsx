@@ -1,7 +1,7 @@
 import { Button, Input, Select, Slider } from '@dalamud-dr/ui';
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubSettingsSnapshot } from '../types';
 import {
@@ -14,13 +14,13 @@ import {
 } from './SettingsRows';
 
 interface ExperimentalSettingsTabProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
   isSearching: boolean;
 }
 
-export function hasExperimentalSearchMatch(messages: UiMessages, query: string): boolean {
+export function hasExperimentalSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
     matchesKeywords(query, f.devModeKeywords) ||

@@ -1,12 +1,12 @@
 import { Badge, Button, ScrollArea, Skeleton, Surface } from '@dalamud-dr/ui';
 import { ExternalLink, Terminal } from 'lucide-react';
 import { DalamudLogo } from '@/components/DalamudLogo';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubAboutSnapshot } from './types';
 
 interface AboutPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   about: HubAboutSnapshot | undefined;
 }
 

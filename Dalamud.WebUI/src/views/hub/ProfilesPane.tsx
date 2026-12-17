@@ -14,12 +14,12 @@ import {
 } from '@dalamud-dr/ui';
 import { Check, ChevronDown, Copy, CopyPlus, Download, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubBusyState, InstalledPluginDto, ProfileDto } from './types';
 
 interface ProfilesPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   snapshotReady: boolean;
   profilesEnabled: boolean;
   profiles: readonly ProfileDto[];
@@ -241,7 +241,7 @@ function ProfileCard({
 }: {
   profile: ProfileDto;
   installedPlugins: readonly InstalledPluginDto[];
-  t: UiMessages['hub']['profiles'];
+  t: UIMessages['hub']['profiles'];
   busy: boolean;
   busyState: HubBusyState | undefined;
   expanded: boolean;

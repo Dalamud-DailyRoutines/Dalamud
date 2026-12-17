@@ -2,7 +2,7 @@ import { Button, ScrollArea, Skeleton, SPRING_SNAPPY, Surface, cn } from '@dalam
 import { ArrowDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import {
   LEVEL_BADGE,
   type LogEntryDto,
@@ -51,7 +51,7 @@ function renderHighlightedText(text: string, regex: RegExp | null) {
 }
 
 interface ConsoleLogViewportProps {
-  t: UiMessages['console'];
+  t: UIMessages['console'];
   hasSnapshot: boolean;
   totalCount: number;
   totalHeight: number;

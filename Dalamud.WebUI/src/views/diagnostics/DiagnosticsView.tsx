@@ -9,7 +9,7 @@ import {
   SIDEBAR_NAV_ACTIVE_PILL_CLASS,
   SIDEBAR_SURFACE_CLASS,
 } from '@/components/SidebarNav';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
 import {
@@ -27,7 +27,7 @@ export function DiagnosticsView({
   messages,
   initialTab,
 }: {
-  messages: UiMessages;
+  messages: UIMessages;
   initialTab?: DiagnosticsTab;
 }) {
   const nav = useDalamudChannel<{ tab: DiagnosticsTab }>('diag.nav');

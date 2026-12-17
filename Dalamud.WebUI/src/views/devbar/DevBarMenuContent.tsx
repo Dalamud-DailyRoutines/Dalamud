@@ -1,13 +1,13 @@
 import { Separator, cn } from '@dalamud-dr/ui';
 import { Check, ChevronRight } from 'lucide-react';
 import { type Ref } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { type DevBarState, type MenuKey } from './DevBarTypes';
 
 interface DevBarMenuContentProps {
   openMenu: MenuKey;
   state: DevBarState;
-  t: UiMessages['devbar'];
+  t: UIMessages['devbar'];
   subMenuOpen: boolean;
   logLevelBtnRef: Ref<HTMLButtonElement>;
   onHideBar: () => void;

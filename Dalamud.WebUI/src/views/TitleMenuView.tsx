@@ -4,7 +4,7 @@ import { Activity, ChevronRight, Package, Settings, Terminal } from 'lucide-reac
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { DalamudLogo } from '@/components/DalamudLogo';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
 interface TitleMenuEntryDto {
@@ -20,7 +20,7 @@ interface TitleMenuSnapshot {
   readonly entries: readonly TitleMenuEntryDto[];
 }
 
-export function TitleMenuView({ messages }: { messages: UiMessages }) {
+export function TitleMenuView({ messages }: { messages: UIMessages }) {
   const state = useDalamudChannel<TitleMenuSnapshot>('titlemenu.state');
   const [expanded, setExpanded] = useState(false);
   const closeTimerRef = useRef<number | null>(null);

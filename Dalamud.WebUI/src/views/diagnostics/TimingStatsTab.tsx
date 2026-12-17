@@ -14,14 +14,14 @@ import {
   Tooltip,
 } from '@dalamud-dr/ui';
 import { RotateCcw } from 'lucide-react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { DiagnosticsKpiCard } from './DiagnosticsKpiCard';
 import { type DrawStatRow, type FrameworkStatRow } from './DiagnosticsTypes';
 
 interface TimingStatsTabProps {
   mode: 'draw' | 'framework';
   hasSnapshot: boolean;
-  t: UiMessages['diagnostics'];
+  t: UIMessages['diagnostics'];
   enabled: boolean;
   totalLastMs: number;
   totalAvgMs: number;

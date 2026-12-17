@@ -9,6 +9,8 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@dalamud-dr/ui": "https://github.com/Dalamud-DailyRoutines/Dalamud.WebView/releases/download/v0.2.0/dalamud-dr-ui-0.2.0.tgz",
+    "@dalamud-dr/webview": "https://github.com/Dalamud-DailyRoutines/Dalamud.WebView/releases/download/v0.2.0/dalamud-dr-webview-0.2.0.tgz",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.511.0",

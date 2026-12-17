@@ -3,14 +3,14 @@ import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { ChevronDown, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { DevBarMenuContent } from './devbar/DevBarMenuContent';
 import { DevBarSubmenu } from './devbar/DevBarSubmenu';
 import { type DevBarState, type FlyoutPos, type MenuKey } from './devbar/DevBarTypes';
 import { useSubmenuHoverIntent } from './devbar/useSubmenuHoverIntent';
 
-export function DevBarView({ messages }: { messages: UiMessages }) {
+export function DevBarView({ messages }: { messages: UIMessages }) {
   const state = useDalamudChannel<DevBarState>('devbar.state');
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const [subMenu, setSubMenu] = useState<'logLevel' | null>(null);

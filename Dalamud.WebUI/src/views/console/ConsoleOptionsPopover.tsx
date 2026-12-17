@@ -1,11 +1,11 @@
 import { Button, Popover, Slider, Switch, TogglePill } from '@dalamud-dr/ui';
 import { Check, Settings2 } from 'lucide-react';
 import { useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
 interface ConsoleOptionsPopoverProps {
-  t: UiMessages['console'];
+  t: UIMessages['console'];
   autoScroll: boolean;
   autoOpen: boolean;
   pendingLimit: number;

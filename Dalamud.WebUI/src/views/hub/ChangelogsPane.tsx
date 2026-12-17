@@ -1,10 +1,10 @@
 import { Badge, Input, ScrollArea, Skeleton, Surface } from '@dalamud-dr/ui';
 import { useMemo, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import type { HubPluginsSnapshot } from './types';
 
 interface ChangelogsPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
 }
 

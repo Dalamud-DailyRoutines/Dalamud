@@ -13,14 +13,14 @@ import {
 import { AlertTriangle, Check, ChevronDown, Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { PluginAvatar } from '@/components/PluginAvatar';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { AvailablePluginDto, HubBusyState, HubPluginsSnapshot } from './types';
 
 type DiscoverSort = 'downloads' | 'updated' | 'name';
 
 interface DiscoverPluginsPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
   searchText: string;
   onSearchChange: (text: string) => void;
@@ -317,7 +317,7 @@ function DiscoverPluginRow({
   onToggleExpand,
 }: {
   plugin: AvailablePluginDto;
-  t: UiMessages['hub']['discover'];
+  t: UIMessages['hub']['discover'];
   busy: boolean;
   expanded: boolean;
   onToggleExpand: () => void;

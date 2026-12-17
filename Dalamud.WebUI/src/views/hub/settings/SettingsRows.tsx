@@ -1,6 +1,6 @@
 import { type SelectOption, Switch } from '@dalamud-dr/ui';
 import { type ReactNode } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
 const CHAT_COMMON = new Set([
@@ -49,7 +49,7 @@ const CHAT_COMBAT = new Set([
 
 function classifyChatType(
   name: string,
-  groups: UiMessages['hub']['settings']['chatGroups'],
+  groups: UIMessages['hub']['settings']['chatGroups'],
 ): { order: number; group: string } {
   if (CHAT_COMMON.has(name)) return { order: 0, group: groups.common };
   if (CHAT_SOCIAL.has(name)) return { order: 1, group: groups.social };
@@ -63,7 +63,7 @@ function classifyChatType(
 
 export function buildGroupedChatOptions(
   raw: readonly string[],
-  groups: UiMessages['hub']['settings']['chatGroups'],
+  groups: UIMessages['hub']['settings']['chatGroups'],
 ): SelectOption[] {
   return [...raw]
     .map((name) => {

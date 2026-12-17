@@ -13,13 +13,13 @@ import {
   Tooltip,
 } from '@dalamud-dr/ui';
 import { Copy } from 'lucide-react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { type HookStatRow } from './DiagnosticsTypes';
 
 interface HooksTabProps {
   hasSnapshot: boolean;
-  t: UiMessages['diagnostics'];
+  t: UIMessages['diagnostics'];
   hookRows: readonly HookStatRow[];
   showDalamudHooks: boolean;
   search: string;

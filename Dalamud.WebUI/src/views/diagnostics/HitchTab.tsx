@@ -1,11 +1,11 @@
 import { Badge, ScrollArea, Skeleton, Slider, Surface } from '@dalamud-dr/ui';
 import { useEffect, useRef, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { type HitchSettingsDto } from './DiagnosticsTypes';
 
 interface HitchTabProps {
   hasSnapshot: boolean;
-  t: UiMessages['diagnostics'];
+  t: UIMessages['diagnostics'];
   hitch: HitchSettingsDto | undefined;
   onCommitHitch: (patch: Partial<HitchSettingsDto>) => void;
 }

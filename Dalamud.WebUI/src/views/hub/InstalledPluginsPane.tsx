@@ -26,14 +26,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { PluginAvatar } from '@/components/PluginAvatar';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubBusyState, HubPluginsSnapshot, InstalledPluginDto } from './types';
 
 export type InstalledFilterKind = 'all' | 'enabled' | 'disabled' | 'updatable' | 'dev' | 'favorites';
 
 interface InstalledPluginsPaneProps {
-  messages: UiMessages;
+  messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
   initialSubTab: string;
   searchText: string;
@@ -204,7 +204,7 @@ function InstalledPluginRow({
   onArmUninstall,
 }: {
   plugin: InstalledPluginDto;
-  t: UiMessages['hub']['installed'];
+  t: UIMessages['hub']['installed'];
   busy: boolean;
   expanded: boolean;
   confirmingUninstall: boolean;
@@ -265,11 +265,11 @@ function InstalledPluginRow({
               variant="secondary"
               size="xs"
               onClick={() =>
-                void invokeSafe('hub.plugins.openUi', { workingId: plugin.workingId, config: false })
+                void invokeSafe('hub.plugins.openUI', { workingId: plugin.workingId, config: false })
               }
             >
               <ExternalLink className="size-3" />
-              <span className="hidden sm:inline">{t.openUi}</span>
+              <span className="hidden sm:inline">{t.openUI}</span>
             </Button>
           )}
           {plugin.hasConfigUi && (
@@ -277,7 +277,7 @@ function InstalledPluginRow({
               variant="secondary"
               size="xs"
               onClick={() =>
-                void invokeSafe('hub.plugins.openUi', { workingId: plugin.workingId, config: true })
+                void invokeSafe('hub.plugins.openUI', { workingId: plugin.workingId, config: true })
               }
             >
               <Settings className="size-3" />

@@ -1,7 +1,7 @@
 import { Button, InlineCode, SegmentedControl, Slider, Tooltip } from '@dalamud-dr/ui';
 import { Bell, Palette, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubSettingsSnapshot } from '../types';
 import {
@@ -15,13 +15,13 @@ import {
 import { ThemeStudioSection } from './ThemeStudioSection';
 
 interface LookSettingsTabProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
   isSearching: boolean;
 }
 
-export function hasLookSearchMatch(messages: UiMessages, query: string): boolean {
+export function hasLookSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
     matchesKeywords(query, f.themeKeywords) ||
@@ -45,13 +45,13 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
   const sec = t.sections;
   const f = t.items;
 
-  const [uiScalePercent, setUiScalePercent] = useState(
+  const [uiScalePercent, setUIScalePercent] = useState(
     Math.round(settings.look.globalUiScale * 100),
   );
   const [imeOpacity, setImeOpacity] = useState(settings.look.imeStateIndicatorOpacity);
 
   useEffect(() => {
-    setUiScalePercent(Math.round(settings.look.globalUiScale * 100));
+    setUIScalePercent(Math.round(settings.look.globalUiScale * 100));
     setImeOpacity(settings.look.imeStateIndicatorOpacity);
   }, [settings.look.globalUiScale, settings.look.imeStateIndicatorOpacity]);
 
@@ -92,7 +92,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
                   step={5}
                   value={uiScalePercent}
                   aria-label={f.uiScaleLabel}
-                  onValueChange={setUiScalePercent}
+                  onValueChange={setUIScalePercent}
                   onValueCommit={(next) => patchSetting({ globalUiScale: Number((next / 100).toFixed(2)) })}
                 />
                 <span className="shrink-0 text-right font-mono text-xs text-[color:var(--ui-text)] tabular-nums">
@@ -105,7 +105,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
                     disabled={uiScalePercent === 100}
                     aria-label={f.uiScaleReset}
                     onClick={() => {
-                      setUiScalePercent(100);
+                      setUIScalePercent(100);
                       patchSetting({ globalUiScale: 1.0 });
                     }}
                   >
@@ -126,12 +126,12 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
             >
               <SegmentedControl
                 size="xs"
-                value={settings.look.useLegacyUi ? 'imgui' : 'webui'}
+                value={settings.look.useLegacyUI ? 'imgui' : 'webui'}
                 options={[
                   { value: 'webui', label: 'WebUI' },
                   { value: 'imgui', label: 'ImGui' },
                 ]}
-                onValueChange={(next) => patchSetting({ useLegacyUi: next === 'imgui' })}
+                onValueChange={(next) => patchSetting({ useLegacyUI: next === 'imgui' })}
               />
             </SettingRow>
           )}

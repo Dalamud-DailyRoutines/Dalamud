@@ -3,9 +3,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 
+let mounted = false;
+
 function mountApp() {
+  if (mounted) return;
   const el = document.getElementById('root');
   if (!el) return;
+  mounted = true;
   createRoot(el).render(
     <StrictMode>
       <App />
@@ -13,15 +17,17 @@ function mountApp() {
   );
 }
 
-// Wait briefly for OnFrameLoadStart bridge injection on VirtualHost load.
+// Wait for OnFrameLoadStart bridge injection or mount after fallback timeout.
 if (window.dalamud) {
   mountApp();
 } else {
-  const deadline = performance.now() + 250;
-  const timer = window.setInterval(() => {
-    if (window.dalamud || performance.now() >= deadline) {
-      window.clearInterval(timer);
+  const timer = window.setTimeout(mountApp, 1000);
+  window.addEventListener(
+    'dalamud:ready',
+    () => {
+      window.clearTimeout(timer);
       mountApp();
-    }
-  }, 16);
+    },
+    { once: true },
+  );
 }

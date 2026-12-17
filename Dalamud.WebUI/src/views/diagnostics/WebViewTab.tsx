@@ -13,7 +13,7 @@ import {
   Tooltip,
 } from '@dalamud-dr/ui';
 import { Trash2 } from 'lucide-react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { DiagnosticsKpiCard } from './DiagnosticsKpiCard';
 import {
   type WebViewGCSummaryDto,
@@ -23,7 +23,7 @@ import {
 
 interface WebViewTabProps {
   hasSnapshot: boolean;
-  t: UiMessages['diagnostics'];
+  t: UIMessages['diagnostics'];
   webView: WebViewGCSummaryDto | undefined;
   search: string;
   onSearchChange: (next: string) => void;
@@ -49,7 +49,7 @@ function StateBadgeContent({
   labels,
 }: {
   row: WebViewWindowRow;
-  labels: UiMessages['diagnostics']['webview'];
+  labels: UIMessages['diagnostics']['webview'];
 }) {
   if (row.state === 'closing') {
     return (

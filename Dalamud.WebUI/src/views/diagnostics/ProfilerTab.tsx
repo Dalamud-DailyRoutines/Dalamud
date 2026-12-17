@@ -1,6 +1,6 @@
 import { Badge, ScrollArea, Skeleton, Surface, cn } from '@dalamud-dr/ui';
 import { useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import {
   type ProfilerEntryDto,
   type ProfilerEventDto,
@@ -8,7 +8,7 @@ import {
 
 interface ProfilerTabProps {
   hasSnapshot: boolean;
-  t: UiMessages['diagnostics'];
+  t: UIMessages['diagnostics'];
   minTime: number;
   maxTime: number;
   laneCount: number;

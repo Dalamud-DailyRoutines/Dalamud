@@ -12,7 +12,7 @@ import {
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { AlertOctagon, Copy, PowerOff, RefreshCw, RotateCcw, Terminal, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
 interface ErrorEntryDto {
@@ -31,7 +31,7 @@ interface ErrorSnapshot {
   readonly errors: readonly ErrorEntryDto[];
 }
 
-export function ErrorView({ messages }: { messages: UiMessages }) {
+export function ErrorView({ messages }: { messages: UIMessages }) {
   const snapshot = useDalamudChannel<ErrorSnapshot>('error.state');
   const errors = snapshot?.errors ?? [];
   const [selectedKey, setSelectedKey] = useState<string>('');

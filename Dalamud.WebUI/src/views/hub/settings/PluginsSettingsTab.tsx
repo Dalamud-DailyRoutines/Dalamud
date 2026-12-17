@@ -1,19 +1,19 @@
 import { Badge, Button, Input, Switch, Tooltip, cn } from '@dalamud-dr/ui';
 import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { HubSettingsSnapshot } from '../types';
 import { GroupTitle, SectionHeader, SettingsGroup, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
 
 interface PluginsSettingsTabProps {
-  messages: UiMessages;
+  messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
   isSearching: boolean;
 }
 
-export function hasPluginsSearchMatch(messages: UiMessages, query: string): boolean {
+export function hasPluginsSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
     matchesKeywords(query, f.useSoilKeywords) ||

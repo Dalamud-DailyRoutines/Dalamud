@@ -10,14 +10,14 @@ import {
 } from '@dalamud-dr/ui';
 import { Check, Code, Copy, Palette, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
-import type { WebUiThemeDto } from '../types';
+import type { WebUIThemeDto } from '../types';
 import { patchTheme } from './SettingsRows';
 
 interface ThemeStudioSectionProps {
-  theme: WebUiThemeDto;
-  t: UiMessages['hub']['settings']['themeStudio'];
+  theme: WebUIThemeDto;
+  t: UIMessages['hub']['settings']['themeStudio'];
 }
 
 export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {

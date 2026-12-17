@@ -116,7 +116,7 @@ export interface DtrEntryDto {
   readonly visible: boolean;
 }
 
-export interface WebUiThemeDto {
+export interface WebUIThemeDto {
   readonly presetId: string;
   readonly accent: string;
   readonly surfaceAcrylic: string;
@@ -162,9 +162,9 @@ export interface HubSettingsSnapshot {
     readonly imeStateIndicatorOpacity: number;
     readonly enableGamepadNav: boolean;
     readonly autoExitGamepadNavigation: boolean;
-    readonly useLegacyUi: boolean;
+    readonly useLegacyUI: boolean;
   };
-  readonly theme: WebUiThemeDto;
+  readonly theme: WebUIThemeDto;
   readonly plugins: {
     readonly doPluginTest: boolean;
     readonly useSoilPluginManager: boolean;

@@ -1,11 +1,11 @@
 import { Badge, Button, Input, Popover, ScrollArea, Select, TogglePill, Tooltip, cn } from '@dalamud-dr/ui';
 import { Filter, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { type UiMessages } from '@/i18n/messages';
+import { type UIMessages } from '@/i18n/messages';
 import { LOG_LEVELS, type LogLevelName, type PluginFilterDto } from './ConsoleTypes';
 
 interface SourceFilterPopoverProps {
-  t: UiMessages['console'];
+  t: UIMessages['console'];
   knownSources: readonly string[];
   selectedSource: string;
   onSelectSource: (source: string) => void;
