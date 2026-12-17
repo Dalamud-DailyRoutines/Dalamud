@@ -1,4 +1,3 @@
-import '@dalamud-dr/ui/styles.css';
 import '@/styles/webui.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

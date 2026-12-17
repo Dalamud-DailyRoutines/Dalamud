@@ -1,3 +1,7 @@
+@import '@dalamud-dr/ui/styles.css';
+/* WindowShell constructs these classes dynamically from overflowBreakpoint. */
+@source inline("lg:flex lg:hidden");
+
 /* WebUI-only base scale, readability & unified window chrome refinements.
  * Raises WebUI root font-size independently of --dalamud-scale so ImGui stays
  * at its native 100% size while WebUI text and controls match ImGui legibility.

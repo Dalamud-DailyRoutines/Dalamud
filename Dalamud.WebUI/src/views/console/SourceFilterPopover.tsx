@@ -40,11 +40,13 @@ export function SourceFilterPopover({
       trigger={
         <TogglePill
           size="sm"
+          aria-label={t.filters}
+          title={t.filters}
           active={open || pluginFilters.length > 0}
           onClick={() => setOpen((v) => !v)}
         >
           <Filter className="size-3.5" />
-          <span>{t.filters}</span>
+          <span className="lg:hidden xl:inline">{t.filters}</span>
           {pluginFilters.length > 0 && (
             <span className="font-mono tabular-nums">({pluginFilters.length})</span>
           )}
