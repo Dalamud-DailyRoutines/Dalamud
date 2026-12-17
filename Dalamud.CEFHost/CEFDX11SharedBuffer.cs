@@ -255,7 +255,8 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         out int    allocW,
         out int    allocH,
         out bool   handlesChanged,
-        out double copyMs
+        out double copyMs,
+        out bool   copyTimedOut
     )
     {
         slotIndex      = 0;
@@ -265,6 +266,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         allocH         = 0;
         handlesChanged = false;
         copyMs         = 0.0;
+        copyTimedOut   = false;
 
         if (this.disposed || bgraPtr == 0 || width <= 0 || height <= 0)
             return false;
@@ -306,7 +308,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
                 (uint)(width * 4),
                 0
             );
-            if (!this.WaitForCopyCompletion(out _))
+            if (!this.WaitForCopyCompletion(out copyTimedOut))
                 return false;
 
             chain.NextSlot = slot == 0 ?
@@ -425,8 +427,8 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
             if (completed >= value)
                 return true;
 
-            var remainingMs = (deadline - Stopwatch.GetTimestamp()) * 1000 / Stopwatch.Frequency;
-            if (remainingMs <= 0)
+            var remaining = deadline - Stopwatch.GetTimestamp();
+            if (remaining <= 0)
             {
                 timedOut = true;
                 return false;
@@ -436,7 +438,9 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
             if (fence->SetEventOnCompletion(value, this.copyFenceEvent).FAILED)
                 return this.WaitOnQuery(out timedOut);
 
-            _ = TerraFX.Interop.Windows.Windows.WaitForSingleObject(this.copyFenceEvent, (uint)Math.Max(1, remainingMs));
+            // Round up so the last fraction of a millisecond is still waited for instead of timing out early.
+            var remainingMs = (uint)Math.Ceiling(remaining * 1000.0 / Stopwatch.Frequency);
+            _ = TerraFX.Interop.Windows.Windows.WaitForSingleObject(this.copyFenceEvent, remainingMs);
         }
     }
 
@@ -493,7 +497,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
             Program.Log
             (
                 $"d3d11.copyWait {this.copyWaitTimeouts}/{this.copyWaitCount} timed out (>{CopyWaitTimeoutMs} ms) " +
-                $"in the last 5 s, max wait {this.copyWaitMaxMs:F1} ms; affected surfaces asked CEF to repaint"
+                $"in the last 5 s, max wait {this.copyWaitMaxMs:F1} ms; affected surfaces asked CEF to repaint (with backoff)"
             );
         }
 

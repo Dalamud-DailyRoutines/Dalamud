@@ -61,8 +61,6 @@ internal static partial class Program
                 logFilePath = Path.Combine(cachePath, "cefhost.log");
         }
 
-        RequestPreciseTimers();
-
         AppDomain.CurrentDomain.UnhandledException += (_, ev) =>
             Log($"UNHANDLED: {ev.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, ev) =>
@@ -101,14 +99,16 @@ internal static partial class Program
                 Log($"SetDllDirectory failed err={Marshal.GetLastWin32Error()} dir={resolvedCefDir}");
         }
 
-        return CEFHostRunner.RunAsync
-        (
-            pipeName,
-            resolvedCefDir,
-            sameDir,
-            cachePath,
-            parentPid,
-            requestedDebugPort
+        return RunWithPreciseTimersAsync
+        (() => CEFHostRunner.RunAsync
+            (
+                pipeName,
+                resolvedCefDir,
+                sameDir,
+                cachePath,
+                parentPid,
+                requestedDebugPort
+            )
         );
     }
 
@@ -118,7 +118,22 @@ internal static partial class Program
     /// tick and a 16 ms deadline can block CEF's UI thread for ~31 ms. Opt out of that (as Chromium's own GPU process does)
     /// and ask for 1 ms timers.
     /// </summary>
-    private static void RequestPreciseTimers()
+    private static async Task<int> RunWithPreciseTimersAsync(Func<Task<int>> run)
+    {
+        var periodSet = RequestPreciseTimers();
+
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (periodSet)
+                _ = TimeEndPeriod(1);
+        }
+    }
+
+    private static bool RequestPreciseTimers()
     {
         var info = new ProcessPowerThrottlingState
         {
@@ -129,6 +144,7 @@ internal static partial class Program
         var ok = SetProcessInformation(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, ref info, Marshal.SizeOf<ProcessPowerThrottlingState>());
         var rc = TimeBeginPeriod(1);
         Log($"timers: honourTimerResolution={ok} timeBeginPeriod(1)={rc}");
+        return rc == 0; // TIMERR_NOERROR
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -148,6 +164,9 @@ internal static partial class Program
 
     [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
     private static partial uint TimeBeginPeriod(uint period);
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+    private static partial uint TimeEndPeriod(uint period);
 
     [LibraryImport("kernel32.dll", EntryPoint = "SetDllDirectoryW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
