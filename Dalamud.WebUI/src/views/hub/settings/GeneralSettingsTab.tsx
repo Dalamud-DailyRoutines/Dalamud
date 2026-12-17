@@ -56,19 +56,19 @@ export function GeneralSettingsTab({
   const chatOptions = buildGroupedChatOptions(settings.general.availableChatTypes, t.chatGroups);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.general} />}
 
       {chatMatch && (
         <SettingsGroup title={sec.generalLangChat}>
-          <SettingRow label={f.chatChannelLabel}>
+          <SettingRow label={f.chatChannelLabel} description={f.chatChannelDesc}>
             <Select
-              size="xs"
+              size="sm"
               align="end"
               value={settings.general.generalChatType}
               options={chatOptions}
               onValueChange={(val) => patchSetting({ generalChatType: val })}
-              className="min-w-40 max-w-60"
+              className="min-w-44 max-w-64"
             />
           </SettingRow>
         </SettingsGroup>
@@ -79,6 +79,7 @@ export function GeneralSettingsTab({
           {waitMatch && (
             <ToggleRow
               label={f.waitForPluginsLabel}
+              description={f.waitForPluginsDesc}
               value={settings.general.waitForPluginsOnLoad}
               onToggle={(v) => patchSetting({ waitForPluginsOnLoad: v })}
             />
@@ -119,6 +120,7 @@ export function GeneralSettingsTab({
           {mbMatch && (
             <ToggleRow
               label={f.marketUploadLabel}
+              description={f.marketUploadDesc}
               value={settings.general.isMbCollect}
               onToggle={(v) => patchSetting({ isMbCollect: v })}
             />

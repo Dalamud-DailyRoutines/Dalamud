@@ -1,5 +1,6 @@
 import { type SelectOption, Switch } from '@dalamud-dr/ui';
 import { type ReactNode } from 'react';
+import { NumericSlider, type NumericSliderProps } from '@/components/NumericSlider';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
@@ -89,7 +90,7 @@ export function patchTheme(values: Record<string, unknown>) {
 
 export function SectionHeader({ label }: { label: string }) {
   return (
-    <div className="pt-1 text-[11px] font-bold tracking-wide text-[color:var(--ui-accent)] uppercase">
+    <div className="pt-1 text-sm font-bold text-[color:var(--ui-accent)]">
       {label}
     </div>
   );
@@ -97,7 +98,7 @@ export function SectionHeader({ label }: { label: string }) {
 
 export function GroupTitle({ title }: { title: string }) {
   return (
-    <div className="px-1 text-[10.5px] font-semibold tracking-wide text-[color:var(--ui-text-muted)] uppercase">
+    <div className="px-1 text-xs font-semibold text-[color:var(--ui-text-muted)]">
       {title}
     </div>
   );
@@ -105,7 +106,7 @@ export function GroupTitle({ title }: { title: string }) {
 
 export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       {title && <GroupTitle title={title} />}
       <div
         className={
@@ -121,18 +122,25 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
 
 export function ToggleRow({
   label,
+  description,
   ariaLabel,
   value,
   onToggle,
 }: {
   label: ReactNode;
+  description?: ReactNode;
   ariaLabel?: string;
   value: boolean;
   onToggle: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2">
-      <span className="text-[color:var(--ui-text)]">{label}</span>
+    <div className="flex items-center justify-between gap-4 px-4 py-3">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+        {description && (
+          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+        )}
+      </div>
       <Switch
         checked={value}
         aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
@@ -142,11 +150,46 @@ export function ToggleRow({
   );
 }
 
-export function SettingRow({ label, children }: { label: ReactNode; children: ReactNode }) {
+export function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-      <span className="text-[color:var(--ui-text)]">{label}</span>
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+        {description && (
+          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+        )}
+      </div>
       {children}
+    </div>
+  );
+}
+
+export function SliderRow({
+  label,
+  description,
+  sliderProps,
+}: {
+  label: ReactNode;
+  description?: ReactNode;
+  sliderProps: NumericSliderProps;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-44 flex-1 space-y-0.5">
+        <div className="text-sm font-medium text-[color:var(--ui-text)]">{label}</div>
+        {description && (
+          <div className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{description}</div>
+        )}
+      </div>
+      <NumericSlider {...sliderProps} className="min-w-56 max-w-80" />
     </div>
   );
 }

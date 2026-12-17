@@ -9,13 +9,13 @@ interface DiagnosticsKpiCardProps {
 
 export function DiagnosticsKpiCard({ label, value, mono = true }: DiagnosticsKpiCardProps) {
   return (
-    <Surface material="gaussian" blur={2.8} className="min-w-0 px-2.5 py-2">
-      <div className="truncate font-sans text-[10.5px] text-[color:var(--ui-text-muted)]">
+    <Surface material="gaussian" blur={2.8} className="min-w-0 px-3.5 py-2.5">
+      <div className="truncate font-sans text-xs text-[color:var(--ui-text-muted)]">
         {label}
       </div>
       <div
         className={cn(
-          'truncate text-sm font-semibold text-[color:var(--ui-text)]',
+          'mt-0.5 truncate text-base font-semibold text-[color:var(--ui-text)]',
           mono ? 'font-mono tabular-nums' : 'font-sans',
         )}
       >

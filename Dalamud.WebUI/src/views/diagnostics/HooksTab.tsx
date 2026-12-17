@@ -46,11 +46,11 @@ export function HooksTab({
       >
         <div
           className={
-            'flex items-center gap-2 rounded-lg border border-[color:var(--ui-border-subtle)] ' +
-            'bg-[color:var(--ui-surface-card)] px-2.5 py-1'
+            'flex items-center gap-2.5 rounded-lg border border-[color:var(--ui-border-subtle)] ' +
+            'bg-[color:var(--ui-surface-card)] px-3 py-1.5'
           }
         >
-          <span className="text-xs font-medium text-[color:var(--ui-text)]">
+          <span className="text-sm font-medium text-[color:var(--ui-text)]">
             {t.showDalamudHooks}
           </span>
           <Switch
@@ -63,9 +63,9 @@ export function HooksTab({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t.searchPlaceholder}
-          className="min-w-32 flex-1"
+          className="h-9 min-w-36 flex-1 text-sm"
         />
-        <Badge variant="outline" className="font-mono text-[10px] tabular-nums">
+        <Badge variant="outline" className="font-mono text-xs tabular-nums">
           {hookRows.length}
         </Badge>
       </Surface>
@@ -86,11 +86,11 @@ export function HooksTab({
             ))}
           </div>
         ) : hookRows.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-[color:var(--ui-text-muted)]">
+          <div className="flex flex-1 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
             {t.emptyRows}
           </div>
         ) : (
-          <Table className="font-sans text-[11px]">
+          <Table className="font-sans text-xs">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>{t.cols.detour}</TableHead>
@@ -106,7 +106,7 @@ export function HooksTab({
                     <Tooltip content={row.detour} side="top" triggerClassName="max-w-full">
                       <div className="truncate text-[color:var(--ui-text)]">{row.detour}</div>
                     </Tooltip>
-                    <div className="truncate font-sans text-[10px] text-[color:var(--ui-text-muted)]">
+                    <div className="truncate font-sans text-xs text-[color:var(--ui-text-muted)]">
                       {row.assembly}
                     </div>
                   </TableCell>
@@ -118,11 +118,11 @@ export function HooksTab({
                           data-dalamud-interactive=""
                           onClick={() => void invokeSafe('diag.hooks.copy', { text: row.addressHex })}
                           className={
-                            'inline-flex cursor-pointer items-center gap-1 text-left ' +
+                            'inline-flex cursor-pointer items-center gap-1.5 text-left ' +
                             'text-[color:var(--ui-accent)] hover:underline'
                           }
                         >
-                          <Copy className="size-2.5 shrink-0" />
+                          <Copy className="size-3 shrink-0" />
                           <span>{row.addressHex}</span>
                         </button>
                       )}
@@ -132,11 +132,11 @@ export function HooksTab({
                           data-dalamud-interactive=""
                           onClick={() => void invokeSafe('diag.hooks.copy', { text: row.moduleOffset })}
                           className={
-                            'inline-flex cursor-pointer items-center gap-1 text-left ' +
-                            'text-[10px] text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text)]'
+                            'inline-flex cursor-pointer items-center gap-1.5 text-left ' +
+                            'text-xs text-[color:var(--ui-text-muted)] hover:text-[color:var(--ui-text)]'
                           }
                         >
-                          <Copy className="size-2.5 shrink-0" />
+                          <Copy className="size-3 shrink-0" />
                           <span>{row.moduleOffset}</span>
                         </button>
                       )}

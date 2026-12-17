@@ -6,7 +6,6 @@ import {
   SegmentedControl,
   Select,
   Skeleton,
-  Surface,
   Switch,
   TogglePill,
   Tooltip,
@@ -48,13 +47,13 @@ export function ProfilesPane({
 
   if (!snapshotReady) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-        <Surface material="acrylic" blur={3.2} noise={0.1} className="flex shrink-0 items-center gap-2 p-2.5">
-          <Skeleton className="h-8 flex-1 rounded-lg" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex shrink-0 items-center gap-2 border-b border-[color:var(--ui-border-subtle)] px-4 py-3">
+          <Skeleton className="h-9 flex-1 rounded-lg" />
           <Skeleton className="h-8 w-24 rounded-full" />
           <Skeleton className="h-8 w-20 rounded-full" />
-        </Surface>
-        <Surface material="gaussian" blur={3.6} className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-2">
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-4">
           {Array.from({ length: 3 }, (_, idx) => (
             <div
               key={idx}
@@ -70,20 +69,16 @@ export function ProfilesPane({
               <Skeleton className="h-6 w-11 rounded-full" />
             </div>
           ))}
-        </Surface>
+        </div>
       </div>
     );
   }
 
   if (!profilesEnabled) {
     return (
-      <Surface
-        material="gaussian"
-        blur={3.6}
-        className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-      >
-        <h3 className="text-sm font-bold text-[color:var(--ui-text)]">{t.enableTitle}</h3>
-        <p className="max-w-md text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{t.enableDesc}</p>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <h3 className="text-base font-bold text-[color:var(--ui-text)]">{t.enableTitle}</h3>
+        <p className="max-w-md text-sm leading-relaxed text-[color:var(--ui-text-muted)]">{t.enableDesc}</p>
         <Button
           variant="pillBlue"
           size="md"
@@ -91,7 +86,7 @@ export function ProfilesPane({
         >
           <span>{t.enableBtn}</span>
         </Button>
-      </Surface>
+      </div>
     );
   }
 
@@ -111,18 +106,18 @@ export function ProfilesPane({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-      <Surface material="acrylic" blur={3.2} noise={0.1} className="flex shrink-0 flex-col gap-2 p-2.5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-2.5 border-b border-[color:var(--ui-border-subtle)] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder={t.createPlaceholder}
-            className="min-w-32 flex-1"
+            className="h-9 min-w-36 flex-1 text-sm"
           />
           <Button
             variant="pillBlue"
-            size="xs"
+            size="sm"
             disabled={globalBusy || !newName.trim()}
             onClick={async () => {
               const trimmed = newName.trim();
@@ -131,10 +126,11 @@ export function ProfilesPane({
               if (res) setNewName('');
             }}
           >
-            <Plus className="size-3" />
+            <Plus className="size-3.5" />
             <span>{t.createBtn}</span>
           </Button>
           <TogglePill
+            size="sm"
             active={importOpen}
             disabled={globalBusy}
             onClick={() => {
@@ -142,13 +138,15 @@ export function ProfilesPane({
               setImportOpen((v) => !v);
             }}
           >
-            <Download className="size-3" />
+            <Download className="size-3.5" />
             <span>{t.importBtn}</span>
           </TogglePill>
         </div>
 
+        <p className="text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{t.multiActiveHint}</p>
+
         {importOpen && (
-          <div className="flex flex-col gap-1.5 border-t border-[color:var(--ui-border-subtle)] pt-2">
+          <div className="flex flex-col gap-2 border-t border-[color:var(--ui-border-subtle)] pt-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <Input
                 value={importText}
@@ -157,27 +155,26 @@ export function ProfilesPane({
                   if (importError) setImportError(null);
                 }}
                 placeholder={t.importPlaceholder}
-                className="min-w-36 flex-1 font-mono text-[11px]"
+                className="h-9 min-w-36 flex-1 font-mono text-xs"
               />
               <Button
                 variant="pillBlue"
-                size="xs"
+                size="sm"
                 disabled={globalBusy || !importText.trim()}
                 onClick={() => void handleImport()}
               >
-                <Check className="size-3" />
+                <Check className="size-3.5" />
                 <span>{t.importConfirm}</span>
               </Button>
             </div>
             {importError && (
-              <div className="text-[11px] text-rose-600 dark:text-rose-400">{importError}</div>
+              <div className="text-xs text-rose-600 dark:text-rose-400">{importError}</div>
             )}
           </div>
         )}
-      </Surface>
+      </div>
 
-      <Surface material="gaussian" blur={3.6} className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
-        <ScrollArea className="min-h-0 flex-1 space-y-1.5 pr-1">
+      <ScrollArea className="min-h-0 flex-1 space-y-2.5 p-4">
           {profiles.map((profile) => {
             const expanded = expandedGuid === profile.guid;
             const rowBusy = Boolean(
@@ -220,8 +217,7 @@ export function ProfilesPane({
               />
             );
           })}
-        </ScrollArea>
-      </Surface>
+      </ScrollArea>
     </div>
   );
 }
@@ -270,8 +266,8 @@ function ProfileCard({
     : (addablePlugins[0]?.workingId ?? '');
 
   return (
-    <div className="rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <button
           type="button"
           data-dalamud-interactive=""
@@ -280,28 +276,32 @@ function ProfileCard({
             onToggleExpand();
           }}
           className={
-            'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left ' +
+            'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left ' +
             'outline-none focus-visible:ring-1 focus-visible:ring-ring'
           }
         >
           <ChevronDown
             className={cn(
-              'size-3.5 shrink-0 text-[color:var(--ui-text-muted)] transition-transform duration-150',
+              'size-4 shrink-0 text-[color:var(--ui-text-muted)] transition-transform duration-150',
               !expanded && '-rotate-90',
             )}
           />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-xs font-bold text-[color:var(--ui-text)]">{profile.name}</span>
-              {profile.isDefault && <Badge variant="secondary">{t.defaultBadge}</Badge>}
-              <Badge variant="outline" className="text-[10px]">
+              <span className="truncate text-sm font-bold text-[color:var(--ui-text)]">{profile.name}</span>
+              {profile.isDefault && (
+                <Badge variant="secondary" className="text-xs">
+                  {t.defaultBadge}
+                </Badge>
+              )}
+              <Badge variant="outline" className="text-xs">
                 <span className="font-mono tabular-nums">{profile.pluginCount}</span>
                 <span className="font-sans">{t.pluginsCount}</span>
               </Badge>
             </div>
             {!profile.isDefault && (
-              <div className="text-[10.5px] text-[color:var(--ui-text-muted)]">
-                {policyLabel(profile.startupPolicy)}
+              <div className="text-xs text-[color:var(--ui-text-muted)]">
+                {t.startupPolicyLabel}：{policyLabel(profile.startupPolicy)}
               </div>
             )}
           </div>
@@ -313,12 +313,13 @@ function ProfileCard({
               variant="ghost"
               size="icon"
               aria-label={t.exportBtn}
+              className="h-8 w-8"
               onClick={onExport}
             >
               {copied ? (
-                <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Copy className="size-3" />
+                <Copy className="size-4" />
               )}
             </Button>
           </Tooltip>
@@ -341,16 +342,18 @@ function ProfileCard({
                   size="icon"
                   disabled={busy}
                   aria-label={t.cloneBtn}
+                  className="h-8 w-8"
                   onClick={() => void invokeSafe('hub.profiles.clone', { guid: profile.guid })}
                 >
-                  <CopyPlus className="size-3" />
+                  <CopyPlus className="size-4" />
                 </Button>
               </Tooltip>
               <Button
                 variant={confirmingDelete ? 'destructive' : 'ghost'}
-                size={confirmingDelete ? 'xs' : 'icon'}
+                size={confirmingDelete ? 'sm' : 'icon'}
                 disabled={busy}
                 aria-label={t.deleteBtn}
+                className={cn(!confirmingDelete && 'h-8 w-8')}
                 onClick={() => {
                   if (!confirmingDelete) {
                     onArmDelete();
@@ -359,7 +362,7 @@ function ProfileCard({
                   void invokeSafe('hub.profiles.delete', { guid: profile.guid });
                 }}
               >
-                <Trash2 className="size-3" />
+                <Trash2 className="size-4" />
                 {confirmingDelete && <span>{t.confirmDeleteBtn}</span>}
               </Button>
               <div className="pl-1">
@@ -381,19 +384,19 @@ function ProfileCard({
       </div>
 
       {expanded && (
-        <div className="mt-2.5 space-y-2.5 border-t border-[color:var(--ui-border-subtle)] pt-2.5 text-xs">
+        <div className="mt-3 space-y-3 border-t border-[color:var(--ui-border-subtle)] pt-3 text-sm">
           {!profile.isDefault && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   aria-label={t.renameLabel}
-                  className="h-7 min-w-32 flex-1"
+                  className="h-8 min-w-36 flex-1 text-sm"
                 />
                 <Button
                   variant="secondary"
-                  size="xs"
+                  size="sm"
                   disabled={busy || !nameDraft.trim() || nameDraft.trim() === profile.name}
                   onClick={() =>
                     void invokeSafe('hub.profiles.rename', {
@@ -402,16 +405,16 @@ function ProfileCard({
                     })
                   }
                 >
-                  <Check className="size-3" />
+                  <Check className="size-3.5" />
                   <span>{t.saveNameBtn}</span>
                 </Button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[color:var(--ui-text-muted)]">
+                <span className="text-xs text-[color:var(--ui-text-muted)]">
                   {t.startupPolicyLabel}
                 </span>
                 <SegmentedControl
-                  size="xs"
+                  size="sm"
                   value={profile.startupPolicy}
                   options={[
                     { value: 'RememberState', label: t.policyRemember },
@@ -430,7 +433,7 @@ function ProfileCard({
           )}
 
           {profile.plugins.length === 0 ? (
-            <div className="py-2 text-center text-[11px] text-[color:var(--ui-text-muted)]">
+            <div className="py-3 text-center text-xs text-[color:var(--ui-text-muted)]">
               {t.emptyPlugins}
             </div>
           ) : (
@@ -448,19 +451,19 @@ function ProfileCard({
                 return (
                   <div
                     key={entry.workingId}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 px-3 py-2"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="truncate text-[11.5px] font-medium text-[color:var(--ui-text)]">
+                      <span className="truncate text-xs font-medium text-[color:var(--ui-text)]">
                         {entry.name}
                       </span>
                       {!entry.isInstalled && (
-                        <Badge variant="outline" className="text-[9.5px]">
+                        <Badge variant="outline" className="text-xs">
                           {t.notInstalledTag}
                         </Badge>
                       )}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-2">
                       <Switch
                         checked={entry.isEnabledInProfile}
                         disabled={entryBusy}
@@ -480,6 +483,7 @@ function ProfileCard({
                             size="icon"
                             disabled={entryBusy}
                             aria-label={t.removePluginBtn}
+                            className="h-8 w-8"
                             onClick={() =>
                               void invokeSafe('hub.profiles.removePlugin', {
                                 guid: profile.guid,
@@ -487,7 +491,7 @@ function ProfileCard({
                               })
                             }
                           >
-                            <Trash2 className="size-3" />
+                            <Trash2 className="size-3.5" />
                           </Button>
                         </Tooltip>
                       )}
@@ -501,16 +505,16 @@ function ProfileCard({
           {!profile.isDefault && addablePlugins.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <Select
-                size="xs"
+                size="sm"
                 value={effectiveAddWid}
                 placeholder={t.addPluginPlaceholder}
                 options={addablePlugins.map((p) => ({ value: p.workingId, label: p.name }))}
                 onValueChange={setSelectedPluginWid}
-                className="min-w-40 flex-1"
+                className="min-w-44 flex-1"
               />
               <Button
                 variant="secondary"
-                size="xs"
+                size="sm"
                 disabled={busy || !effectiveAddWid}
                 onClick={() =>
                   void invokeSafe('hub.profiles.addPlugin', {
@@ -519,7 +523,7 @@ function ProfileCard({
                   })
                 }
               >
-                <Plus className="size-3" />
+                <Plus className="size-3.5" />
                 <span>{t.addPluginBtn}</span>
               </Button>
             </div>

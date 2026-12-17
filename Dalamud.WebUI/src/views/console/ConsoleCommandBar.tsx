@@ -1,4 +1,4 @@
-import { Button, Input, Surface, cn } from '@dalamud-dr/ui';
+import { Button, Input, cn } from '@dalamud-dr/ui';
 import { Send } from 'lucide-react';
 import { type KeyboardEvent } from 'react';
 import { type UIMessages } from '@/i18n/messages';
@@ -21,11 +21,11 @@ export function ConsoleCommandBar({
   onSubmit,
 }: ConsoleCommandBarProps) {
   return (
-    <Surface
-      material="acrylic"
-      blur={3.2}
-      noise={0.1}
-      className="col-span-12 flex shrink-0 items-center gap-2 px-2.5 py-1.5"
+    <div
+      className={
+        'col-span-12 flex shrink-0 items-center gap-2 border-t border-[color:var(--ui-border-subtle)] ' +
+        'px-3 py-2 pr-7'
+      }
     >
       <Input
         value={commandText}
@@ -33,15 +33,15 @@ export function ConsoleCommandBar({
         onKeyDown={onKeyDown}
         placeholder={t.commandPlaceholder}
         className={cn(
-          'h-7 font-mono text-[11.5px]',
+          'h-8 font-mono text-xs',
           cmdStatus === true && 'border-emerald-500/70',
           cmdStatus === false && 'border-rose-500/80',
         )}
       />
-      <Button variant="pillBlue" size="xs" onClick={onSubmit}>
-        <Send className="size-3" />
+      <Button variant="pillBlue" size="sm" onClick={onSubmit}>
+        <Send className="size-3.5" />
         <span>{t.send}</span>
       </Button>
-    </Surface>
+    </div>
   );
 }

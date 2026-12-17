@@ -1,5 +1,5 @@
-import { Button, InlineCode, SegmentedControl, Slider, Tooltip } from '@dalamud-dr/ui';
-import { Bell, Palette, RotateCcw } from 'lucide-react';
+import { Button, InlineCode, SegmentedControl } from '@dalamud-dr/ui';
+import { Bell, Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
@@ -8,6 +8,7 @@ import {
   SectionHeader,
   SettingRow,
   SettingsGroup,
+  SliderRow,
   ToggleRow,
   matchesKeywords,
   patchSetting,
@@ -76,56 +77,50 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
   const computedPx = ((16 * uiScalePercent) / 100).toFixed(1).replace(/\.0$/, '');
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.look} />}
       {themeMatch && <ThemeStudioSection theme={settings.theme} t={t.themeStudio} />}
 
       {(scaleMatch || legacyMatch) && (
         <SettingsGroup title={sec.lookScaleMode}>
           {scaleMatch && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
-              <span className="text-[color:var(--ui-text)]">{f.uiScaleLabel}</span>
-              <div className="flex min-w-44 max-w-72 flex-1 items-center gap-2">
-                <Slider
-                  min={80}
-                  max={200}
-                  step={5}
-                  value={uiScalePercent}
-                  aria-label={f.uiScaleLabel}
-                  onValueChange={setUIScalePercent}
-                  onValueCommit={(next) => patchSetting({ globalUiScale: Number((next / 100).toFixed(2)) })}
-                />
-                <span className="shrink-0 text-right font-mono text-xs text-[color:var(--ui-text)] tabular-nums">
-                  {uiScalePercent}% · {computedPx}px
+            <SliderRow
+              label={
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <span>{f.uiScaleLabel}</span>
+                  <span className="font-mono text-xs font-normal tabular-nums text-[color:var(--ui-text-muted)]">
+                    ImGui {computedPx}px
+                  </span>
                 </span>
-                <Tooltip content={f.uiScaleReset} side="top">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={uiScalePercent === 100}
-                    aria-label={f.uiScaleReset}
-                    onClick={() => {
-                      setUIScalePercent(100);
-                      patchSetting({ globalUiScale: 1.0 });
-                    }}
-                  >
-                    <RotateCcw className="size-3" />
-                  </Button>
-                </Tooltip>
-              </div>
-            </div>
+              }
+              description={f.uiScaleDesc}
+              sliderProps={{
+                min: 80,
+                max: 200,
+                step: 5,
+                inputStep: 1,
+                unit: '%',
+                value: uiScalePercent,
+                defaultValue: 100,
+                resetLabel: f.uiScaleReset,
+                ariaLabel: f.uiScaleLabel,
+                onValueChange: setUIScalePercent,
+                onValueCommit: (next) => patchSetting({ globalUiScale: Number((next / 100).toFixed(2)) }),
+              }}
+            />
           )}
           {legacyMatch && (
             <SettingRow
               label={
-                <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{f.uiBackendLabel}</span>
                   <InlineCode>/xlsettings webui | imgui</InlineCode>
                 </span>
               }
+              description={f.uiBackendDesc}
             >
               <SegmentedControl
-                size="xs"
+                size="sm"
                 value={settings.look.useLegacyUI ? 'imgui' : 'webui'}
                 options={[
                   { value: 'webui', label: 'WebUI' },
@@ -175,6 +170,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
           {multiMonMatch && (
             <ToggleRow
               label={f.multiMonitorLabel}
+              description={f.multiMonitorDesc}
               value={settings.look.multiMonitorWindows}
               onToggle={(v) => patchSetting({ multiMonitorWindows: v })}
             />
@@ -182,6 +178,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
           {dockingMatch && (
             <ToggleRow
               label={f.dockingLabel}
+              description={f.dockingDesc}
               value={settings.look.isDocking}
               onToggle={(v) => patchSetting({ isDocking: v })}
             />
@@ -215,50 +212,47 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
             />
           )}
           {imeMatch && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
-              <span className="text-[color:var(--ui-text)]">{f.imeOpacityLabel}</span>
-              <div className="flex min-w-36 max-w-60 flex-1 items-center gap-2">
-                <Slider
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={Math.round(imeOpacity * 100)}
-                  aria-label={f.imeOpacityLabel}
-                  onValueChange={(raw) => setImeOpacity(raw / 100)}
-                  onValueCommit={(raw) => {
-                    const val = raw / 100;
-                    setImeOpacity(val);
-                    patchSetting({ imeStateIndicatorOpacity: val });
-                  }}
-                />
-                <span className="w-10 shrink-0 text-right font-mono tabular-nums text-[color:var(--ui-text)]">
-                  {Math.round(imeOpacity * 100)}%
-                </span>
-              </div>
-            </div>
+            <SliderRow
+              label={f.imeOpacityLabel}
+              description={f.imeOpacityDesc}
+              sliderProps={{
+                min: 0,
+                max: 100,
+                step: 1,
+                unit: '%',
+                value: Math.round(imeOpacity * 100),
+                ariaLabel: f.imeOpacityLabel,
+                onValueChange: (raw) => setImeOpacity(raw / 100),
+                onValueCommit: (raw) => {
+                  const val = raw / 100;
+                  setImeOpacity(val);
+                  patchSetting({ imeStateIndicatorOpacity: val });
+                },
+              }}
+            />
           )}
         </SettingsGroup>
       )}
 
       {!isSearching && (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <span className="mr-1 text-[11px] font-medium text-[color:var(--ui-text-muted)]">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="mr-1 text-xs font-medium text-[color:var(--ui-text-muted)]">
             {sec.lookLegacyTools}:
           </span>
           <Button
             variant="secondary"
-            size="xs"
+            size="sm"
             onClick={() => void invokeSafe('hub.action.openStyleEditor')}
           >
-            <Palette className="size-3" />
+            <Palette className="size-3.5" />
             <span>{t.openStyleEditor}</span>
           </Button>
           <Button
             variant="secondary"
-            size="xs"
+            size="sm"
             onClick={() => void invokeSafe('hub.action.openNotificationPositioner')}
           >
-            <Bell className="size-3" />
+            <Bell className="size-3.5" />
             <span>{t.openNotificationPos}</span>
           </Button>
         </div>

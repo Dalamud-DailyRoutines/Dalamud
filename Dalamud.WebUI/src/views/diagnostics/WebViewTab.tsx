@@ -116,11 +116,11 @@ export function WebViewTab({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={wv.searchPlaceholder}
-          className="min-w-32 flex-1"
+          className="h-9 min-w-36 flex-1 text-sm"
         />
         <Tooltip content={policyHint} side="bottom">
-          <Button variant="pillBlue" size="xs" disabled={!canRunGC} onClick={onRunGC}>
-            <Trash2 className="size-3" />
+          <Button variant="pillBlue" size="sm" disabled={!canRunGC} onClick={onRunGC}>
+            <Trash2 className="size-3.5" />
             <span>{wv.runGC}</span>
           </Button>
         </Tooltip>
@@ -160,11 +160,11 @@ export function WebViewTab({
             ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-[color:var(--ui-text-muted)]">
+          <div className="flex flex-1 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
             {t.emptyRows}
           </div>
         ) : (
-          <Table className="font-sans text-[11px]">
+          <Table className="font-sans text-xs">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>{wv.cols.window}</TableHead>
@@ -198,9 +198,9 @@ export function WebViewTab({
                     {row.lastCopyMs.toFixed(2)} ms
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex min-h-6 items-center justify-end">
+                    <div className="flex min-h-7 items-center justify-end">
                       {!row.isOpen && !row.isDormant && (
-                        <Button variant="secondary" size="xs" onClick={() => onReclaimWindow(row.surfaceId)}>
+                        <Button variant="secondary" size="sm" onClick={() => onReclaimWindow(row.surfaceId)}>
                           {wv.reclaimBtn}
                         </Button>
                       )}

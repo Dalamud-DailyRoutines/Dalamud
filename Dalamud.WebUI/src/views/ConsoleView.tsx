@@ -1,7 +1,8 @@
-import { Badge, Button, Input, Select, Surface, TogglePill, Tooltip, WindowShell, cn } from '@dalamud-dr/ui';
+import { Badge, Button, Input, Select, TogglePill, Tooltip, WindowShell, cn } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Bug, Check, Copy, FileText, FolderOpen, Trash2 } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WindowResizeHandle } from '@/components/WindowResizeHandle';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { ConsoleCommandBar } from './console/ConsoleCommandBar';
@@ -56,7 +57,6 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
   const minLevel = snapshot?.minLevel ?? 'Debug';
   const hostAutoScroll = snapshot?.autoScroll ?? true;
   const autoOpen = snapshot?.autoOpen ?? false;
-  const logLinesLimit = snapshot?.logLinesLimit ?? 10000;
   const linesPerSec = snapshot?.linesPerSec ?? 0;
   const showUncaught = snapshot?.showUncaughtExceptions ?? false;
   const pluginFilters = snapshot?.pluginFilters ?? [];
@@ -369,10 +369,11 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
         onPushFilters={(next) => pushFilterUpdate({ pluginFilters: next })}
       />
       <TogglePill
+        size="sm"
         active={showUncaught}
         onClick={() => pushFilterUpdate({ showUncaughtExceptions: !showUncaught })}
       >
-        <Bug className="size-3" />
+        <Bug className="size-3.5" />
         <span>{t.uncaught}</span>
       </TogglePill>
       <ConsoleOptionsPopover
@@ -385,24 +386,24 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       <Tooltip content={t.copyFile} side="bottom">
         <Button
           variant="pill"
-          size="xs"
+          size="sm"
           aria-label={t.copyFile}
           onClick={async () => {
             const res = await invokeSafe('console.copyLogFile');
             if (res !== undefined) flashCopied();
           }}
         >
-          <FileText className="size-3" />
+          <FileText className="size-3.5" />
         </Button>
       </Tooltip>
       <Tooltip content={t.openFile} side="bottom">
         <Button
           variant="pill"
-          size="xs"
+          size="sm"
           aria-label={t.openFile}
           onClick={() => void invokeSafe('console.openLogFile')}
         >
-          <FolderOpen className="size-3" />
+          <FolderOpen className="size-3.5" />
         </Button>
       </Tooltip>
     </>
@@ -414,22 +415,22 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       gridCols={12}
       labels={messages.shell}
       overflowBreakpoint="md"
-      bodyClassName="flex flex-col gap-2 overflow-hidden"
-      footerMaterial="gaussian"
+      bodyClassName="webui-shell-body flex flex-col overflow-hidden"
+      showFooter={false}
       headerActions={
         <div className="flex items-center gap-1.5" data-dalamud-no-drag="">
           <Select
-            size="xs"
+            size="sm"
             align="end"
             value={minLevel}
             options={LOG_LEVELS.map((lvl) => ({ value: lvl, label: `${lvl}+` }))}
             onValueChange={(next) => pushFilterUpdate({ minLevel: next as LogLevelName })}
-            className="min-w-20"
+            className="min-w-24"
           />
           <Tooltip content={selectedCount > 0 ? t.copySelected : t.copyAll} side="bottom">
             <Button
               variant="secondary"
-              size="xs"
+              size="sm"
               aria-label={selectedCount > 0 ? t.copySelected : t.copyAll}
               onClick={() =>
                 selectedCount > 0 && selectionRange
@@ -438,9 +439,9 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
               }
             >
               {copiedBanner ? (
-                <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Copy className="size-3" />
+                <Copy className="size-3.5" />
               )}
               <span className="hidden sm:inline">
                 {selectedCount > 0 ? `${t.selectedCount} ${selectedCount}` : t.copyAll}
@@ -450,53 +451,32 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
           <Tooltip content={t.clear} side="bottom">
             <Button
               variant="secondary"
-              size="xs"
+              size="sm"
               aria-label={t.clear}
               onClick={() => {
                 setSelectionRange(null);
                 void invokeSafe('console.clear');
               }}
             >
-              <Trash2 className="size-3" />
+              <Trash2 className="size-3.5" />
             </Button>
           </Tooltip>
         </div>
       }
       headerOverflow={headerOverflow}
-      footerLeft={
-        <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] tabular-nums">
-          <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
-            {totalCount.toLocaleString()}
-            {totalCount !== rawCount ? ` / ${rawCount.toLocaleString()}` : ''} {t.linesUnit}
-          </Badge>
-          <Badge variant="outline" className="hidden shrink-0 font-mono text-[10px] sm:inline-flex">
-            {linesPerSec}/s
-          </Badge>
-          {copiedBanner && (
-            <span className="truncate font-sans text-emerald-600 dark:text-emerald-400">
-              {t.copiedNotice}
-            </span>
-          )}
-        </div>
-      }
-      footerRight={
-        <span className="font-mono text-[10.5px] tabular-nums text-[color:var(--ui-text-muted)]">
-          {minLevel}+ | {logLinesLimit.toLocaleString()} max
-        </span>
-      }
     >
-      <Surface
-        material="acrylic"
-        blur={3.2}
-        noise={0.1}
-        className="col-span-12 flex shrink-0 flex-col gap-2 px-2.5 py-2 sm:flex-row sm:items-center"
+      <div
+        className={
+          'col-span-12 flex shrink-0 flex-col gap-2 border-b border-[color:var(--ui-border-subtle)] ' +
+          'px-3 py-2 sm:flex-row sm:items-center'
+        }
       >
         <div className="relative flex min-w-0 flex-1 items-center gap-1.5">
           <Input
             value={filterInput}
             onChange={(e) => setFilterInput(e.target.value)}
             placeholder={t.searchPlaceholder}
-            className={cn(snapshot?.filterError && 'border-rose-500 focus:border-rose-500')}
+            className={cn('h-8 text-xs', snapshot?.filterError && 'border-rose-500 focus:border-rose-500')}
           />
           {snapshot?.filterError && (
             <Badge variant="destructive" className="shrink-0">
@@ -509,7 +489,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
             value={highlightInput}
             onChange={(e) => setHighlightInput(e.target.value)}
             placeholder={t.highlightPlaceholder}
-            className={cn(snapshot?.highlightError && 'border-rose-500 focus:border-rose-500')}
+            className={cn('h-8 text-xs', snapshot?.highlightError && 'border-rose-500 focus:border-rose-500')}
           />
           {snapshot?.highlightError && (
             <Badge variant="destructive" className="shrink-0">
@@ -517,7 +497,21 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
             </Badge>
           )}
         </div>
-      </Surface>
+        <div className="hidden shrink-0 items-center gap-2 font-mono text-xs tabular-nums text-[color:var(--ui-text-muted)] md:flex">
+          <span>
+            {totalCount}
+            {totalCount !== rawCount ? `/${rawCount}` : ''}
+            {t.linesUnit}
+          </span>
+          <span className="opacity-40">·</span>
+          <span>{linesPerSec}/s</span>
+          {copiedBanner && (
+            <span className="font-sans text-emerald-600 dark:text-emerald-400">
+              {t.copiedNotice}
+            </span>
+          )}
+        </div>
+      </div>
 
       <ConsoleLogViewport
         t={t}
@@ -552,6 +546,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
         onKeyDown={handleCommandKeyDown}
         onSubmit={() => void handleExecCommand()}
       />
+      <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );
 }

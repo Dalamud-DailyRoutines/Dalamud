@@ -62,16 +62,16 @@ export function TimingStatsTab({
       >
         <div
           className={
-            'flex items-center gap-2 rounded-lg border border-[color:var(--ui-border-subtle)] ' +
-            'bg-[color:var(--ui-surface-card)] px-2.5 py-1'
+            'flex items-center gap-2.5 rounded-lg border border-[color:var(--ui-border-subtle)] ' +
+            'bg-[color:var(--ui-surface-card)] px-3 py-1.5'
           }
         >
-          <span className="text-xs font-medium text-[color:var(--ui-text)]">{toggleLabel}</span>
+          <span className="text-sm font-medium text-[color:var(--ui-text)]">{toggleLabel}</span>
           <Switch checked={enabled} aria-label={toggleLabel} onCheckedChange={onToggle} />
         </div>
         {enabled && (
-          <Button variant="secondary" size="xs" onClick={onReset}>
-            <RotateCcw className="size-3" />
+          <Button variant="secondary" size="sm" onClick={onReset}>
+            <RotateCcw className="size-3.5" />
             <span>{t.reset}</span>
           </Button>
         )}
@@ -79,7 +79,7 @@ export function TimingStatsTab({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t.searchPlaceholder}
-          className="min-w-32 flex-1"
+          className="h-9 min-w-36 flex-1 text-sm"
         />
       </Surface>
 
@@ -113,15 +113,15 @@ export function TimingStatsTab({
             ))}
           </div>
         ) : !enabled ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-[color:var(--ui-text-muted)]">
+          <div className="flex flex-1 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
             {t.trackingOffHint}
           </div>
         ) : rowsCount === 0 ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-[color:var(--ui-text-muted)]">
+          <div className="flex flex-1 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
             {t.emptyRows}
           </div>
         ) : (
-          <Table className="font-sans text-[11px]">
+          <Table className="font-sans text-xs">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>{mode === 'draw' ? t.cols.plugin : t.cols.method}</TableHead>

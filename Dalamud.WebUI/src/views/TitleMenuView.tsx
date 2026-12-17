@@ -94,12 +94,12 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
               'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
             )}
           >
-            <DalamudLogo size={28} />
+            <DalamudLogo size={32} />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[color:var(--ui-text)]">
+              <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
                 <span>{t.badgeTitle}</span>
                 {state ? (
-                  <Badge variant="outline" className="text-[9.5px]">
+                  <Badge variant="outline" className="text-xs">
                     <span className="font-mono tabular-nums">{state.loadedPluginCount}</span>
                     <span className="font-sans">{t.loadedLabel}</span>
                   </Badge>
@@ -108,16 +108,16 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                 )}
               </div>
               {versionText ? (
-                <div className="truncate font-mono text-[10px] text-[color:var(--ui-text-muted)]">
+                <div className="truncate font-mono text-xs text-[color:var(--ui-text-muted)]">
                   {versionText}
                 </div>
               ) : (
-                !state && <Skeleton className="mt-1 h-2.5 w-24" />
+                !state && <Skeleton className="mt-1 h-3 w-24" />
               )}
             </div>
             <ChevronRight
               className={cn(
-                'ml-1 size-3.5 text-[color:var(--ui-text-muted)] transition-transform',
+                'ml-1 size-4 text-[color:var(--ui-text-muted)] transition-transform',
                 expanded && 'rotate-90',
               )}
             />
@@ -168,7 +168,7 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
 
                 <Separator className="my-0.5" />
 
-                <div className="px-1 text-[10.5px] font-medium text-[color:var(--ui-text-muted)]">
+                <div className="px-1 text-xs font-medium text-[color:var(--ui-text-muted)]">
                   {t.entriesTitle}
                 </div>
                 {!state ? (
@@ -177,9 +177,9 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                     <Skeleton className="h-7 w-full rounded-lg" />
                   </div>
                 ) : entries.length === 0 ? (
-                  <div className="px-2 py-2 text-[11px] text-[color:var(--ui-text-muted)]">{t.noEntries}</div>
+                  <div className="px-2 py-2 text-xs text-[color:var(--ui-text-muted)]">{t.noEntries}</div>
                 ) : (
-                  <ScrollArea className="max-h-52 space-y-1 pr-0.5">
+                  <ScrollArea className="max-h-56 space-y-1 pr-0.5">
                     {entries.map((entry) => (
                       <button
                         key={entry.id}
@@ -189,13 +189,13 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                         className={cn(
                           'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg',
                           'border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)]',
-                          'px-2.5 py-1.5 text-left text-xs text-[color:var(--ui-text)] transition-colors',
+                          'px-3 py-2 text-left text-xs text-[color:var(--ui-text)] transition-colors',
                           'hover:bg-[color:var(--ui-surface-card-hover)] focus-visible:outline-none',
                           'focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
                         )}
                       >
                         <span className="truncate">{entry.name}</span>
-                        <ChevronRight className="size-3 shrink-0 text-[color:var(--ui-text-muted)]" />
+                        <ChevronRight className="size-3.5 shrink-0 text-[color:var(--ui-text-muted)]" />
                       </button>
                     ))}
                   </ScrollArea>
@@ -224,14 +224,14 @@ function QuickButton({
       data-dalamud-interactive=""
       onClick={onClick}
       className={cn(
-        'col-span-6 flex cursor-pointer items-center gap-1.5 rounded-lg border',
-        'border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-2 py-1.5',
-        'text-left text-[11px] font-medium text-[color:var(--ui-text)] transition-colors',
+        'col-span-6 flex cursor-pointer items-center gap-2 rounded-lg border',
+        'border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-2.5 py-2',
+        'text-left text-xs font-medium text-[color:var(--ui-text)] transition-colors',
         'hover:bg-[color:var(--ui-accent-soft)] focus-visible:outline-none',
         'focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
       )}
     >
-      <Icon className="size-3 shrink-0 text-[color:var(--ui-accent)]" />
+      <Icon className="size-3.5 shrink-0 text-[color:var(--ui-accent)]" />
       <span className="truncate">{label}</span>
     </button>
   );

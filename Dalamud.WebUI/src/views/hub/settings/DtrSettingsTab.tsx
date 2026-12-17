@@ -43,18 +43,22 @@ export function DtrSettingsTab({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.dtr} />}
+      {!isSearching && (
+        <p className="px-1 text-xs leading-relaxed text-[color:var(--ui-text-muted)]">{t.dtrDesc}</p>
+      )}
       {swapMatch && (
         <SettingsGroup>
           <ToggleRow
             label={f.dtrSwapLabel}
+            description={f.dtrSwapDesc}
             value={settings.dtr.swapDirection}
             onToggle={(v) => patchSetting({ dtrSwapDirection: v })}
           />
         </SettingsGroup>
       )}
-      {filteredEntries.length > 0 && (
+      {filteredEntries.length > 0 ? (
         <div
           className={
             'divide-y divide-[color:var(--ui-border-subtle)] overflow-hidden rounded-xl ' +
@@ -62,19 +66,22 @@ export function DtrSettingsTab({
           }
         >
           {filteredEntries.map((entry, idx) => (
-            <div key={entry.title} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-[color:var(--ui-text)]">{entry.title}</span>
+            <div key={entry.title} className="flex items-center justify-between gap-2 px-4 py-2.5">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-[color:var(--ui-text)]">
+                {entry.title}
+              </span>
               <Tooltip content={t.moveUp} side="top">
                 <Button
                   variant="ghost"
                   size="icon"
                   disabled={Boolean(query) || idx === 0}
                   aria-label={`${t.moveUp}: ${entry.title}`}
+                  className="h-8 w-8"
                   onClick={() =>
                     void invokeSafe('hub.settings.dtr', { action: 'moveUp', title: entry.title })
                   }
                 >
-                  <ArrowUp className="size-3" />
+                  <ArrowUp className="size-3.5" />
                 </Button>
               </Tooltip>
               <Tooltip content={t.moveDown} side="top">
@@ -83,11 +90,12 @@ export function DtrSettingsTab({
                   size="icon"
                   disabled={Boolean(query) || idx === filteredEntries.length - 1}
                   aria-label={`${t.moveDown}: ${entry.title}`}
+                  className="h-8 w-8"
                   onClick={() =>
                     void invokeSafe('hub.settings.dtr', { action: 'moveDown', title: entry.title })
                   }
                 >
-                  <ArrowDown className="size-3" />
+                  <ArrowDown className="size-3.5" />
                 </Button>
               </Tooltip>
               <Switch
@@ -104,6 +112,12 @@ export function DtrSettingsTab({
             </div>
           ))}
         </div>
+      ) : (
+        !isSearching && (
+          <div className="rounded-xl border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-4 py-6 text-center text-xs text-[color:var(--ui-text-muted)]">
+            {t.dtrEmpty}
+          </div>
+        )
       )}
     </div>
   );

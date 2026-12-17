@@ -1,6 +1,7 @@
-import { Button, Popover, Slider, Switch, TogglePill } from '@dalamud-dr/ui';
+import { Button, Popover, Switch, TogglePill } from '@dalamud-dr/ui';
 import { Check, Settings2 } from 'lucide-react';
 import { useState } from 'react';
+import { NumericSlider } from '@/components/NumericSlider';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 
@@ -26,24 +27,24 @@ export function ConsoleOptionsPopover({
       open={open}
       onOpenChange={setOpen}
       align="end"
-      minWidth={280}
-      maxHeight={280}
+      minWidth={320}
+      maxHeight={320}
       trigger={
-        <TogglePill active={open} aria-label={t.optionsTitle} onClick={() => setOpen((v) => !v)}>
-          <Settings2 className="size-3" />
+        <TogglePill size="sm" active={open} aria-label={t.optionsTitle} onClick={() => setOpen((v) => !v)}>
+          <Settings2 className="size-3.5" />
         </TogglePill>
       }
     >
-      <div className="w-72 max-w-full space-y-2.5 p-2 text-xs" data-dalamud-interactive="">
-        <div className="text-xs font-semibold text-[color:var(--ui-text)]">{t.optionsTitle}</div>
+      <div className="w-80 max-w-full space-y-3 p-2.5 text-sm" data-dalamud-interactive="">
+        <div className="text-sm font-semibold text-[color:var(--ui-text)]">{t.optionsTitle}</div>
         <div
           className={
             'divide-y divide-[color:var(--ui-border-subtle)] rounded-lg border ' +
             'border-[color:var(--ui-border-subtle)] bg-[color:var(--ui-surface-card)]'
           }
         >
-          <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
-            <span className="text-[color:var(--ui-text)]">{t.autoScroll}</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2">
+            <span className="text-xs font-medium text-[color:var(--ui-text)]">{t.autoScroll}</span>
             <Switch
               checked={autoScroll}
               aria-label={t.autoScroll}
@@ -52,8 +53,8 @@ export function ConsoleOptionsPopover({
               }
             />
           </div>
-          <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
-            <span className="text-[color:var(--ui-text)]">{t.autoOpen}</span>
+          <div className="flex items-center justify-between gap-3 px-3 py-2">
+            <span className="text-xs font-medium text-[color:var(--ui-text)]">{t.autoOpen}</span>
             <Switch
               checked={autoOpen}
               aria-label={t.autoOpen}
@@ -63,28 +64,27 @@ export function ConsoleOptionsPopover({
             />
           </div>
         </div>
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[color:var(--ui-text-muted)]">{t.limitLabel}</span>
-            <span className="font-mono text-[color:var(--ui-text)] tabular-nums">
-              {pendingLimit.toLocaleString()}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Slider
-              min={1000}
-              max={250000}
-              step={1000}
-              value={Math.min(250000, pendingLimit)}
-              aria-label={t.limitLabel}
-              onValueChange={onLimitChange}
-            />
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-[color:var(--ui-text-muted)]">{t.limitLabel}</div>
+          <NumericSlider
+            min={1000}
+            max={250000}
+            step={1000}
+            inputStep={1000}
+            unit={t.linesUnit}
+            value={Math.min(250000, pendingLimit)}
+            ariaLabel={t.limitLabel}
+            inputWidthClass="w-28"
+            onValueChange={onLimitChange}
+            onValueCommit={onLimitChange}
+          />
+          <div className="flex justify-end">
             <Button
-              variant="secondary"
-              size="xs"
+              variant="pillBlue"
+              size="sm"
               onClick={() => void invokeSafe('console.setOptions', { logLinesLimit: pendingLimit })}
             >
-              <Check className="size-3" />
+              <Check className="size-3.5" />
               <span>{t.apply}</span>
             </Button>
           </div>

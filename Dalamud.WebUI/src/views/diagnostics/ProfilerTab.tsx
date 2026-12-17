@@ -36,17 +36,17 @@ export function ProfilerTab({
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-[color:var(--ui-text)]">
-          <Badge variant="outline" className="font-mono tabular-nums">
+          <Badge variant="outline" className="font-mono text-xs tabular-nums">
             {t.profiler.entriesCount}: {entries.length}
           </Badge>
           {hasSnapshot && maxTime > minTime && (
-            <span className="font-mono text-[11px] tabular-nums text-[color:var(--ui-text-muted)]">
+            <span className="font-mono text-xs tabular-nums text-[color:var(--ui-text-muted)]">
               {t.profiler.spanRange}: {((maxTime - minTime) / 1000).toFixed(2)}s
             </span>
           )}
         </div>
         {hoveredSpan && (
-          <div className="truncate font-mono text-[11px] tabular-nums text-[color:var(--ui-accent)]">
+          <div className="truncate font-mono text-xs tabular-nums text-[color:var(--ui-accent)]">
             {hoveredSpan.name} ({hoveredSpan.durationMs.toFixed(1)} ms) · {hoveredSpan.memberName}
           </div>
         )}
@@ -76,19 +76,19 @@ export function ProfilerTab({
             'bg-[color:var(--ui-surface-control)] p-2'
           }
         >
-          <div className="relative w-full" style={{ height: Math.max(220, laneCount * 24 + 28) }}>
+          <div className="relative w-full" style={{ height: Math.max(240, laneCount * 28 + 32) }}>
             {events.map((ev, idx) => {
               const pct = ((ev.startTime - minTime) / span) * 100;
               if (pct < 0 || pct > 100) return null;
               return (
                 <div
                   key={`${ev.name}-${idx}`}
-                  className="pointer-events-none absolute top-0 bottom-4 w-px bg-amber-500/70"
+                  className="pointer-events-none absolute top-0 bottom-5 w-px bg-amber-500/70"
                   style={{ left: `${pct}%` }}
                 >
                   <span
                     className={
-                      'absolute bottom-0 left-1 whitespace-nowrap font-mono text-[9.5px] ' +
+                      'absolute bottom-0 left-1 whitespace-nowrap font-mono text-[11px] ' +
                       'text-amber-700 dark:text-amber-300'
                     }
                   >
@@ -113,11 +113,11 @@ export function ProfilerTab({
                   style={{
                     left: `${leftPct}%`,
                     width: `${Math.min(widthPct, 100 - leftPct)}%`,
-                    top: entry.depth * 24,
+                    top: entry.depth * 28,
                   }}
                   className={cn(
-                    'absolute flex h-5 cursor-pointer items-center overflow-hidden rounded px-1',
-                    'text-left font-mono text-[10px] text-white transition-colors',
+                    'absolute flex h-6 cursor-pointer items-center overflow-hidden rounded px-1.5',
+                    'text-left font-mono text-xs text-white transition-colors',
                     entry.isMainThread
                       ? 'bg-sky-600/80 hover:bg-sky-500 dark:bg-sky-500/75 dark:hover:bg-sky-400'
                       : 'bg-amber-600/80 hover:bg-amber-500 dark:bg-amber-500/75 dark:hover:bg-amber-400',
@@ -136,7 +136,7 @@ export function ProfilerTab({
         <div
           className={
             'shrink-0 rounded-lg border border-[color:var(--ui-border)] ' +
-            'bg-[color:var(--ui-surface-control)] px-2.5 py-1.5 font-mono text-[10.5px] text-[color:var(--ui-text)]'
+            'bg-[color:var(--ui-surface-control)] px-3 py-2 font-mono text-xs text-[color:var(--ui-text)]'
           }
         >
           <div className="flex flex-wrap items-center gap-2">

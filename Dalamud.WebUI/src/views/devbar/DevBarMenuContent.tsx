@@ -135,7 +135,7 @@ export function DevBarMenuContent({
           onClick={() => onToggleSetting('agentLifecycle')}
         />
         <MenuDivider />
-        <div className="space-y-0.5 px-2 py-1 font-mono text-[10px] text-[color:var(--ui-text-muted)]">
+        <div className="space-y-0.5 px-2.5 py-1.5 font-mono text-xs text-[color:var(--ui-text-muted)]">
           <div>Game: {state.gameVersion}</div>
           <div>Dalamud: {state.version}</div>
           <div className="truncate">{state.clientStructsVersion}</div>
@@ -213,7 +213,7 @@ export function DevBarMenuContent({
           />
         )}
         <MenuDivider />
-        <div className="space-y-0.5 px-2 py-1 font-mono text-[10px] tabular-nums text-[color:var(--ui-text-muted)]">
+        <div className="space-y-0.5 px-2.5 py-1.5 font-mono text-xs tabular-nums text-[color:var(--ui-text-muted)]">
           <div>
             {t.status.apiLevel}: {state.apiLevel}
           </div>

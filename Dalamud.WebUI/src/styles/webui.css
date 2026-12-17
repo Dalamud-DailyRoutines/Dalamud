@@ -1,0 +1,93 @@
+/* WebUI-only base scale, readability & unified window chrome refinements.
+ * Raises WebUI root font-size independently of --dalamud-scale so ImGui stays
+ * at its native 100% size while WebUI text and controls match ImGui legibility.
+ */
+@layer base {
+  :root {
+    --ui-font-size-base: 18px;
+    --ui-surface-acrylic: rgba(16, 19, 27, 0.91);
+    --ui-surface-gaussian: rgba(18, 21, 30, 0.88);
+    --ui-surface-console: rgba(11, 13, 20, 0.93);
+    --ui-surface-control: rgba(255, 255, 255, 0.06);
+    --ui-surface-input: rgba(9, 11, 17, 0.82);
+    --ui-surface-card: rgba(255, 255, 255, 0.045);
+    --ui-surface-card-hover: rgba(255, 255, 255, 0.09);
+    --ui-text: #f4f6fb;
+    --ui-text-muted: #b8c4da;
+    --ui-border: rgba(255, 255, 255, 0.14);
+    --ui-border-subtle: rgba(255, 255, 255, 0.08);
+  }
+
+  :root[data-dalamud-theme="light"] {
+    --ui-surface-acrylic: rgba(245, 247, 252, 0.95);
+    --ui-surface-gaussian: rgba(250, 251, 254, 0.93);
+    --ui-surface-console: rgba(248, 250, 254, 0.95);
+    --ui-surface-control: rgba(15, 23, 42, 0.055);
+    --ui-surface-input: rgba(255, 255, 255, 0.96);
+    --ui-surface-card: rgba(255, 255, 255, 0.72);
+    --ui-surface-card-hover: rgba(15, 23, 42, 0.06);
+    --ui-text: #0f172a;
+    --ui-text-muted: #475569;
+    --ui-border: rgba(15, 23, 42, 0.14);
+    --ui-border-subtle: rgba(15, 23, 42, 0.08);
+  }
+
+  *:focus,
+  *:focus-visible {
+    outline: none !important;
+  }
+}
+
+/* Unify WindowShell into a single cohesive window instead of separated floating slabs */
+[data-dalamud-window] {
+  position: relative;
+  gap: 0 !important;
+  padding: 0 !important;
+  border-radius: var(--ui-radius-shell);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-gaussian);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+}
+
+[data-dalamud-window] > [data-dalamud-drag] {
+  border-radius: 0 !important;
+  border-top: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid var(--ui-border-subtle) !important;
+  padding: 0.55rem 0.85rem !important;
+}
+
+[data-dalamud-window] > [data-dalamud-drag] span {
+  font-size: 0.9375rem;
+}
+
+[data-dalamud-window] > div:not([data-dalamud-drag]) {
+  gap: 0 !important;
+}
+
+[data-dalamud-window] .webui-shell-body {
+  gap: 0 !important;
+}
+
+/* Remove native number input spin buttons inside custom NumericSlider */
+input.webui-number-input::-webkit-outer-spin-button,
+input.webui-number-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input.webui-number-input {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

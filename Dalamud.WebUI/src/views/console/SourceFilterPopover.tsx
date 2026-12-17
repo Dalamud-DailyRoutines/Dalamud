@@ -39,10 +39,11 @@ export function SourceFilterPopover({
       maxHeight={320}
       trigger={
         <TogglePill
+          size="sm"
           active={open || pluginFilters.length > 0}
           onClick={() => setOpen((v) => !v)}
         >
-          <Filter className="size-3" />
+          <Filter className="size-3.5" />
           <span>{t.filters}</span>
           {pluginFilters.length > 0 && (
             <span className="font-mono tabular-nums">({pluginFilters.length})</span>
@@ -50,18 +51,18 @@ export function SourceFilterPopover({
         </TogglePill>
       }
     >
-      <div className="w-80 max-w-full space-y-2.5 p-2 text-xs" data-dalamud-interactive="">
-        <div className="text-xs font-semibold text-[color:var(--ui-text)]">{t.filters}</div>
+      <div className="w-80 max-w-full space-y-2.5 p-2.5 text-sm" data-dalamud-interactive="">
+        <div className="text-sm font-semibold text-[color:var(--ui-text)]">{t.filters}</div>
         <div className="flex flex-wrap items-center gap-2">
           <Select
-            size="xs"
+            size="sm"
             value={selectedSource}
             options={knownSources.map((src) => ({ value: src, label: src }))}
             onValueChange={onSelectSource}
-            className="min-w-32 flex-1"
+            className="min-w-36 flex-1"
           />
-          <Button variant="pillBlue" size="xs" onClick={handleAddSourceFilter}>
-            <Plus className="size-3" />
+          <Button variant="pillBlue" size="sm" onClick={handleAddSourceFilter}>
+            <Plus className="size-3.5" />
             <span>{t.addSource}</span>
           </Button>
         </div>

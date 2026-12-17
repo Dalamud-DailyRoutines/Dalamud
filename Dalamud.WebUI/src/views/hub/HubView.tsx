@@ -1,4 +1,4 @@
-import { Badge, Button, SPRING_SNAPPY, Skeleton, Surface, WindowShell, cn, syncDalamudRegions } from '@dalamud-dr/ui';
+import { Badge, Button, SPRING_SNAPPY, Surface, WindowShell, cn, syncDalamudRegions } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import {
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
   SIDEBAR_NAV_ACTIVE_PILL_CLASS,
   SIDEBAR_SURFACE_CLASS,
 } from '@/components/SidebarNav';
+import { WindowResizeHandle } from '@/components/WindowResizeHandle';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
@@ -112,77 +113,22 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
       gridCols={24}
       labels={messages.shell}
       bodyClassName={SIDEBAR_BODY_GRID_CLASS}
-      footerMaterial="gaussian"
+      showFooter={false}
       headerActions={
-        <div className="flex items-center gap-1.5" data-dalamud-no-drag="">
+        <div className="flex items-center gap-2" data-dalamud-no-drag="">
           <Button
             variant="secondary"
-            size="xs"
+            size="sm"
             disabled={isBusy}
             onClick={() => {
               clearFailedAvatarCache();
               void invokeSafe('hub.plugins.refresh');
             }}
           >
-            <RefreshCw className={cn('size-3', isBusy && 'animate-spin')} />
+            <RefreshCw className={cn('size-3.5', isBusy && 'animate-spin')} />
             <span className="hidden sm:inline">{t.refresh}</span>
           </Button>
         </div>
-      }
-      footerLeft={
-        <div className="flex min-w-0 items-center gap-2 text-[11px]">
-          {plugins?.safeMode && (
-            <Badge variant="destructive" className="shrink-0">
-              <AlertTriangle className="size-3" />
-              <span>{t.safeModeBanner}</span>
-            </Badge>
-          )}
-          {busy?.error && (
-            <div className="flex min-w-0 items-center gap-1.5 text-rose-600 dark:text-rose-400">
-              <span className="truncate">{busy.error}</span>
-              <button
-                type="button"
-                data-dalamud-interactive=""
-                onClick={() => void invokeSafe('hub.busy.clearError')}
-                className={
-                  'flex size-4 shrink-0 cursor-pointer items-center justify-center rounded ' +
-                  'hover:bg-[color:var(--ui-surface-card-hover)]'
-                }
-                aria-label={messages.error.dismiss}
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          )}
-          {!busy?.error && !about && <Skeleton className="h-3 w-52 rounded" />}
-          {!busy?.error && about && (
-            <div className="flex min-w-0 items-center gap-1.5 text-xs leading-none text-[color:var(--ui-text-muted)]">
-              <span className="truncate font-mono tabular-nums">{about.dalamudVersion}</span>
-              <span aria-hidden="true" className="shrink-0 opacity-50">
-                ·
-              </span>
-              <span className="shrink-0 font-mono tabular-nums">API {about.apiLevel}</span>
-              <span aria-hidden="true" className="shrink-0 opacity-50">
-                ·
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <span className="font-sans">{t.loadedPluginsLabel}</span>
-                <span className="font-mono tabular-nums">
-                  {about.loadedPluginCount}/{about.installedPluginCount}
-                </span>
-              </span>
-            </div>
-          )}
-        </div>
-      }
-      footerRight={
-        about ? (
-          <span className="font-mono text-[10.5px] text-[color:var(--ui-text-muted)]">
-            {about.gameVersion}
-          </span>
-        ) : (
-          <Skeleton className="h-3 w-16 rounded" />
-        )
       }
     >
       <Surface
@@ -202,7 +148,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
               onClick={() => selectSection(item.id)}
               className={cn(
                 'relative flex shrink-0 cursor-pointer items-center justify-between gap-2',
-                'rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors',
+                'rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
                 active
                   ? 'text-white'
                   : 'text-[color:var(--ui-text-muted)] hover:bg-[color:var(--ui-surface-card-hover)] ' +
@@ -217,14 +163,14 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
                   className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
                 />
               )}
-              <span className="relative z-10 flex items-center gap-2 truncate">
-                <Icon className="size-3.5 shrink-0" />
+              <span className="relative z-10 flex items-center gap-2.5 truncate">
+                <Icon className="size-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
               </span>
               {item.badge !== undefined && item.badge > 0 && (
                 <Badge
                   variant={item.accent ? 'accent' : active ? 'default' : 'outline'}
-                  className="relative z-10 shrink-0 font-mono text-[9.5px]"
+                  className="relative z-10 shrink-0 px-2 py-0.5 font-mono text-xs tabular-nums"
                 >
                   {item.badge}
                 </Badge>
@@ -235,6 +181,33 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
       </Surface>
 
       <div className={SIDEBAR_MAIN_CLASS}>
+        {(plugins?.safeMode || busy?.error) && (
+          <div className="flex shrink-0 flex-col gap-1.5 border-b border-[color:var(--ui-border-subtle)] px-4 py-2 text-xs">
+            {plugins?.safeMode && (
+              <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+                <AlertTriangle className="size-3.5 shrink-0" />
+                <span>{t.safeModeBanner}</span>
+              </div>
+            )}
+            {busy?.error && (
+              <div className="flex min-w-0 items-center justify-between gap-2 text-rose-600 dark:text-rose-400">
+                <span className="truncate">{busy.error}</span>
+                <button
+                  type="button"
+                  data-dalamud-interactive=""
+                  onClick={() => void invokeSafe('hub.busy.clearError')}
+                  className={
+                    'flex size-5 shrink-0 cursor-pointer items-center justify-center rounded ' +
+                    'hover:bg-[color:var(--ui-surface-card-hover)]'
+                  }
+                  aria-label={messages.error.dismiss}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {section === 'installed' && (
           <InstalledPluginsPane
             messages={messages}
@@ -278,6 +251,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
         )}
         {section === 'about' && <AboutPane messages={messages} about={about} />}
       </div>
+      <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );
 }

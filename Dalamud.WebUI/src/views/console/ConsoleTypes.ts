@@ -54,7 +54,7 @@ export const LOG_LEVELS: readonly LogLevelName[] = [
   'Fatal',
 ];
 
-export const ROW_HEIGHT = 22;
+export const ROW_HEIGHT = 28;
 export const OVERSCAN_ROWS = 12;
 export const RANGE_FETCH_SIZE = 140;
 

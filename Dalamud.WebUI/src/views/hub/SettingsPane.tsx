@@ -1,4 +1,4 @@
-import { Input, ScrollArea, SegmentedControl, Skeleton, Surface } from '@dalamud-dr/ui';
+import { Input, ScrollArea, SegmentedControl, Skeleton } from '@dalamud-dr/ui';
 import { useEffect, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import type { HubSettingsSnapshot } from './types';
@@ -48,12 +48,12 @@ export function SettingsPane({
 
   if (!settings) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-        <Surface material="acrylic" blur={3.2} noise={0.1} className="flex shrink-0 flex-col gap-2 p-2.5">
-          <Skeleton className="h-8 w-full rounded-lg" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex shrink-0 flex-col gap-2 border-b border-[color:var(--ui-border-subtle)] px-4 py-3">
+          <Skeleton className="h-9 w-full rounded-lg" />
           <Skeleton className="h-7 w-80 max-w-full rounded-xl" />
-        </Surface>
-        <Surface material="gaussian" blur={3.6} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3">
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
           {[4, 3].map((rows, groupIdx) => (
             <div key={groupIdx} className="space-y-1.5">
               <Skeleton className="ml-1 h-3 w-24" />
@@ -72,7 +72,7 @@ export function SettingsPane({
               </div>
             </div>
           ))}
-        </Surface>
+        </div>
       </div>
     );
   }
@@ -97,17 +97,18 @@ export function SettingsPane({
     hasExperimentalSearchMatch(messages, query);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-      <Surface material="acrylic" blur={3.2} noise={0.1} className="flex shrink-0 flex-col gap-2 p-2.5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-2.5 border-b border-[color:var(--ui-border-subtle)] px-4 py-3">
         <Input
           value={searchText}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t.searchPlaceholder}
+          className="h-9 text-sm"
         />
         {!isSearching && (
           <div className="flex flex-wrap items-center gap-1.5">
             <SegmentedControl
-              size="xs"
+              size="sm"
               value={subTab}
               options={tabs.map((tab) => ({ value: tab.id, label: tab.label }))}
               onValueChange={setSubTab}
@@ -115,12 +116,11 @@ export function SettingsPane({
             />
           </div>
         )}
-      </Surface>
+      </div>
 
-      <Surface material="gaussian" blur={3.6} className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-        <ScrollArea className="min-h-0 flex-1 space-y-4 pr-1 text-xs">
+      <ScrollArea className="min-h-0 flex-1 space-y-5 p-4 text-sm">
           {!hasAnySearchMatch ? (
-            <div className="flex h-36 items-center justify-center text-xs text-[color:var(--ui-text-muted)]">
+            <div className="flex h-40 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
               {t.noSearchResults}
             </div>
           ) : (
@@ -168,7 +168,6 @@ export function SettingsPane({
             </>
           )}
         </ScrollArea>
-      </Surface>
     </div>
   );
 }

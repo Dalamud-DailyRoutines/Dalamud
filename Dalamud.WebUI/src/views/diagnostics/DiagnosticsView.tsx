@@ -9,6 +9,7 @@ import {
   SIDEBAR_NAV_ACTIVE_PILL_CLASS,
   SIDEBAR_SURFACE_CLASS,
 } from '@/components/SidebarNav';
+import { WindowResizeHandle } from '@/components/WindowResizeHandle';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
@@ -104,32 +105,7 @@ export function DiagnosticsView({
       gridCols={24}
       labels={messages.shell}
       bodyClassName={SIDEBAR_BODY_GRID_CLASS}
-      footerMaterial="gaussian"
-      footerLeft={
-        snap ? (
-          tab === 'webview' ? (
-            <div className="flex min-w-0 items-center gap-1.5 text-xs leading-none text-[color:var(--ui-text-muted)]">
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <span className="font-sans">{t.webview.activeSurfaces}</span>
-                <span className="font-mono tabular-nums">{snap.webView.activeSurfaceCount}</span>
-              </span>
-              <span aria-hidden="true" className="shrink-0 opacity-50">
-                ·
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1">
-                <span className="font-sans">{t.webview.totalWindows}</span>
-                <span className="font-mono tabular-nums">{snap.webView.windows.length}</span>
-              </span>
-            </div>
-          ) : (
-            <span className="font-mono text-[10.5px] tabular-nums text-[color:var(--ui-text-muted)]">
-              {snap.hookRows.length} hooks · {snap.profilerEntries.length} spans
-            </span>
-          )
-        ) : (
-          ''
-        )
-      }
+      showFooter={false}
     >
       <Surface
         material="acrylic"
@@ -147,8 +123,8 @@ export function DiagnosticsView({
               data-dalamud-interactive=""
               onClick={() => selectTab(item.id)}
               className={cn(
-                'relative flex shrink-0 cursor-pointer items-center gap-2 rounded-xl',
-                'px-2.5 py-2 text-left text-xs font-semibold transition-colors',
+                'relative flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl',
+                'px-3 py-2.5 text-left text-sm font-semibold transition-colors',
                 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
                 active
                   ? 'text-white'
@@ -164,14 +140,14 @@ export function DiagnosticsView({
                   className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
                 />
               )}
-              <Icon className="relative z-10 size-3.5 shrink-0" />
+              <Icon className="relative z-10 size-4 shrink-0" />
               <span className="relative z-10 truncate">{item.label}</span>
             </button>
           );
         })}
       </Surface>
 
-      <div className={SIDEBAR_MAIN_CLASS}>
+      <div className={cn(SIDEBAR_MAIN_CLASS, 'p-3')}>
         {tab === 'draw' && (
           <TimingStatsTab
             mode="draw"
@@ -253,6 +229,7 @@ export function DiagnosticsView({
           />
         )}
       </div>
+      <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
   );
 }

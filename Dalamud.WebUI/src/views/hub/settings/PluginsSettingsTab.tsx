@@ -48,8 +48,15 @@ export function PluginsSettingsTab({
     return null;
   }
 
+  const resolveRepoStateLabel = (state: string) => {
+    if (state === 'Success') return t.repoStateSuccess;
+    if (state === 'Fail') return t.repoStateFail;
+    if (state === 'Loading') return t.repoStateLoading;
+    return state;
+  };
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.plugins} />}
 
       {(soilMatch || testBuildMatch || periodicMatch || updateDisabledMatch) && (
@@ -57,6 +64,7 @@ export function PluginsSettingsTab({
           {soilMatch && (
             <ToggleRow
               label={f.useSoilLabel}
+              description={f.useSoilDesc}
               value={settings.plugins.useSoilPluginManager}
               onToggle={(v) => patchSetting({ useSoilPluginManager: v })}
             />
@@ -64,6 +72,7 @@ export function PluginsSettingsTab({
           {testBuildMatch && (
             <ToggleRow
               label={f.allowTestingLabel}
+              description={f.allowTestingDesc}
               value={settings.plugins.doPluginTest}
               onToggle={(v) => patchSetting({ doPluginTest: v })}
             />
@@ -86,7 +95,7 @@ export function PluginsSettingsTab({
       )}
 
       {reposMatch && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <GroupTitle title={sec.pluginsRepos} />
           <div
             className={
@@ -94,16 +103,16 @@ export function PluginsSettingsTab({
               'bg-[color:var(--ui-surface-card)]'
             }
           >
-            <div className="flex flex-wrap gap-1.5 border-b border-[color:var(--ui-border-subtle)] p-2.5">
+            <div className="flex flex-wrap gap-2 border-b border-[color:var(--ui-border-subtle)] p-3">
               <Input
                 value={newRepoUrl}
                 onChange={(e) => setNewRepoUrl(e.target.value)}
                 placeholder={t.addRepoPlaceholder}
-                className="min-w-36 flex-1"
+                className="h-9 min-w-40 flex-1 text-sm"
               />
               <Button
                 variant="pillBlue"
-                size="xs"
+                size="sm"
                 onClick={async () => {
                   const trimmed = newRepoUrl.trim();
                   if (!trimmed) return;
@@ -114,7 +123,7 @@ export function PluginsSettingsTab({
                   if (res) setNewRepoUrl('');
                 }}
               >
-                <Plus className="size-3" />
+                <Plus className="size-3.5" />
                 <span>{t.addBtn}</span>
               </Button>
             </div>
@@ -126,20 +135,20 @@ export function PluginsSettingsTab({
                   <div
                     key={r.url}
                     className={cn(
-                      'flex items-center justify-between gap-2 px-3 py-2 transition-colors',
+                      'flex items-center justify-between gap-3 px-4 py-2.5 transition-colors',
                       'hover:bg-[color:var(--ui-surface-card-hover)]',
                       isDisabled && 'opacity-55',
-                      isFail && 'opacity-75',
+                      isFail && 'opacity-80',
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[color:var(--ui-text)]">
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[color:var(--ui-text)]">
                       {r.url}
                     </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-2">
                       {r.enabledPluginCount > 0 && (
                         <Badge
                           variant="secondary"
-                          className="inline-flex items-center gap-1 text-[9.5px]"
+                          className="inline-flex items-center gap-1 text-xs"
                         >
                           <span className="font-mono tabular-nums">{r.enabledPluginCount}</span>
                           <span className="font-sans">{t.reposActive}</span>
@@ -148,7 +157,7 @@ export function PluginsSettingsTab({
                       {r.state === 'Success' && r.availablePluginCount > 0 && (
                         <span
                           className={
-                            'hidden items-center gap-1 text-[10px] ' +
+                            'hidden items-center gap-1 text-xs ' +
                             'text-[color:var(--ui-text-muted)] sm:inline-flex'
                           }
                         >
@@ -157,8 +166,8 @@ export function PluginsSettingsTab({
                         </span>
                       )}
                       {r.isEnabled && (
-                        <Badge variant={isFail ? 'destructive' : 'outline'} className="text-[9.5px]">
-                          {r.state}
+                        <Badge variant={isFail ? 'destructive' : 'outline'} className="text-xs">
+                          {resolveRepoStateLabel(r.state)}
                         </Badge>
                       )}
                       {isFail && (
@@ -167,11 +176,12 @@ export function PluginsSettingsTab({
                             variant="ghost"
                             size="icon"
                             aria-label={t.retryRepo}
+                            className="h-8 w-8"
                             onClick={() =>
                               void invokeSafe('hub.settings.repos', { action: 'retry', url: r.url })
                             }
                           >
-                            <RefreshCw className="size-3" />
+                            <RefreshCw className="size-3.5" />
                           </Button>
                         </Tooltip>
                       )}
@@ -192,11 +202,12 @@ export function PluginsSettingsTab({
                             variant="ghost"
                             size="icon"
                             aria-label={t.removeRepo}
+                            className="h-8 w-8"
                             onClick={() =>
                               void invokeSafe('hub.settings.repos', { action: 'remove', url: r.url })
                             }
                           >
-                            <Trash2 className="size-3" />
+                            <Trash2 className="size-3.5" />
                           </Button>
                         </Tooltip>
                       )}
@@ -210,7 +221,7 @@ export function PluginsSettingsTab({
       )}
 
       {devPathsMatch && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <GroupTitle title={sec.pluginsDev} />
           <div
             className={
@@ -218,16 +229,16 @@ export function PluginsSettingsTab({
               'bg-[color:var(--ui-surface-card)]'
             }
           >
-            <div className="flex flex-wrap gap-1.5 border-b border-[color:var(--ui-border-subtle)] p-2.5">
+            <div className="flex flex-wrap gap-2 border-b border-[color:var(--ui-border-subtle)] p-3">
               <Input
                 value={newDevPath}
                 onChange={(e) => setNewDevPath(e.target.value)}
                 placeholder={t.addDevPathPlaceholder}
-                className="min-w-36 flex-1"
+                className="h-9 min-w-40 flex-1 text-sm"
               />
               <Button
                 variant="pillBlue"
-                size="xs"
+                size="sm"
                 onClick={async () => {
                   const trimmed = newDevPath.trim();
                   if (!trimmed) return;
@@ -238,7 +249,7 @@ export function PluginsSettingsTab({
                   if (res) setNewDevPath('');
                 }}
               >
-                <Plus className="size-3" />
+                <Plus className="size-3.5" />
                 <span>{t.addBtn}</span>
               </Button>
             </div>
@@ -248,14 +259,14 @@ export function PluginsSettingsTab({
                   <div
                     key={d.path}
                     className={
-                      'flex items-center justify-between gap-2 px-3 py-2 transition-colors ' +
+                      'flex items-center justify-between gap-3 px-4 py-2.5 transition-colors ' +
                       'hover:bg-[color:var(--ui-surface-card-hover)]'
                     }
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[color:var(--ui-text)]">
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[color:var(--ui-text)]">
                       {d.path}
                     </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-2">
                       <Switch
                         checked={d.isEnabled}
                         aria-label={d.path}
@@ -272,6 +283,7 @@ export function PluginsSettingsTab({
                           variant="ghost"
                           size="icon"
                           aria-label={t.removeDevPath}
+                          className="h-8 w-8"
                           onClick={() =>
                             void invokeSafe('hub.settings.devPaths', {
                               action: 'remove',
@@ -279,7 +291,7 @@ export function PluginsSettingsTab({
                             })
                           }
                         >
-                          <Trash2 className="size-3" />
+                          <Trash2 className="size-3.5" />
                         </Button>
                       </Tooltip>
                     </div>
@@ -294,7 +306,7 @@ export function PluginsSettingsTab({
       {!isSearching && (
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           onClick={() => void invokeSafe('hub.action.clearHiddenPlugins')}
         >
           <span>{t.clearHidden}</span>

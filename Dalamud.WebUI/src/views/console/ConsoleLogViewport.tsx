@@ -1,4 +1,4 @@
-import { Button, ScrollArea, Skeleton, SPRING_SNAPPY, Surface, cn } from '@dalamud-dr/ui';
+import { Button, ScrollArea, Skeleton, SPRING_SNAPPY, cn } from '@dalamud-dr/ui';
 import { ArrowDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { type KeyboardEvent, type MutableRefObject, type RefObject } from 'react';
@@ -92,11 +92,7 @@ export function ConsoleLogViewport({
   onJumpToBottom,
 }: ConsoleLogViewportProps) {
   return (
-    <Surface
-      material="gaussian"
-      blur={3.6}
-      className="col-span-12 relative flex min-h-0 flex-1 flex-col overflow-hidden"
-    >
+    <div className="col-span-12 relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <ScrollArea
         innerRef={scrollerRef}
         tabIndex={0}
@@ -105,7 +101,7 @@ export function ConsoleLogViewport({
         onKeyDown={onKeyDown}
         className={
           'min-h-0 flex-1 overflow-x-hidden bg-[color:var(--ui-surface-console)] ' +
-          'font-mono text-[11.5px] leading-[22px] outline-none select-text'
+          'font-mono text-xs leading-[28px] outline-none select-text'
         }
       >
         {!hasSnapshot ? (
@@ -165,19 +161,19 @@ export function ConsoleLogViewport({
                   }}
                   onClick={(e) => onRowClick(idx, e.shiftKey)}
                   className={cn(
-                    'absolute right-0 left-0 flex cursor-pointer items-center gap-2',
-                    'border-b border-[color:var(--ui-border-subtle)] px-2.5 whitespace-nowrap',
+                    'absolute right-0 left-0 flex cursor-pointer items-center gap-2.5',
+                    'border-b border-[color:var(--ui-border-subtle)] px-3 whitespace-nowrap',
                     selected
                       ? 'bg-[color:var(--ui-accent-soft)] text-[color:var(--ui-text)]'
                       : ROW_CLASS[entry.level],
                   )}
                 >
-                  <span className="w-[74px] shrink-0 text-[10.5px] tabular-nums text-[color:var(--ui-text-muted)]">
+                  <span className="w-[7.2rem] shrink-0 text-xs tabular-nums text-[color:var(--ui-text-muted)]">
                     {entry.isMultiline ? '' : entry.timestamp}
                   </span>
                   <span
                     className={cn(
-                      'w-8 shrink-0 rounded border px-1 text-center text-[9.5px] font-bold leading-4',
+                      'w-11 shrink-0 rounded border px-1 text-center text-[11px] font-bold leading-5',
                       entry.isMultiline ? 'border-transparent bg-transparent text-transparent' : lvl.cls,
                     )}
                   >
@@ -186,8 +182,8 @@ export function ConsoleLogViewport({
                   {entry.source && (
                     <span
                       className={
-                        'max-w-28 shrink-0 truncate rounded bg-[color:var(--ui-surface-control)] ' +
-                        'px-1.5 text-[10px] text-[color:var(--ui-accent)]'
+                        'max-w-40 shrink-0 truncate rounded bg-[color:var(--ui-surface-control)] ' +
+                        'px-2 py-0.5 text-xs leading-none text-[color:var(--ui-accent)]'
                       }
                     >
                       {entry.source}
@@ -212,13 +208,13 @@ export function ConsoleLogViewport({
             transition={SPRING_SNAPPY}
             className="absolute right-3 bottom-3 z-20"
           >
-            <Button variant="pillBlue" size="xs" onClick={onJumpToBottom}>
-              <ArrowDown className="size-3" />
+            <Button variant="pillBlue" size="sm" onClick={onJumpToBottom}>
+              <ArrowDown className="size-3.5" />
               <span>{t.jumpToLatest}</span>
             </Button>
           </motion.div>
         )}
       </AnimatePresence>
-    </Surface>
+    </div>
   );
 }

@@ -3,13 +3,13 @@ import {
   Button,
   ColorPicker,
   SegmentedControl,
-  Slider,
   Switch,
   Textarea,
   TogglePill,
 } from '@dalamud-dr/ui';
 import { Check, Code, Copy, Palette, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { NumericSlider } from '@/components/NumericSlider';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import type { WebUIThemeDto } from '../types';
@@ -140,24 +140,24 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
   return (
     <div
       className={
-        '@container space-y-2.5 rounded-xl border border-[color:var(--ui-border)] ' +
-        'bg-[color:var(--ui-surface-card)] p-3'
+        '@container space-y-3 rounded-xl border border-[color:var(--ui-border)] ' +
+        'bg-[color:var(--ui-surface-card)] p-4'
       }
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[color:var(--ui-text)]">
+          <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
             <span>{t.title}</span>
             {theme.presetId === 'custom' && (
-              <Badge variant="outline" className="text-[9.5px]">
+              <Badge variant="outline" className="text-xs">
                 {t.presets.custom}
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-[11px] text-[color:var(--ui-text-muted)]">{t.subtitle}</p>
+          <p className="mt-0.5 text-xs text-[color:var(--ui-text-muted)]">{t.subtitle}</p>
         </div>
         <SegmentedControl
-          size="xs"
+          size="sm"
           value={activePreset}
           options={presets}
           onValueChange={(presetId) => void invokeSafe('hub.theme.preset', { presetId })}
@@ -165,16 +165,16 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
         />
       </div>
 
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-2.5">
         {colorFields.map((field) => (
           <div
             key={field.key}
             className={
               'col-span-12 flex items-center justify-between gap-2 rounded-lg ' +
-              'border border-[color:var(--ui-border-subtle)] px-2.5 py-1.5 @sm:col-span-6'
+              'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
             }
           >
-            <span className="shrink-0 text-xs text-[color:var(--ui-text)]">{field.label}</span>
+            <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{field.label}</span>
             <ColorPicker
               value={field.value}
               showAlpha={field.showAlpha}
@@ -185,72 +185,58 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
         ))}
       </div>
 
-      <div className="grid grid-cols-12 gap-2">
+      <div className="grid grid-cols-12 gap-2.5">
         <div
           className={
             'col-span-12 flex min-w-0 items-center justify-between gap-3 rounded-lg ' +
-            'border border-[color:var(--ui-border-subtle)] px-2.5 py-1.5 @sm:col-span-6'
+            'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
           }
         >
-          <span className="shrink-0 text-xs text-[color:var(--ui-text)]">{t.radiusPx}</span>
-          <div className="flex min-w-0 max-w-52 flex-1 items-center gap-2">
-            <Slider
-              min={4}
-              max={24}
-              step={1}
-              value={Math.round(radiusPx)}
-              aria-label={t.radiusPx}
-              onValueChange={(next) => {
-                setRadiusPx(next);
-                patchThemeLive({ radiusPx: next });
-              }}
-              onValueCommit={(next) => flushThemeNow({ radiusPx: next })}
-            />
-            <span
-              className={
-                'w-10 shrink-0 text-right font-mono text-[10.5px] tabular-nums ' +
-                'text-[color:var(--ui-text-muted)]'
-              }
-            >
-              {Math.round(radiusPx)}px
-            </span>
-          </div>
+          <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{t.radiusPx}</span>
+          <NumericSlider
+            min={4}
+            max={24}
+            step={1}
+            unit="px"
+            value={Math.round(radiusPx)}
+            ariaLabel={t.radiusPx}
+            inputWidthClass="w-20"
+            className="max-w-56"
+            onValueChange={(next) => {
+              setRadiusPx(next);
+              patchThemeLive({ radiusPx: next });
+            }}
+            onValueCommit={(next) => flushThemeNow({ radiusPx: next })}
+          />
         </div>
         <div
           className={
             'col-span-12 flex min-w-0 items-center justify-between gap-3 rounded-lg ' +
-            'border border-[color:var(--ui-border-subtle)] px-2.5 py-1.5 @sm:col-span-6'
+            'border border-[color:var(--ui-border-subtle)] px-3 py-2 @sm:col-span-6'
           }
         >
-          <span className="shrink-0 text-xs text-[color:var(--ui-text)]">{t.blurScale}</span>
-          <div className="flex min-w-0 max-w-52 flex-1 items-center gap-2">
-            <Slider
-              min={0}
-              max={15}
-              step={1}
-              value={Math.round(blurScale * 10)}
-              aria-label={t.blurScale}
-              onValueChange={(raw) => {
-                const next = raw / 10;
-                setBlurScale(next);
-                patchThemeLive({ blurScale: next });
-              }}
-              onValueCommit={(raw) => flushThemeNow({ blurScale: raw / 10 })}
-            />
-            <span
-              className={
-                'w-10 shrink-0 text-right font-mono text-[10.5px] tabular-nums ' +
-                'text-[color:var(--ui-text-muted)]'
-              }
-            >
-              {blurScale.toFixed(1)}x
-            </span>
-          </div>
+          <span className="shrink-0 text-xs font-medium text-[color:var(--ui-text)]">{t.blurScale}</span>
+          <NumericSlider
+            min={0}
+            max={1.5}
+            step={0.1}
+            decimals={1}
+            unit="x"
+            value={blurScale}
+            ariaLabel={t.blurScale}
+            inputWidthClass="w-20"
+            className="max-w-56"
+            onValueChange={(next) => {
+              setBlurScale(next);
+              patchThemeLive({ blurScale: next });
+            }}
+            onValueCommit={(next) => flushThemeNow({ blurScale: next })}
+          />
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-[color:var(--ui-border-subtle)] pt-2">
-        <span className="text-xs text-[color:var(--ui-text)]">{t.syncToImGui}</span>
+      <div className="flex items-center justify-between gap-3 border-t border-[color:var(--ui-border-subtle)] pt-2.5">
+        <span className="text-sm font-medium text-[color:var(--ui-text)]">{t.syncToImGui}</span>
         <Switch
           checked={theme.syncToImGui}
           aria-label={t.syncToImGui}
@@ -258,16 +244,17 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="secondary"
-          size="xs"
+          size="sm"
           onClick={() => void invokeSafe('hub.theme.extractFromImGui')}
         >
-          <Palette className="size-3" />
+          <Palette className="size-3.5" />
           <span>{t.extractFromImGui}</span>
         </Button>
         <TogglePill
+          size="sm"
           active={cssOpen}
           onClick={() => {
             setCssDraft(theme.cssExport);
@@ -275,22 +262,22 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
             setCssOpen((v) => !v);
           }}
         >
-          <Code className="size-3" />
+          <Code className="size-3.5" />
           <span>{t.cssPanelBtn}</span>
         </TogglePill>
         <Button
           variant="outline"
-          size="xs"
+          size="sm"
           onClick={() => void invokeSafe('hub.theme.reset')}
           className="ml-auto"
         >
-          <RotateCcw className="size-3" />
+          <RotateCcw className="size-3.5" />
           <span>{t.resetTheme}</span>
         </Button>
       </div>
 
       {cssOpen && (
-        <div className="space-y-2 rounded-lg border border-[color:var(--ui-border-subtle)] p-2.5">
+        <div className="space-y-2.5 rounded-lg border border-[color:var(--ui-border-subtle)] p-3">
           <Textarea
             value={cssDraft}
             onChange={(e) => {
@@ -299,20 +286,20 @@ export function ThemeStudioSection({ theme, t }: ThemeStudioSectionProps) {
             }}
             rows={5}
             placeholder={t.cssPlaceholder}
-            className="resize-y font-mono text-[11px]"
+            className="resize-y font-mono text-xs"
           />
-          {cssError && <div className="text-[11px] text-rose-600 dark:text-rose-400">{t.invalidCss}</div>}
-          <div className="flex items-center justify-end gap-1.5">
-            <Button variant="outline" size="xs" onClick={() => void handleCopyCss()}>
+          {cssError && <div className="text-xs text-rose-600 dark:text-rose-400">{t.invalidCss}</div>}
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => void handleCopyCss()}>
               {copied ? (
-                <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <Copy className="size-3" />
+                <Copy className="size-3.5" />
               )}
               <span>{copied ? t.copied : t.copyCss}</span>
             </Button>
-            <Button variant="pillBlue" size="xs" onClick={() => void handleApplyCss()}>
-              <Check className="size-3" />
+            <Button variant="pillBlue" size="sm" onClick={() => void handleApplyCss()}>
+              <Check className="size-3.5" />
               <span>{t.applyCss}</span>
             </Button>
           </div>

@@ -46,6 +46,7 @@ export interface UIMessages {
     safeModeBanner: string;
     refresh: string;
     loadedPluginsLabel: string;
+    gameVersionLabel: string;
     nav: {
       installed: string;
       discover: string;
@@ -81,14 +82,17 @@ export interface UIMessages {
       bannedTag: string;
       enableAria: string;
       disableAria: string;
+      enabledStatus: string;
+      disabledStatus: string;
+      internalNameLabel: string;
+      repoLabel: string;
+      tagsLabel: string;
+      countSummary: string;
     };
     discover: {
       searchPlaceholder: string;
       hideInstalled: string;
       showUnsupported: string;
-      sortDownloads: string;
-      sortUpdated: string;
-      sortName: string;
       install: string;
       installTesting: string;
       installedTag: string;
@@ -96,6 +100,12 @@ export interface UIMessages {
       empty: string;
       repoPage: string;
       downloads: string;
+      updatedAt: string;
+      authorPrefix: string;
+      internalNameLabel: string;
+      repoLabel: string;
+      tagsLabel: string;
+      countSummary: string;
       failedRepos: string;
       retry: string;
       loadingRepos: string;
@@ -163,6 +173,9 @@ export interface UIMessages {
       };
       reposActive: string;
       reposAvailable: string;
+      repoStateSuccess: string;
+      repoStateFail: string;
+      repoStateLoading: string;
       retryRepo: string;
       removeRepo: string;
       removeDevPath: string;
@@ -176,7 +189,10 @@ export interface UIMessages {
       openStyleEditor: string;
       openNotificationPos: string;
       retryMcp: string;
+      mcpRunning: string;
       mcpStopped: string;
+      dtrEmpty: string;
+      dtrDesc: string;
       noSearchResults: string;
       chatGroups: {
         common: string;
@@ -187,8 +203,10 @@ export interface UIMessages {
       };
       items: {
         chatChannelLabel: string;
+        chatChannelDesc: string;
         chatChannelKeywords: string;
         waitForPluginsLabel: string;
+        waitForPluginsDesc: string;
         waitForPluginsKeywords: string;
         welcomeMsgLabel: string;
         welcomeMsgKeywords: string;
@@ -199,12 +217,15 @@ export interface UIMessages {
         dutyChatLabel: string;
         dutyChatKeywords: string;
         marketUploadLabel: string;
+        marketUploadDesc: string;
         marketUploadKeywords: string;
         themeKeywords: string;
         uiScaleLabel: string;
+        uiScaleDesc: string;
         uiScaleReset: string;
         uiScaleKeywords: string;
         uiBackendLabel: string;
+        uiBackendDesc: string;
         uiBackendKeywords: string;
         hideOnUiHideLabel: string;
         hideOnUiHideKeywords: string;
@@ -213,8 +234,10 @@ export interface UIMessages {
         hideOnGposeLabel: string;
         hideOnGposeKeywords: string;
         multiMonitorLabel: string;
+        multiMonitorDesc: string;
         multiMonitorKeywords: string;
         dockingLabel: string;
+        dockingDesc: string;
         dockingKeywords: string;
         reduceMotionsLabel: string;
         reduceMotionsKeywords: string;
@@ -225,10 +248,13 @@ export interface UIMessages {
         gamepadNavLabel: string;
         gamepadNavKeywords: string;
         imeOpacityLabel: string;
+        imeOpacityDesc: string;
         imeOpacityKeywords: string;
         useSoilLabel: string;
+        useSoilDesc: string;
         useSoilKeywords: string;
         allowTestingLabel: string;
+        allowTestingDesc: string;
         allowTestingKeywords: string;
         periodicUpdatesLabel: string;
         periodicUpdatesKeywords: string;
@@ -237,14 +263,19 @@ export interface UIMessages {
         reposKeywords: string;
         devPathsKeywords: string;
         dtrSwapLabel: string;
+        dtrSwapDesc: string;
         dtrSwapKeywords: string;
         devModeLabel: string;
+        devModeDesc: string;
         devModeKeywords: string;
         mcpPortLabel: string;
+        mcpPortDesc: string;
         mcpPortKeywords: string;
         blurStrengthLabel: string;
+        blurStrengthDesc: string;
         blurStrengthKeywords: string;
         reshadeModeLabel: string;
+        reshadeModeDesc: string;
         reshadeModeKeywords: string;
       };
       themeStudio: {
@@ -408,10 +439,15 @@ export interface UIMessages {
     };
     hitch: {
       desc: string;
+      resetDefault: string;
       uiBuilder: string;
+      uiBuilderDesc: string;
       frameworkUpdate: string;
+      frameworkUpdateDesc: string;
       gameNetworkUp: string;
+      gameNetworkUpDesc: string;
       gameNetworkDown: string;
+      gameNetworkDownDesc: string;
     };
     webview: {
       searchPlaceholder: string;
@@ -500,6 +536,7 @@ export const MESSAGES: UIMessages = {
     safeModeBanner: '安全模式已启用，插件加载与安装已暂停。',
     refresh: '刷新',
     loadedPluginsLabel: '已启用插件',
+    gameVersionLabel: '游戏版本',
     nav: {
       installed: '已安装',
       discover: '探索插件',
@@ -535,21 +572,30 @@ export const MESSAGES: UIMessages = {
       bannedTag: '已封禁',
       enableAria: '启用',
       disableAria: '禁用',
+      enabledStatus: '已启用',
+      disabledStatus: '已禁用',
+      internalNameLabel: '内部名称',
+      repoLabel: '来源仓库',
+      tagsLabel: '标签',
+      countSummary: '共{count}个插件',
     },
     discover: {
       searchPlaceholder: '搜索可用插件、作者、简介或标签...',
       hideInstalled: '隐藏已安装',
       showUnsupported: '显示不兼容',
-      sortDownloads: '下载量',
-      sortUpdated: '最近更新',
-      sortName: '名称',
       install: '安装',
       installTesting: '安装测试版',
       installedTag: '已安装',
       unsupportedTag: '不兼容',
       empty: '没有找到匹配的插件。',
       repoPage: '项目主页',
-      downloads: '下载',
+      downloads: '次下载',
+      updatedAt: '更新于',
+      authorPrefix: '作者',
+      internalNameLabel: '内部名称',
+      repoLabel: '来源仓库',
+      tagsLabel: '标签',
+      countSummary: '共{count}个插件',
       failedRepos: '个仓库拉取失败',
       retry: '重试',
       loadingRepos: '正在加载插件仓库目录...',
@@ -617,6 +663,9 @@ export const MESSAGES: UIMessages = {
       },
       reposActive: '已启用',
       reposAvailable: '可用',
+      repoStateSuccess: '正常',
+      repoStateFail: '拉取失败',
+      repoStateLoading: '加载中',
       retryRepo: '重试',
       removeRepo: '移除仓库',
       removeDevPath: '移除路径',
@@ -630,7 +679,10 @@ export const MESSAGES: UIMessages = {
       openStyleEditor: '打开 ImGui 样式编辑器',
       openNotificationPos: '调整通知弹窗位置',
       retryMcp: '重试启动 MCP 服务',
+      mcpRunning: '运行中',
       mcpStopped: '已停止',
+      dtrEmpty: '当前尚未注册任何基本信息栏条目。',
+      dtrDesc: '调整游戏内“基本信息”栏中各插件条目的显示状态与排列顺序。',
       noSearchResults: '没有匹配的设置项。',
       chatGroups: {
         common: '常用',
@@ -641,8 +693,10 @@ export const MESSAGES: UIMessages = {
       },
       items: {
         chatChannelLabel: 'Dalamud 聊天频道',
+        chatChannelDesc: '指定 Dalamud 系统提示与通知输出的默认游戏内聊天频道。',
         chatChannelKeywords: 'Dalamud 聊天频道 Chat',
         waitForPluginsLabel: '游戏加载前等待插件',
+        waitForPluginsDesc: '启动游戏进入标题画面前先等待所有已启用插件完成初始化。',
         waitForPluginsKeywords: '游戏加载前等待插件 wait',
         welcomeMsgLabel: '发送 Dalamud 欢迎消息',
         welcomeMsgKeywords: '欢迎消息 welcome',
@@ -653,22 +707,27 @@ export const MESSAGES: UIMessages = {
         dutyChatLabel: '进入副本时发送聊天栏消息',
         dutyChatKeywords: '进入副本聊天消息 duty',
         marketUploadLabel: '匿名上传市场板数据 (Universalis)',
+        marketUploadDesc: '浏览游戏内市场板时自动匿名上报物价数据至 Universalis。',
         marketUploadKeywords: '匿名上传市场数据 Universalis',
         themeKeywords: '主题 颜色 圆角 模糊 theme accent css imgui',
         uiScaleLabel: '全局界面与字体缩放比例',
+        uiScaleDesc: '同时作用于 ImGui 与 WebUI，支持拖动滑块或直接输入精确百分比。',
         uiScaleReset: '重置为 100%',
         uiScaleKeywords: '全局字体缩放 scale',
         uiBackendLabel: '内置界面模式',
+        uiBackendDesc: '切换 Dalamud 内置窗口的渲染方式，也可在聊天栏使用命令切换。',
         uiBackendKeywords: '内置界面模式 经典 ImGui WebUI legacy',
-        hideOnUiHideLabel: '游戏界面隐藏时隐藏插件 UI',
-        hideOnUiHideKeywords: '界面隐藏时隐藏插件 UI hide',
-        hideOnCutsceneLabel: '过场动画期间隐藏插件 UI',
-        hideOnCutsceneKeywords: '过场动画隐藏 cutscene',
-        hideOnGposeLabel: '探索模式 (GPose) 下隐藏插件 UI',
-        hideOnGposeKeywords: 'GPose 隐藏拍照',
+        hideOnUiHideLabel: '游戏界面隐藏时隐藏插件界面',
+        hideOnUiHideKeywords: '界面隐藏时隐藏插件界面 UI hide',
+        hideOnCutsceneLabel: '过场动画期间隐藏插件界面',
+        hideOnCutsceneKeywords: '过场动画隐藏插件界面 cutscene',
+        hideOnGposeLabel: '集体动作模式下隐藏插件界面',
+        hideOnGposeKeywords: '集体动作 GPose 隐藏拍照 插件界面',
         multiMonitorLabel: '启用多显示器窗口拖拽',
+        multiMonitorDesc: '允许将 ImGui 插件窗口拖出游戏主窗口范围至其他显示器。',
         multiMonitorKeywords: '多显示器视口 multi-monitor',
         dockingLabel: '启用 ImGui 窗口停靠',
+        dockingDesc: '允许将多个 ImGui 窗口吸附合并到同一停靠区域内。',
         dockingKeywords: '窗口停靠合并 docking',
         reduceMotionsLabel: '减少界面动效',
         reduceMotionsKeywords: '减少动效 motion',
@@ -679,10 +738,13 @@ export const MESSAGES: UIMessages = {
         gamepadNavLabel: '使用手柄控制插件界面',
         gamepadNavKeywords: '手柄控制插件 gamepad',
         imeOpacityLabel: 'CJK 输入法指示器透明度',
+        imeOpacityDesc: '调整游戏内中文/日文/韩文输入法状态浮窗的不透明度。',
         imeOpacityKeywords: '输入法状态指示器 IME',
         useSoilLabel: '优先使用插件库分类',
+        useSoilDesc: '启用基于仓库源的插件分类与展示逻辑。',
         useSoilKeywords: '使用库分类 Soil',
         allowTestingLabel: '允许接收选定插件的测试版本',
+        allowTestingDesc: '开启后可在插件详情中为单个插件单独选择安装测试版。',
         allowTestingKeywords: '接收测试版本 testing',
         periodicUpdatesLabel: '定时后台检查插件更新',
         periodicUpdatesKeywords: '定时检查更新',
@@ -691,14 +753,19 @@ export const MESSAGES: UIMessages = {
         reposKeywords: '自定义插件仓库 repo',
         devPathsKeywords: '本地开发插件路径 dev',
         dtrSwapLabel: '反转“基本信息”栏排列方向',
+        dtrSwapDesc: '切换游戏内基本信息栏条目的左右扩展排列顺序。',
         dtrSwapKeywords: '翻转信息栏顺序 DTR',
         devModeLabel: '开发者模式（需重启）',
+        devModeDesc: '开启后解锁开发者菜单栏、性能分析与插件热重载等工具。',
         devModeKeywords: '开发者模式 devMode',
         mcpPortLabel: 'MCP 调试服务器端口',
+        mcpPortDesc: '设置本地 MCP 服务监听端口（填 0 表示禁用），保存后立即生效。',
         mcpPortKeywords: 'MCP 调试服务器端口',
         blurStrengthLabel: '窗口毛玻璃效果强度系数',
+        blurStrengthDesc: '调整窗口背景模糊渲染强度，0 表示关闭背景模糊。',
         blurStrengthKeywords: '毛玻璃效果强度 blur',
         reshadeModeLabel: 'ReShade 处理模式（重启生效）',
+        reshadeModeDesc: '控制 Dalamud 界面与 ReShade 后处理滤镜的叠加渲染顺序。',
         reshadeModeKeywords: 'ReShade 处理模式',
       },
       themeStudio: {
@@ -861,11 +928,16 @@ export const MESSAGES: UIMessages = {
       parent: '父节点',
     },
     hitch: {
-      desc: '配置主线程与网络包处理的卡顿警告阈值（毫秒），超过阈值将在日志中记录诊断信息。',
+      desc: '配置主线程与网络包处理的卡顿警告阈值（毫秒），超过阈值将在日志中记录诊断信息。支持拖动滑块或直接输入精确数值。',
+      resetDefault: '重置为 50 ms',
       uiBuilder: 'UiBuilder 绘制阈值',
+      uiBuilderDesc: '单帧插件界面绘制耗时超过此值时记录警告。',
       frameworkUpdate: 'Framework 更新阈值',
+      frameworkUpdateDesc: '单帧游戏主循环回调耗时超过此值时记录警告。',
       gameNetworkUp: '上行网络处理阈值',
+      gameNetworkUpDesc: '客户端发送网络包钩子处理耗时超过此值时记录警告。',
       gameNetworkDown: '下行网络处理阈值',
+      gameNetworkDownDesc: '客户端接收网络包钩子处理耗时超过此值时记录警告。',
     },
     webview: {
       searchPlaceholder: '搜索 WebView 窗口名称...',

@@ -144,22 +144,22 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
   ];
 
   return (
-    <div className="pointer-events-none relative flex h-full w-full flex-col select-none text-xs">
+    <div className="pointer-events-none relative flex h-full w-full flex-col overflow-hidden select-none text-xs">
       <Surface
         material="acrylic"
         blur={3.0}
         noise={0.08}
-        blurRounding={10}
+        blurRounding={0}
         data-dalamud-interactive=""
         className={cn(
-          'pointer-events-auto mx-1 mt-1 flex h-8 shrink-0 items-center justify-between gap-2.5',
-          'rounded-[10px] border border-[color:var(--ui-border)] bg-[color:var(--ui-surface-popover)]/85',
-          'px-2.5 shadow-md',
+          'pointer-events-auto flex h-8 w-full max-w-full shrink-0 items-center justify-between gap-2 overflow-hidden',
+          'rounded-none border-x-0 border-t-0 border-b border-[color:var(--ui-border)]',
+          'bg-[color:var(--ui-surface-popover)]/92 px-2.5 shadow-sm',
         )}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex min-w-0 items-center gap-0.5">
+        <div className="flex min-w-0 shrink items-center gap-0.5 overflow-hidden">
           {menus.map((item) => {
             const active = openMenu === item.key;
             return (
@@ -172,12 +172,11 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
                 data-dalamud-interactive=""
                 onClick={() => toggleMenu(item.key)}
                 className={cn(
-                  'flex h-6 cursor-pointer items-center gap-1 rounded-md px-2.5 text-xs',
-                  'font-medium leading-none transition-colors focus-visible:outline-none',
-                  'focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
+                  'flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-xs',
+                  'font-medium leading-none transition-colors',
                   active
                     ? 'bg-[color:var(--ui-accent-soft)] text-[color:var(--ui-text)]'
-                    : 'text-[color:var(--ui-text)]/85 hover:bg-[color:var(--ui-surface-card-hover)] ' +
+                    : 'text-[color:var(--ui-text)]/88 hover:bg-[color:var(--ui-surface-card-hover)] ' +
                         'hover:text-[color:var(--ui-text)]',
                 )}
               >
@@ -188,38 +187,38 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
           })}
 
           {state?.gameUiHidden && (
-            <Badge variant="destructive" className="ml-1.5 text-[10px]">
+            <Badge variant="destructive" className="ml-1 shrink-0 text-xs">
               {t.status.uiHidden}
             </Badge>
           )}
           {state?.safeMode && (
-            <Badge variant="destructive" className="ml-1 text-[10px]">
+            <Badge variant="destructive" className="ml-1 shrink-0 text-xs">
               {t.status.safeMode}
             </Badge>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5 text-xs leading-none text-[color:var(--ui-text)]/85">
-          {!state && <Skeleton className="h-3.5 w-44 rounded" />}
+        <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs leading-none text-[color:var(--ui-text)]/88">
+          {!state && <Skeleton className="h-3.5 w-36 rounded" />}
           {state?.showDevBarInfo && (
-            <div className="flex items-center gap-2.5">
-              <span className="hidden lg:inline font-mono font-semibold text-[color:var(--ui-accent)]">
+            <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+              <span className="hidden xl:inline truncate font-mono font-semibold text-[color:var(--ui-accent)]">
                 {state.branch}
               </span>
-              <span className="hidden xl:inline font-mono text-[color:var(--ui-text-muted)]">
+              <span className="hidden 2xl:inline truncate font-mono text-[color:var(--ui-text-muted)]">
                 {state.version}
               </span>
-              <span className="hidden md:inline font-mono tabular-nums text-[color:var(--ui-text-muted)]">
+              <span className="hidden lg:inline font-mono tabular-nums text-[color:var(--ui-text-muted)]">
                 #{String(state.frameCount).padStart(6, '0')}
               </span>
-              <span className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+              <span className="shrink-0 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                 {Math.round(state.fps)} fps
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="hidden sm:inline-flex shrink-0 items-center gap-1">
                 <span className="font-sans text-[color:var(--ui-text-muted)]">{t.status.memory}:</span>
                 <span className="font-mono tabular-nums">{state.managedMemoryText}</span>
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1">
+              <span className="hidden md:inline-flex shrink-0 items-center gap-1">
                 <span className="font-sans text-[color:var(--ui-text-muted)]">{t.status.vram}:</span>
                 <span className="font-mono tabular-nums">{state.videoMemoryText}</span>
               </span>
@@ -232,7 +231,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
               size="icon"
               aria-label={t.actions.hideBar}
               onClick={() => void invokeSafe('devbar.hide')}
-              className="hover:bg-rose-500/20 hover:text-rose-600 dark:hover:text-rose-400"
+              className="h-6 w-6 shrink-0 hover:bg-rose-500/20 hover:text-rose-600 dark:hover:text-rose-400"
             >
               <X className="size-3.5" />
             </Button>
@@ -254,7 +253,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             style={{ left: menuLeft, transformOrigin: 'top left' }}
-            className="pointer-events-none absolute top-10 z-20"
+            className="pointer-events-none absolute top-9 z-20"
           >
             <Surface
               material="gaussian"
