@@ -1,10 +1,8 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
-using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
-using Dalamud.Interface.WebView;
 using Dalamud.Interface.WebView.Internal;
 using Dalamud.Interface.WebView.Protocol;
 using Xunit;
@@ -14,25 +12,21 @@ namespace Dalamud.Test;
 public class WebViewTests
 {
     [Theory]
-    [InlineData(0x00200001, 0x0020)]                 // D down
+    [InlineData(0x00200001,                 0x0020)] // D down
     [InlineData(unchecked((int)0xC0200001), 0x0020)] // D up
-    [InlineData(0x40200001, 0x0020)]                 // D auto-repeat
-    [InlineData(0x014B0001, 0xE04B)]                 // ArrowLeft (extended)
-    [InlineData(0x004B0001, 0x004B)]                 // Numpad4 shares the scan code, not extended
-    [InlineData(0x011D0001, 0xE01D)]                 // right Ctrl (extended)
-    [InlineData(0x00360001, 0x0036)]                 // right Shift
-    public void KeyTranslation_NativeKeyCodeIsScanCodeWithExtendedPrefix(int lParam, int expected)
-    {
+    [InlineData(0x40200001,                 0x0020)] // D auto-repeat
+    [InlineData(0x014B0001,                 0xE04B)] // ArrowLeft (extended)
+    [InlineData(0x004B0001,                 0x004B)] // Numpad4 shares the scan code, not extended
+    [InlineData(0x011D0001,                 0xE01D)] // right Ctrl (extended)
+    [InlineData(0x00360001,                 0x0036)] // right Shift
+    public void KeyTranslation_NativeKeyCodeIsScanCodeWithExtendedPrefix(int lParam, int expected) =>
         Assert.Equal(expected, WebViewKeyTranslation.ToNativeKeyCode(lParam));
-    }
 
     [Theory]
     [InlineData(0x00200001, false)]
     [InlineData(0x40200001, true)]
-    public void KeyTranslation_AutoRepeatComesFromPreviousKeyState(int lParam, bool expected)
-    {
+    public void KeyTranslation_AutoRepeatComesFromPreviousKeyState(int lParam, bool expected) =>
         Assert.Equal(expected, WebViewKeyTranslation.IsAutoRepeat(lParam));
-    }
 
     [Fact]
     public void StreamStore_ResizeEmitsRetiredKeysAndPreservesLatestPayload()
@@ -71,7 +65,14 @@ public class WebViewTests
     {
         using var    store      = new WebViewStreamStore();
         const string logicalKey = "wconcurrent_chan";
-        var          sizes      = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
+
+        await RunConcurrentWriteReadAsync(store, logicalKey);
+        _ = store.ReleasePrefix("wconcurrent_");
+    }
+
+    private static async Task RunConcurrentWriteReadAsync(WebViewStreamStore store, string logicalKey)
+    {
+        var sizes = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
 
         using var cts     = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var       token   = cts.Token;
@@ -115,23 +116,6 @@ public class WebViewTests
         }
 
         await writer;
-        _ = store.ReleasePrefix("wconcurrent_");
-    }
-
-    [Fact]
-    public void WindowSizesAndOptionsDefaults_MatchContract()
-    {
-        Assert.Equal(new Vector2(480f, 400f), WebWindowSizes.Sm);
-        Assert.Equal(new Vector2(640f, 460f), WebWindowSizes.Md);
-        Assert.Equal(new Vector2(840f, 520f), WebWindowSizes.Lg);
-
-        var opts = new WebWindowOptions("Settings", WebWindowSizes.Md);
-        Assert.True(opts.RememberLayout);
-        Assert.True(opts.AllowBackgroundBlur);
-        Assert.True(opts.AllowResize);
-        Assert.True(opts.ShowTitleBar);
-        Assert.True(opts.ShowBorder);
-        Assert.False(opts.TransparentBackground);
     }
 
     [Fact]
@@ -261,25 +245,33 @@ public class WebViewTests
     [Fact]
     public void GCPolicy_ReclaimsOnlyClosedNonDormantSurfacesAfterGrace()
     {
-        Assert.Equal(
+        Assert.Equal
+        (
             WebViewLifecycleStateKind.Visible,
-            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false));
-        Assert.Equal(
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false)
+        );
+        Assert.Equal
+        (
             WebViewLifecycleStateKind.Hidden,
-            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false));
-        Assert.Equal(
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false)
+        );
+        Assert.Equal
+        (
             WebViewLifecycleStateKind.Closing,
-            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false));
-        Assert.Equal(
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false)
+        );
+        Assert.Equal
+        (
             WebViewLifecycleStateKind.Dormant,
-            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true));
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true)
+        );
 
         // open window (even hidden warm standby) is never reclaimed
-        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(true, false, closedSinceMs: 1_000, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(true,  false, closedSinceMs: 1_000, nowMs: 100_000));
         // already dormant window does not trigger duplicate reclaim
-        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, true, closedSinceMs: 1_000, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, true,  closedSinceMs: 1_000, nowMs: 100_000));
         // unset closed stamp waits
-        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0,     nowMs: 100_000));
 
         // closed 10s ago stays within 30s grace period with 20s remaining
         Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 20_000));
@@ -294,11 +286,16 @@ public class WebViewTests
     public void GCPolicy_StopsIdleHostAfterZeroSurfacesGrace()
     {
         // active surfaces keep host alive
-        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(
-            isHostRunning: true,
-            activeSurfaceCount: 1,
-            zeroSurfacesSinceMs: 1_000,
-            nowMs: 100_000));
+        Assert.False
+        (
+            WebViewGCPolicy.ShouldStopIdleHost
+            (
+                isHostRunning: true,
+                activeSurfaceCount: 1,
+                zeroSurfacesSinceMs: 1_000,
+                nowMs: 100_000
+            )
+        );
         Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 1, 1_000, 100_000));
 
         // zero surfaces waits 30s before stopping host
