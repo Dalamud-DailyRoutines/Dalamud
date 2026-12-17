@@ -64,6 +64,18 @@
   padding: 0.55rem 0.85rem !important;
 }
 
+/* Keep the transparent hit region at full size while folded. Only the header owns chrome. */
+[data-dalamud-window]:has(> #collapsedPass) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+[data-dalamud-window]:has(> #collapsedPass) > [data-dalamud-drag] {
+  border-radius: var(--ui-radius-shell) !important;
+  box-shadow: inset 0 0 0 1px var(--ui-border);
+  border-bottom-color: transparent !important;
+}
+
 [data-dalamud-window] > [data-dalamud-drag] span {
   font-size: 0.9375rem;
 }
