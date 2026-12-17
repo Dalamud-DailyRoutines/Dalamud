@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Numerics;
 using System.Text.Json;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
@@ -23,7 +22,7 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Dalamud.Interface.WebView.Internal;
 
 /// <summary>
-/// Process-wide WebView host living strictly in Dalamud's default ALC.
+///     Process-wide WebView host living strictly in Dalamud's default ALC.
 /// </summary>
 [ServiceManager.EarlyLoadedService]
 internal sealed class WebViewManager : IInternalDisposableService
@@ -50,15 +49,15 @@ internal sealed class WebViewManager : IInternalDisposableService
     private long                 lastThemeSyncTs;
     private long                 themeSyncVersion;
     private long                 appliedThemeVersion = -1;
-    private string               lastThemeSig = string.Empty;
-    private float                lastThemeScale = 1f;
-    private float                lastThemeFontSize = 13f;
+    private string               lastThemeSig        = string.Empty;
+    private float                lastThemeScale      = 1f;
+    private float                lastThemeFontSize   = 13f;
     private object?              latestThemePayload;
     private bool                 initialImGuiThemeSynced;
     private bool                 disposed;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="WebViewManager"/> class.
+    ///     Initializes a new instance of the <see cref="WebViewManager" /> class.
     /// </summary>
     /// <param name="dalamud">Core Dalamud instance for config/runtime path lookup.</param>
     /// <param name="wndProcHookManager">WndProc hook manager for IME and key routing.</param>
@@ -80,67 +79,67 @@ internal sealed class WebViewManager : IInternalDisposableService
         var configRoot   = Path.GetDirectoryName(dalamud.StartInfo.ConfigurationPath)      ?? dalamud.StartInfo.TempDirectory    ?? Path.GetTempPath();
         var loaderFolder = Path.GetDirectoryName(typeof(WebViewManager).Assembly.Location) ?? dalamud.StartInfo.WorkingDirectory ?? string.Empty;
 
-        this.cefClient                     =  new WebViewCEFClient(configRoot, loaderFolder);
-        this.wndProcHookManager.PreWndProc += this.OnPreWndProc;
-        this.ime.SetExternalTargetProvider(() => this.ActiveIMETarget);
+        cefClient                          =  new WebViewCEFClient(configRoot, loaderFolder);
+        this.wndProcHookManager.PreWndProc += OnPreWndProc;
+        this.ime.SetExternalTargetProvider(() => ActiveIMETarget);
     }
 
     /// <summary>Gets the active external IME target when a WebView owns input focus.</summary>
     public IExternalIMETarget? ActiveIMETarget =>
-        !this.disposed && this.focusedInGameWindow is { WantsTextInput: true } win ?
+        !disposed && focusedInGameWindow is { WantsTextInput: true } win ?
             win :
             null;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     void IInternalDisposableService.DisposeService()
     {
-        if (this.disposed)
+        if (disposed)
             return;
 
-        this.disposed = true;
-        this.ime.SetExternalTargetProvider(null);
-        this.wndProcHookManager.PreWndProc -= this.OnPreWndProc;
-        this.focusedInGameWindow           =  null;
+        disposed = true;
+        ime.SetExternalTargetProvider(null);
+        wndProcHookManager.PreWndProc -= OnPreWndProc;
+        focusedInGameWindow           =  null;
 
         List<IDisposable> toDispose;
 
-        lock (this.objectsLock)
+        lock (objectsLock)
         {
-            toDispose = [.. this.inGameWindows];
-            this.inGameWindows.Clear();
+            toDispose = [.. inGameWindows];
+            inGameWindows.Clear();
         }
 
         foreach (var item in toDispose)
             item.Dispose();
 
-        this.cefClient.Dispose();
-        this.streamStore.Dispose();
-        this.virtualHostRegistry.Clear();
+        cefClient.Dispose();
+        streamStore.Dispose();
+        virtualHostRegistry.Clear();
     }
 
     /// <summary>
-    /// Resolves capabilities for the CEF backend.
+    ///     Resolves capabilities for the CEF backend.
     /// </summary>
     /// <returns>Capabilities record describing the CEF backend.</returns>
     public WebViewBackendCapabilities GetCapabilities()
     {
-        var cefAvailable = this.cefClient.IsRuntimeAvailable;
+        var cefAvailable = cefClient.IsRuntimeAvailable;
         return new WebViewBackendCapabilities
         (
-            IsCEFRuntimeInstalled: cefAvailable,
-            SupportsDX11ZeroCopy: cefAvailable,
-            SupportsImGuiZOrder: true
+            cefAvailable,
+            cefAvailable,
+            true
         );
     }
 
     /// <summary>
-    /// Creates a Dalamud-managed WebView window using the CEF off-screen DX11 backend.
+    ///     Creates a Dalamud-managed WebView window using the CEF off-screen DX11 backend.
     /// </summary>
     /// <param name="options">Window options and initial bounds.</param>
     /// <param name="onDisposed">Optional callback invoked when the resource is disposed.</param>
     /// <param name="uiBuilderProvider">Optional provider for the owning plugin's UiBuilder visibility rules.</param>
     /// <param name="pluginScopeId">Optional plugin scope identifier to disambiguate window IDs across plugins.</param>
-    /// <returns>A new <see cref="IWebWindow"/> handle.</returns>
+    /// <returns>A new <see cref="IWebWindow" /> handle.</returns>
     public IWebWindow CreateWindow
     (
         WebWindowOptions     options,
@@ -149,9 +148,9 @@ internal sealed class WebViewManager : IInternalDisposableService
         string?              pluginScopeId     = null
     )
     {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
+        ObjectDisposedException.ThrowIf(disposed, this);
 
-        if (!this.cefClient.IsRuntimeAvailable)
+        if (!cefClient.IsRuntimeAvailable)
         {
             const string msg = "Dalamud CEF WebView runtime is not installed. "                                  +
                                @"Expected cefhost\Dalamud.CEFHost.exe and webRuntimes\cef\<version>\libcef.dll " +
@@ -164,17 +163,19 @@ internal sealed class WebViewManager : IInternalDisposableService
                                 options :
                                 options with { Title = ScopeWindowTitle(options.Title, pluginScopeId) };
 
-        var handleDisposed = this.CombineDisposeTracker(onDisposed);
-        this.SyncCEFFrameRateWithGame(force: true);
+        var handleDisposed = CombineDisposeTracker(onDisposed);
+        SyncCEFFrameRateWithGame(force: true);
 
-        var width   = Math.Max(200, (int)MathF.Round(scopedOptions.InitialSize.X));
-        var height  = Math.Max(120, (int)MathF.Round(scopedOptions.InitialSize.Y));
-        var surface = new WebViewCEFSurface(
-            this.cefClient,
+        var width  = Math.Max(200, (int)MathF.Round(scopedOptions.InitialSize.X));
+        var height = Math.Max(120, (int)MathF.Round(scopedOptions.InitialSize.Y));
+        var surface = new WebViewCEFSurface
+        (
+            cefClient,
             width,
             height,
             scopedOptions.BackgroundColorRgba,
-            startMaterialized: false);
+            startMaterialized: false
+        );
 
         WebViewInGameWindow inGame;
 
@@ -183,16 +184,16 @@ internal sealed class WebViewManager : IInternalDisposableService
             inGame = new WebViewInGameWindow
             (
                 surface,
-                this.windowSystem,
-                this.windowSystemLock,
+                windowSystem,
+                windowSystemLock,
                 scopedOptions,
                 handleDisposed,
-                this.OnWindowFocusCleared,
+                OnWindowFocusCleared,
                 uiBuilderProvider,
-                this.streamStore,
-                this.ReleaseCEFStream,
-                this.GetOrBuildThemePayload(),
-                this.virtualHostRegistry
+                streamStore,
+                ReleaseCEFStream,
+                GetOrBuildThemePayload(),
+                virtualHostRegistry
             );
         }
         catch
@@ -201,32 +202,35 @@ internal sealed class WebViewManager : IInternalDisposableService
             throw;
         }
 
-        inGame.GlobalThemeProvider = this.GetOrBuildThemePayload;
+        inGame.GlobalThemeProvider = GetOrBuildThemePayload;
 
-        lock (this.objectsLock)
-            this.inGameWindows.Add(inGame);
+        lock (objectsLock)
+        {
+            inGameWindows.Add(inGame);
+        }
+
         return inGame;
     }
 
     internal void NotifyThemeChanged()
     {
-        Interlocked.Increment(ref this.themeSyncVersion);
-        Volatile.Write(ref this.lastThemeSyncTs, 0);
+        Interlocked.Increment(ref themeSyncVersion);
+        Volatile.Write(ref lastThemeSyncTs, 0);
     }
 
     private object GetOrBuildThemePayload()
     {
-        var existing = Volatile.Read(ref this.latestThemePayload);
+        var existing = Volatile.Read(ref latestThemePayload);
         if (existing is not null)
             return existing;
 
-        var config   = Service<DalamudConfiguration>.GetNullable();
-        var theme    = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
+        var config = Service<DalamudConfiguration>.GetNullable();
+        var theme  = (config?.WebUITheme ?? WebUIThemeConfig.CreatePreset(WebUIThemeConfig.PresetDefault)).Clone();
         theme.Normalize();
-        var scale    = Volatile.Read(ref this.lastThemeScale);
-        var fontSize = Volatile.Read(ref this.lastThemeFontSize);
+        var scale    = Volatile.Read(ref lastThemeScale);
+        var fontSize = Volatile.Read(ref lastThemeFontSize);
         var payload  = theme.BuildRuntimePayload(scale, fontSize);
-        Volatile.Write(ref this.latestThemePayload, payload);
+        Volatile.Write(ref latestThemePayload, payload);
         return payload;
     }
 
@@ -248,46 +252,49 @@ internal sealed class WebViewManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Releases a window previously registered with this manager.
+    ///     Releases a window previously registered with this manager.
     /// </summary>
     /// <param name="resource">Managed WebView handle to dispose and untrack.</param>
     public void ReleaseResource(IDisposable resource)
     {
-        this.UntrackResource(resource);
+        UntrackResource(resource);
         resource.Dispose();
     }
 
     internal void UntrackResource(IDisposable resource)
     {
-        lock (this.objectsLock)
+        lock (objectsLock)
         {
             if (resource is WebViewInGameWindow inGame)
             {
-                if (ReferenceEquals(this.focusedInGameWindow, inGame))
-                    this.focusedInGameWindow = null;
-                this.inGameWindows.Remove(inGame);
+                if (ReferenceEquals(focusedInGameWindow, inGame))
+                    focusedInGameWindow = null;
+                inGameWindows.Remove(inGame);
             }
         }
     }
 
     private Action<IDisposable> CombineDisposeTracker(Action<IDisposable>? onDisposed) =>
         onDisposed is null ?
-            this.UntrackResource :
+            UntrackResource :
             r =>
             {
-                this.UntrackResource(r);
+                UntrackResource(r);
                 onDisposed(r);
             };
 
     /// <summary>
-    /// Returns a JSON snapshot of active WebView windows, memory, and render telemetry.
+    ///     Returns a JSON snapshot of active WebView windows, memory, and render telemetry.
     /// </summary>
     /// <returns>Serialized JSON diagnostics payload.</returns>
     public string GetDiagnosticsSnapshot()
     {
         WebViewInGameWindow[] inGameSnapshot;
-        lock (this.objectsLock)
-            inGameSnapshot = [.. this.inGameWindows];
+
+        lock (objectsLock)
+        {
+            inGameSnapshot = [.. inGameWindows];
+        }
 
         var surfaces = new List<object>(inGameSnapshot.Length);
         foreach (var win in inGameSnapshot)
@@ -302,10 +309,10 @@ internal sealed class WebViewManager : IInternalDisposableService
         (
             new
             {
-                cefRuntimeInstalled = this.cefClient.IsRuntimeAvailable,
-                cefHostRunning      = this.cefClient.IsHostRunning,
-                activeSurfaceCount  = this.cefClient.ActiveSurfaceCount,
-                targetFrameRate     = this.cefClient.TargetFrameRate,
+                cefRuntimeInstalled = cefClient.IsRuntimeAvailable,
+                cefHostRunning      = cefClient.IsHostRunning,
+                activeSurfaceCount  = cefClient.ActiveSurfaceCount,
+                targetFrameRate     = cefClient.TargetFrameRate,
                 ffxivWorkingSetMb   = wsMb,
                 ffxivPrivateMb      = privMb,
                 managedGcMb         = gcMb,
@@ -338,14 +345,17 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     internal void CollectIdleSurfaces(bool includeGracePeriod = false)
     {
-        if (this.disposed)
+        if (disposed)
             return;
 
         WebViewInGameWindow[] windowsSnapshot;
-        lock (this.objectsLock)
-            windowsSnapshot = [.. this.inGameWindows];
 
-        var nowMs = Math.Max(1L, Environment.TickCount64);
+        lock (objectsLock)
+        {
+            windowsSnapshot = [.. inGameWindows];
+        }
+
+        var nowMs             = Math.Max(1L, Environment.TickCount64);
         var reclaimedSurfaces = 0;
 
         foreach (var win in windowsSnapshot)
@@ -360,54 +370,59 @@ internal sealed class WebViewManager : IInternalDisposableService
                 }
             }
             else if (win.TryReclaimIfExpired(nowMs, WebViewGCPolicy.DefaultSurfaceGraceMs))
-            {
                 reclaimedSurfaces++;
-            }
         }
 
         if (reclaimedSurfaces > 0)
         {
-            Log.Debug(
+            Log.Debug
+            (
                 "[WebViewManager] Reclaimed {Count} idle WebView surface(s) (force={Force})",
                 reclaimedSurfaces,
-                includeGracePeriod);
+                includeGracePeriod
+            );
         }
 
-        if (this.cefClient.HasActiveSurfaces || !this.cefClient.IsHostRunning)
+        if (cefClient.HasActiveSurfaces || !cefClient.IsHostRunning)
         {
-            Interlocked.Exchange(ref this.zeroSurfacesSinceMs, 0);
+            Interlocked.Exchange(ref zeroSurfacesSinceMs, 0);
             return;
         }
 
         if (includeGracePeriod)
         {
-            Interlocked.Exchange(ref this.zeroSurfacesSinceMs, 0);
-            _ = this.cefClient.StopHostIfIdle();
+            Interlocked.Exchange(ref zeroSurfacesSinceMs, 0);
+            _ = cefClient.StopHostIfIdle();
             return;
         }
 
-        _ = Interlocked.CompareExchange(ref this.zeroSurfacesSinceMs, nowMs, 0);
-        var zeroSince = Interlocked.Read(ref this.zeroSurfacesSinceMs);
-        if (WebViewGCPolicy.ShouldStopIdleHost(
-                this.cefClient.IsHostRunning,
-                this.cefClient.ActiveSurfaceCount,
+        _ = Interlocked.CompareExchange(ref zeroSurfacesSinceMs, nowMs, 0);
+        var zeroSince = Interlocked.Read(ref zeroSurfacesSinceMs);
+
+        if (WebViewGCPolicy.ShouldStopIdleHost
+            (
+                cefClient.IsHostRunning,
+                cefClient.ActiveSurfaceCount,
                 zeroSince,
-                nowMs,
-                WebViewGCPolicy.DefaultHostGraceMs))
+                nowMs
+            ))
         {
-            if (this.cefClient.StopHostIfIdle())
-                Interlocked.Exchange(ref this.zeroSurfacesSinceMs, 0);
+            if (cefClient.StopHostIfIdle())
+                Interlocked.Exchange(ref zeroSurfacesSinceMs, 0);
         }
     }
 
     internal bool ReclaimWindowBySurfaceId(string surfaceId)
     {
-        if (this.disposed || string.IsNullOrWhiteSpace(surfaceId))
+        if (disposed || string.IsNullOrWhiteSpace(surfaceId))
             return false;
 
         WebViewInGameWindow[] windowsSnapshot;
-        lock (this.objectsLock)
-            windowsSnapshot = [.. this.inGameWindows];
+
+        lock (objectsLock)
+        {
+            windowsSnapshot = [.. inGameWindows];
+        }
 
         foreach (var win in windowsSnapshot)
         {
@@ -421,10 +436,10 @@ internal sealed class WebViewManager : IInternalDisposableService
             if (!win.IsDormant)
                 return false;
 
-            if (!this.cefClient.HasActiveSurfaces && this.cefClient.IsHostRunning)
+            if (!cefClient.HasActiveSurfaces && cefClient.IsHostRunning)
             {
                 var nowMs = Math.Max(1L, Environment.TickCount64);
-                _ = Interlocked.CompareExchange(ref this.zeroSurfacesSinceMs, nowMs, 0);
+                _ = Interlocked.CompareExchange(ref zeroSurfacesSinceMs, nowMs, 0);
             }
 
             return true;
@@ -436,69 +451,82 @@ internal sealed class WebViewManager : IInternalDisposableService
     internal WebViewGCSnapshot CaptureGCSnapshot()
     {
         WebViewInGameWindow[] windowsSnapshot;
-        lock (this.objectsLock)
-            windowsSnapshot = [.. this.inGameWindows];
+
+        lock (objectsLock)
+        {
+            windowsSnapshot = [.. inGameWindows];
+        }
 
         var nowMs       = Math.Max(1L, Environment.TickCount64);
-        var hostRunning = this.cefClient.IsHostRunning;
-        var activeCount = this.cefClient.ActiveSurfaceCount;
-        var zeroSince   = Interlocked.Read(ref this.zeroSurfacesSinceMs);
-        var hostRemMs   = WebViewGCPolicy.RemainingHostGraceMs(
+        var hostRunning = cefClient.IsHostRunning;
+        var activeCount = cefClient.ActiveSurfaceCount;
+        var zeroSince   = Interlocked.Read(ref zeroSurfacesSinceMs);
+        var hostRemMs = WebViewGCPolicy.RemainingHostGraceMs
+        (
             hostRunning,
             activeCount,
             zeroSince,
-            nowMs,
-            WebViewGCPolicy.DefaultHostGraceMs);
+            nowMs
+        );
 
         var rows = new List<WebViewGCWindowSnapshot>(windowsSnapshot.Length);
+
         foreach (var win in windowsSnapshot)
         {
             var isOpen    = win.IsOpen;
             var isHidden  = win.IsHidden;
             var isDormant = win.IsDormant;
             var stateKind = WebViewGCPolicy.ClassifyWindowState(isOpen, isHidden, isDormant);
-            var remMs     = WebViewGCPolicy.RemainingSurfaceGraceMs(
+            var remMs = WebViewGCPolicy.RemainingSurfaceGraceMs
+            (
                 isOpen,
                 isDormant,
                 win.ClosedSinceMs,
-                nowMs,
-                WebViewGCPolicy.DefaultSurfaceGraceMs);
+                nowMs
+            );
 
             var surface = win.Surface;
             var size    = surface.Size;
-            rows.Add(new WebViewGCWindowSnapshot(
-                SurfaceId: surface.SurfaceId,
-                Title: StripImGuiIdSuffix(win.WindowName),
-                State: stateKind.ToString().ToLowerInvariant(),
-                IsOpen: isOpen,
-                IsHidden: isHidden,
-                IsVisible: win.IsVisible,
-                IsDormant: isDormant,
-                GCRemainingMs: remMs,
-                Width: (int)size.X,
-                Height: (int)size.Y,
-                CapturedFrames: surface.CapturedFrames,
-                LastCopyMs: Math.Round(surface.LastCaptureMs, 2)));
+            rows.Add
+            (
+                new WebViewGCWindowSnapshot
+                (
+                    surface.SurfaceId,
+                    StripImGuiIdSuffix(win.WindowName),
+                    stateKind.ToString().ToLowerInvariant(),
+                    isOpen,
+                    isHidden,
+                    win.IsVisible,
+                    isDormant,
+                    remMs,
+                    (int)size.X,
+                    (int)size.Y,
+                    surface.CapturedFrames,
+                    Math.Round(surface.LastCaptureMs, 2)
+                )
+            );
         }
 
-        return new WebViewGCSnapshot(
-            HostRunning: hostRunning,
-            ActiveSurfaceCount: activeCount,
-            HostIdleRemainingMs: hostRemMs,
-            SurfaceGraceMs: WebViewGCPolicy.DefaultSurfaceGraceMs,
-            HostGraceMs: WebViewGCPolicy.DefaultHostGraceMs,
-            Windows: rows);
+        return new WebViewGCSnapshot
+        (
+            hostRunning,
+            activeCount,
+            hostRemMs,
+            WebViewGCPolicy.DefaultSurfaceGraceMs,
+            WebViewGCPolicy.DefaultHostGraceMs,
+            rows
+        );
     }
 
     private void TickGarbageCollection()
     {
         var nowMs = Math.Max(1L, Environment.TickCount64);
-        var prev  = Interlocked.Read(ref this.lastGCTickMs);
+        var prev  = Interlocked.Read(ref lastGCTickMs);
         if (prev != 0 && nowMs - prev < 500)
             return;
 
-        Interlocked.Exchange(ref this.lastGCTickMs, nowMs);
-        this.CollectIdleSurfaces(includeGracePeriod: false);
+        Interlocked.Exchange(ref lastGCTickMs, nowMs);
+        CollectIdleSurfaces(includeGracePeriod: false);
     }
 
     private static string StripImGuiIdSuffix(string windowName)
@@ -507,10 +535,13 @@ internal sealed class WebViewManager : IInternalDisposableService
             return string.Empty;
 
         var idx = windowName.IndexOf("###", StringComparison.Ordinal);
-        return idx >= 0 ? windowName[..idx] : windowName;
+        return idx >= 0 ?
+                   windowName[..idx] :
+                   windowName;
     }
 
-    internal sealed record WebViewGCWindowSnapshot(
+    internal sealed record WebViewGCWindowSnapshot
+    (
         string SurfaceId,
         string Title,
         string State,
@@ -522,31 +553,37 @@ internal sealed class WebViewManager : IInternalDisposableService
         int    Width,
         int    Height,
         long   CapturedFrames,
-        double LastCopyMs);
+        double LastCopyMs
+    );
 
-    internal sealed record WebViewGCSnapshot(
+    internal sealed record WebViewGCSnapshot
+    (
         bool                                   HostRunning,
         int                                    ActiveSurfaceCount,
         long                                   HostIdleRemainingMs,
         long                                   SurfaceGraceMs,
         long                                   HostGraceMs,
-        IReadOnlyList<WebViewGCWindowSnapshot> Windows);
+        IReadOnlyList<WebViewGCWindowSnapshot> Windows
+    );
 
     /// <summary>
-    /// Synchronizes Tier B window visibility with Dalamud's UI hide state.
+    ///     Synchronizes Tier B window visibility with Dalamud's UI hide state.
     /// </summary>
     /// <param name="uiVisible">True when Dalamud UI should be shown.</param>
     internal void SyncUiVisibility(bool uiVisible)
     {
-        if (this.disposed)
+        if (disposed)
             return;
 
         if (!uiVisible)
-            this.focusedInGameWindow = null;
+            focusedInGameWindow = null;
 
         WebViewInGameWindow[] inGameSnapshot;
-        lock (this.objectsLock)
-            inGameSnapshot = [.. this.inGameWindows];
+
+        lock (objectsLock)
+        {
+            inGameSnapshot = [.. inGameWindows];
+        }
 
         if (inGameSnapshot.Length == 0)
             return;
@@ -570,8 +607,8 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     private void OnWindowFocusCleared(WebViewInGameWindow window)
     {
-        if (ReferenceEquals(this.focusedInGameWindow, window))
-            this.focusedInGameWindow = null;
+        if (ReferenceEquals(focusedInGameWindow, window))
+            focusedInGameWindow = null;
     }
 
     private static bool ShouldHideForUiState
@@ -610,28 +647,31 @@ internal sealed class WebViewManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Uploads staged DX11 pixels and draws all active Mode B ImGui WebView windows.
+    ///     Uploads staged DX11 pixels and draws all active Mode B ImGui WebView windows.
     /// </summary>
     internal unsafe void Draw()
     {
-        if (this.disposed)
+        if (disposed)
             return;
 
-        if (this.cefClient.IsRuntimeAvailable)
+        if (cefClient.IsRuntimeAvailable)
         {
-            this.observedGameFps = ImGui.GetIO().Framerate;
-            this.SyncCEFFrameRateWithGame();
+            observedGameFps = ImGui.GetIO().Framerate;
+            SyncCEFFrameRateWithGame();
         }
 
         WebViewInGameWindow[] windowsSnapshot;
-        lock (this.objectsLock)
-            windowsSnapshot = [.. this.inGameWindows];
 
-        this.TickGarbageCollection();
+        lock (objectsLock)
+        {
+            windowsSnapshot = [.. inGameWindows];
+        }
+
+        TickGarbageCollection();
 
         if (windowsSnapshot.Length == 0)
         {
-            this.focusedInGameWindow = null;
+            focusedInGameWindow = null;
             return;
         }
 
@@ -646,8 +686,10 @@ internal sealed class WebViewManager : IInternalDisposableService
             }
         }
 
-        lock (this.windowSystemLock)
-            this.windowSystem.Draw();
+        lock (windowSystemLock)
+        {
+            windowSystem.Draw();
+        }
 
         WebViewInGameWindow? nextFocus = null;
 
@@ -663,41 +705,38 @@ internal sealed class WebViewManager : IInternalDisposableService
         if (nextFocus is not null)
         {
             // The game will miss key-up messages for keys held before the WebView took focus.
-            if (this.focusedInGameWindow is null)
-                this.keyState.ClearAll();
+            if (focusedInGameWindow is null)
+                keyState.ClearAll();
 
             ImGui.SetNextFrameWantCaptureKeyboard(true);
         }
 
-        this.focusedInGameWindow = nextFocus;
+        focusedInGameWindow = nextFocus;
 
-        this.SyncThemeSnapshot(windowsSnapshot);
+        SyncThemeSnapshot(windowsSnapshot);
     }
 
     private void ReleaseCEFStream(string effectiveKey)
     {
-        if (!this.disposed && !string.IsNullOrEmpty(effectiveKey) && this.cefClient.IsHostRunning)
-        {
-            this.cefClient.SendCommand(new WebViewIPC.ReleaseStreamCommand(effectiveKey));
-        }
+        if (!disposed && !string.IsNullOrEmpty(effectiveKey) && cefClient.IsHostRunning)
+            cefClient.SendCommand(new WebViewIPC.ReleaseStreamCommand(effectiveKey));
     }
 
     private void SyncThemeSnapshot(WebViewInGameWindow[] windowsSnapshot)
     {
-        var version = Volatile.Read(ref this.themeSyncVersion);
-        var ts      = Volatile.Read(ref this.lastThemeSyncTs);
-        if (version == this.appliedThemeVersion && ts != 0 && Stopwatch.GetElapsedTime(ts).TotalMilliseconds < 500.0)
-        {
+        var version = Volatile.Read(ref themeSyncVersion);
+        var ts      = Volatile.Read(ref lastThemeSyncTs);
+        if (version == appliedThemeVersion && ts != 0 && Stopwatch.GetElapsedTime(ts).TotalMilliseconds < 500.0)
             return;
-        }
 
-        Volatile.Write(ref this.lastThemeSyncTs, Stopwatch.GetTimestamp());
-        this.appliedThemeVersion = version;
+        Volatile.Write(ref lastThemeSyncTs, Stopwatch.GetTimestamp());
+        appliedThemeVersion = version;
 
         var config = Service<DalamudConfiguration>.GetNullable();
-        if (!this.initialImGuiThemeSynced && config is not null)
+
+        if (!initialImGuiThemeSynced && config is not null)
         {
-            this.initialImGuiThemeSynced = true;
+            initialImGuiThemeSynced = true;
             if (config.WebUITheme is { SyncToImGui: true } configuredTheme)
                 configuredTheme.ApplyToImGuiStyle();
         }
@@ -707,20 +746,32 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         var scale    = MathF.Round(ImGuiHelpers.GlobalScale, 2);
         var fontSize = MathF.Round(ImGui.GetFontSize(),      1);
-        Volatile.Write(ref this.lastThemeScale,    scale > 0f ? scale : 1f);
-        Volatile.Write(ref this.lastThemeFontSize, fontSize > 0f ? fontSize : 13f);
+        Volatile.Write
+        (
+            ref lastThemeScale,
+            scale > 0f ?
+                scale :
+                1f
+        );
+        Volatile.Write
+        (
+            ref lastThemeFontSize,
+            fontSize > 0f ?
+                fontSize :
+                13f
+        );
 
         var sig = string.Create
         (
             CultureInfo.InvariantCulture,
             $"{theme.PresetId}|{theme.Accent}|{theme.SurfaceAcrylic}|{theme.SurfaceGaussian}|{theme.TextColor}|{theme.BorderColor}|{theme.RadiusPx:0.##}|{theme.BlurScale:0.##}|{scale}|{fontSize}"
         );
-        if (sig == this.lastThemeSig)
+        if (sig == lastThemeSig)
             return;
 
-        this.lastThemeSig = sig;
-        var payload       = theme.BuildRuntimePayload(scale, fontSize);
-        Volatile.Write(ref this.latestThemePayload, payload);
+        lastThemeSig = sig;
+        var payload = theme.BuildRuntimePayload(scale, fontSize);
+        Volatile.Write(ref latestThemePayload, payload);
 
         foreach (var win in windowsSnapshot)
         {
@@ -731,12 +782,10 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     private unsafe void SyncCEFFrameRateWithGame(bool force = false)
     {
-        if (!force && this.lastFpsSyncTs != 0 && Stopwatch.GetElapsedTime(this.lastFpsSyncTs).TotalMilliseconds < 1000.0)
-        {
+        if (!force && lastFpsSyncTs != 0 && Stopwatch.GetElapsedTime(lastFpsSyncTs).TotalMilliseconds < 1000.0)
             return;
-        }
 
-        this.lastFpsSyncTs = Stopwatch.GetTimestamp();
+        lastFpsSyncTs = Stopwatch.GetTimestamp();
         var dev = Device.Instance();
         if (dev == null)
             return;
@@ -766,17 +815,17 @@ internal sealed class WebViewManager : IInternalDisposableService
         // The game's own settings do not see frame limiters outside of them (plugins, driver or overlay caps),
         // nor a game that simply cannot reach its cap. Frames rendered faster than the game presents are never
         // shown, so cap the target at the observed frame rate, rounded up to a multiple of 5 to avoid churn.
-        var observed = this.observedGameFps;
+        var observed = observedGameFps;
         if (observed > 0f && float.IsFinite(observed))
             resolved = Math.Min(resolved, (int)MathF.Ceiling(observed / 5f) * 5);
 
         resolved = Math.Clamp(resolved, 30, 240);
 
-        if (resolved == this.lastSyncedGameFps)
+        if (resolved == lastSyncedGameFps)
             return;
 
-        this.lastSyncedGameFps = resolved;
-        Log.Debug
+        lastSyncedGameFps = resolved;
+        Log.Verbose
         (
             "[WebViewManager] Synced CEF WindowlessFrameRate={Fps}Hz " +
             "(preset={Preset}, limit={Limit}, monitor={MonitorHz}Hz, observed={ObservedFps:F1}fps)",
@@ -786,7 +835,7 @@ internal sealed class WebViewManager : IInternalDisposableService
             monitorHz,
             observed
         );
-        this.cefClient.SetTargetFrameRate(resolved);
+        cefClient.SetTargetFrameRate(resolved);
     }
 
     private static unsafe int QueryMonitorRefreshHz(HWND hwnd)
@@ -812,19 +861,17 @@ internal sealed class WebViewManager : IInternalDisposableService
         };
 
         if (!EnumDisplaySettingsW((char*)&monInfo.szDevice, EnumCurrentSettings, &devMode) || devMode.dmDisplayFrequency < 24)
-        {
             return 60;
-        }
 
         return Math.Clamp((int)devMode.dmDisplayFrequency, 30, 240);
     }
 
     private void OnPreWndProc(WndProcEventArgs args)
     {
-        if (this.disposed || args.SuppressCall)
+        if (disposed || args.SuppressCall)
             return;
 
-        var focusedWin = this.focusedInGameWindow;
+        var focusedWin = focusedInGameWindow;
         if (focusedWin is null)
             return;
 
@@ -835,10 +882,8 @@ internal sealed class WebViewManager : IInternalDisposableService
         }
 
         // Let Windows IME consume VK_PROCESSKEY and candidate selection keys without leaking to DOM.
-        if ((int)args.WParam == VK.VK_PROCESSKEY || this.ime.IsComposingExternal)
-        {
+        if ((int)args.WParam == VK.VK_PROCESSKEY || ime.IsComposingExternal)
             return;
-        }
 
         switch (args.Message)
         {
