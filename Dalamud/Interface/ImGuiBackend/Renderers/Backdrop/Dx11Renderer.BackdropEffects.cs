@@ -19,13 +19,7 @@ internal unsafe partial class Dx11Renderer
 
     private ComPtr<ID3D11PixelShader>        liquidGlassPixelShader;
     private ComPtr<ID3D11PixelShader>        pureGaussianPixelShader;
-    private ComPtr<ID3D11Texture2D>          gaussianTempTexture;
-    private ComPtr<ID3D11ShaderResourceView> gaussianTempSrv;
-    private ComPtr<ID3D11RenderTargetView>   gaussianTempRtv;
     private long                             syncedShaderVersion;
-    private int                              gaussianTexWidth;
-    private int                              gaussianTexHeight;
-    private DXGI_FORMAT                      gaussianTexFormat;
 
     private static RECT IntersectRect(RECT a, RECT b) =>
         new(
@@ -51,21 +45,11 @@ internal unsafe partial class Dx11Renderer
     {
         liquidGlassPixelShader.Reset();
         pureGaussianPixelShader.Reset();
-        ResetGaussianTempTextures();
         ReleaseCustomBackdropShaders();
     }
 
-    private void ResetGaussianTempTextures()
-    {
-        gaussianTempTexture.Reset();
-        gaussianTempSrv.Reset();
-        gaussianTempRtv.Reset();
-        gaussianTexWidth  = 0;
-        gaussianTexHeight = 0;
-        gaussianTexFormat = default;
-    }
-
     private void ExecuteBackdropEffectCallback(
+        BackdropTextures textures,
         in ImDrawCmd cmd,
         Vector4 clipOff,
         ID3D11Texture2D* renderTargetTexture,
@@ -89,6 +73,8 @@ internal unsafe partial class Dx11Renderer
         D3D11_TEXTURE2D_DESC rtDesc;
         renderTargetTexture->GetDesc(&rtDesc);
         if (!PrepareBackdropCapture(
+                textures,
+                new RECT(0, 0, w, h),
                 renderTargetTexture,
                 drawData,
                 w,
@@ -100,7 +86,7 @@ internal unsafe partial class Dx11Renderer
             return;
         }
 
-        RenderBackdropEffect(in fx, rect, clipOff, validBounds, rtDesc.Format, renderTargetView, w, h);
+        RenderBackdropEffect(textures, in fx, rect, clipOff, validBounds, rtDesc.Format, renderTargetView, w, h);
 
         ID3D11ShaderResourceView* nullSrv     = null;
         ID3D11SamplerState*       nullSampler = null;
@@ -112,7 +98,24 @@ internal unsafe partial class Dx11Renderer
         SetupRenderState(drawData);
     }
 
+    private void CopyBackdropRegion(BackdropTextures textures, ID3D11Texture2D* source, RECT region)
+    {
+        var box = new D3D11_BOX
+        {
+            left = (uint)region.left,
+            top = (uint)region.top,
+            right = (uint)region.right,
+            bottom = (uint)region.bottom,
+            back = 1,
+        };
+        context.Get()->CopySubresourceRegion(
+            (ID3D11Resource*)textures.CaptureTexture.Get(), 0, box.left, box.top, 0,
+            (ID3D11Resource*)source, 0, &box);
+    }
+
     private bool PrepareBackdropCapture(
+        BackdropTextures textures,
+        RECT capture,
         ID3D11Texture2D* renderTargetTexture,
         ImDrawDataPtr drawData,
         int w,
@@ -123,16 +126,14 @@ internal unsafe partial class Dx11Renderer
     {
         if (!clearRenderTarget)
         {
-            EnsureBlurTextures(w, h, format);
+            EnsureBlurTextures(textures, w, h, format);
 
             ID3D11ShaderResourceView* nullSrv = null;
             for (uint s = 0; s < 8; s++)
                 context.Get()->PSSetShaderResources(s, 1, &nullSrv);
             context.Get()->OMSetRenderTargets(0, null, null);
 
-            context.Get()->CopyResource(
-                (ID3D11Resource*)blurCaptureTexture.Get(),
-                (ID3D11Resource*)renderTargetTexture);
+            CopyBackdropRegion(textures, renderTargetTexture, capture);
             validBackdropBounds = new RECT(0, 0, w, h);
         }
         else
@@ -161,26 +162,24 @@ internal unsafe partial class Dx11Renderer
             var mainW  = (int)mainDesc.Width;
             var mainH  = (int)mainDesc.Height;
 
-            var ix0 = Math.Max(vpX, mainX);
-            var iy0 = Math.Max(vpY, mainY);
-            var ix1 = Math.Min(vpX + w, mainX + mainW);
-            var iy1 = Math.Min(vpY + h, mainY + mainH);
+            var ix0 = Math.Max(vpX + capture.left, mainX);
+            var iy0 = Math.Max(vpY + capture.top, mainY);
+            var ix1 = Math.Min(vpX + capture.right, mainX + mainW);
+            var iy1 = Math.Min(vpY + capture.bottom, mainY + mainH);
             if (ix1 <= ix0 || iy1 <= iy0)
             {
                 validBackdropBounds = default;
                 return false;
             }
 
-            EnsureBlurTextures(w, h, format);
+            EnsureBlurTextures(textures, w, h, format);
 
             ID3D11ShaderResourceView* nullSrv = null;
             for (uint s = 0; s < 8; s++)
                 context.Get()->PSSetShaderResources(s, 1, &nullSrv);
             context.Get()->OMSetRenderTargets(0, null, null);
 
-            context.Get()->CopyResource(
-                (ID3D11Resource*)blurCaptureTexture.Get(),
-                (ID3D11Resource*)renderTargetTexture);
+            CopyBackdropRegion(textures, renderTargetTexture, capture);
 
             var srcBox = new D3D11_BOX
             {
@@ -192,7 +191,7 @@ internal unsafe partial class Dx11Renderer
                 back   = 1,
             };
             context.Get()->CopySubresourceRegion(
-                (ID3D11Resource*)blurCaptureTexture.Get(),
+                (ID3D11Resource*)textures.CaptureTexture.Get(),
                 0,
                 (uint)(ix0 - vpX),
                 (uint)(iy0 - vpY),
@@ -218,6 +217,7 @@ internal unsafe partial class Dx11Renderer
     }
 
     private void RenderBackdropEffect(
+        BackdropTextures textures,
         in BackdropCallbackData fx,
         Vector4 rect,
         Vector4 clipOff,
@@ -229,7 +229,7 @@ internal unsafe partial class Dx11Renderer
     {
         if (fx.Kind == BackdropEffectKind.Gaussian)
         {
-            RenderGaussianBackdrop(in fx, rect, validBounds, format, renderTargetView, w, h);
+            RenderGaussianBackdrop(textures, in fx, rect, validBounds, format, renderTargetView, w, h);
             return;
         }
 
@@ -294,7 +294,7 @@ internal unsafe partial class Dx11Renderer
         context.Get()->RSSetScissorRects(1, &scComposite);
         context.Get()->OMSetBlendState(blurBlendState, (float*)&blendColor, 0xffffffff);
         context.Get()->PSSetShader(shader, null, 0);
-        var capSrv   = blurCaptureSrv.Get();
+        var capSrv   = textures.CaptureSrv.Get();
         var noiseSrv = blurNoiseSrv.Get();
         context.Get()->PSSetShaderResources(0, 1, &capSrv);
         context.Get()->PSSetShaderResources(1, 1, &noiseSrv);
@@ -303,6 +303,7 @@ internal unsafe partial class Dx11Renderer
     }
 
     private void RenderGaussianBackdrop(
+        BackdropTextures textures,
         in BackdropCallbackData fx,
         Vector4 rect,
         RECT validBounds,
@@ -315,7 +316,7 @@ internal unsafe partial class Dx11Renderer
         if (scVertical.left >= scVertical.right || scVertical.top >= scVertical.bottom)
             return;
 
-        EnsureGaussianTempTexture(w, h, format);
+        EnsureGaussianTempTexture(textures, w, h, format);
 
         var vpFull       = new D3D11_VIEWPORT(0, 0, w, h);
         var scHorizontal = IntersectRect(ClampScissorRect(rect, 20, w, h), validBounds);
@@ -325,8 +326,8 @@ internal unsafe partial class Dx11Renderer
         context.Get()->RSSetViewports(1, &vpFull);
         context.Get()->RSSetScissorRects(1, &scHorizontal);
         context.Get()->PSSetShader(pureGaussianPixelShader, null, 0);
-        var capSrv  = blurCaptureSrv.Get();
-        var tempRtv = gaussianTempRtv.Get();
+        var capSrv  = textures.CaptureSrv.Get();
+        var tempRtv = textures.GaussianTempRtv.Get();
         context.Get()->PSSetShaderResources(0, 1, &capSrv);
         context.Get()->OMSetRenderTargets(1, &tempRtv, null);
         context.Get()->Draw(3, 0);
@@ -340,7 +341,7 @@ internal unsafe partial class Dx11Renderer
         var blendColor = default(Vector4);
         context.Get()->RSSetScissorRects(1, &scVertical);
         context.Get()->OMSetBlendState(blurBlendState, (float*)&blendColor, 0xffffffff);
-        var tempSrv = gaussianTempSrv.Get();
+        var tempSrv = textures.GaussianTempSrv.Get();
         context.Get()->PSSetShaderResources(0, 1, &tempSrv);
         context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
         context.Get()->Draw(3, 0);
@@ -382,23 +383,23 @@ internal unsafe partial class Dx11Renderer
         context.Get()->Unmap((ID3D11Resource*)blurConstantBuffer.Get(), 0);
     }
 
-    private void EnsureGaussianTempTexture(int width, int height, DXGI_FORMAT format)
+    private void EnsureGaussianTempTexture(BackdropTextures textures, int width, int height, DXGI_FORMAT format)
     {
-        if (gaussianTexWidth == width
-            && gaussianTexHeight == height
-            && gaussianTexFormat == format
-            && !gaussianTempTexture.IsEmpty())
+        if (textures.GaussianTexWidth == width
+            && textures.GaussianTexHeight == height
+            && textures.GaussianTexFormat == format
+            && !textures.GaussianTempRtv.IsEmpty())
         {
             return;
         }
 
-        gaussianTempTexture.Reset();
-        gaussianTempSrv.Reset();
-        gaussianTempRtv.Reset();
+        textures.GaussianTempTexture.Reset();
+        textures.GaussianTempSrv.Reset();
+        textures.GaussianTempRtv.Reset();
 
-        gaussianTexWidth  = width;
-        gaussianTexHeight = height;
-        gaussianTexFormat = format;
+        textures.GaussianTexWidth  = width;
+        textures.GaussianTexHeight = height;
+        textures.GaussianTexFormat = format;
 
         var texDesc = new D3D11_TEXTURE2D_DESC
         {
@@ -412,18 +413,18 @@ internal unsafe partial class Dx11Renderer
             BindFlags  = (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE
                               | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
         };
-        fixed (ID3D11Texture2D** pp = &gaussianTempTexture.GetPinnableReference())
+        fixed (ID3D11Texture2D** pp = &textures.GaussianTempTexture.GetPinnableReference())
             device.Get()->CreateTexture2D(&texDesc, null, pp).ThrowOnError();
 
         var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC(
-            gaussianTempTexture,
+            textures.GaussianTempTexture,
             D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D);
-        fixed (ID3D11ShaderResourceView** pp = &gaussianTempSrv.GetPinnableReference())
-            device.Get()->CreateShaderResourceView((ID3D11Resource*)gaussianTempTexture.Get(), &srvDesc, pp)
+        fixed (ID3D11ShaderResourceView** pp = &textures.GaussianTempSrv.GetPinnableReference())
+            device.Get()->CreateShaderResourceView((ID3D11Resource*)textures.GaussianTempTexture.Get(), &srvDesc, pp)
                 .ThrowOnError();
 
-        fixed (ID3D11RenderTargetView** pp = &gaussianTempRtv.GetPinnableReference())
-            device.Get()->CreateRenderTargetView((ID3D11Resource*)gaussianTempTexture.Get(), null, pp)
+        fixed (ID3D11RenderTargetView** pp = &textures.GaussianTempRtv.GetPinnableReference())
+            device.Get()->CreateRenderTargetView((ID3D11Resource*)textures.GaussianTempTexture.Get(), null, pp)
                 .ThrowOnError();
     }
 

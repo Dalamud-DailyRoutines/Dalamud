@@ -519,8 +519,8 @@ internal sealed class WebViewCEFSurface : IDisposable
             if (Interlocked.Exchange(ref this.materialized, 1) == 1)
                 return;
 
-            this.client.RegisterSurface(this.surfaceId, this);
-            this.SendMaterializeCommands();
+            if (this.client.RegisterSurface(this.surfaceId, this))
+                this.SendMaterializeCommands(this.client.SendCommand);
         }
     }
 
@@ -539,6 +539,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
             Interlocked.Exchange(ref this.readyFiredOnce, 0);
             this.ClearInputFocus();
+            Interlocked.Exchange(ref this.heldButtonsMask, 0);
             this.client.UnregisterSurface(this.surfaceId);
             _ = this.client.TrySendCommandIfRunning(new WebViewIPC.DisposeSurfaceCommand(this.surfaceId));
             this.textureWrap.ReleaseCurrentFrame();
@@ -619,6 +620,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         lock (this.stateLock)
             this.ready = false;
 
+        Interlocked.Exchange(ref this.readyFiredOnce, 0);
+        Interlocked.Exchange(ref this.heldButtonsMask, 0);
         this.ClearInputFocus();
     }
 
@@ -634,18 +637,18 @@ internal sealed class WebViewCEFSurface : IDisposable
             _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(true, null));
     }
 
-    internal void ReplayToRecoveredHost()
+    internal void ReplayToRecoveredHost(Action<WebViewIPC.HostCommand> send)
     {
         lock (this.surfaceLifecycleLock)
         {
             if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
                 return;
 
-            this.SendMaterializeCommands();
+            this.SendMaterializeCommands(send);
         }
     }
 
-    private void SendMaterializeCommands()
+    private void SendMaterializeCommands(Action<WebViewIPC.HostCommand> send)
     {
         int                                width;
         int                                height;
@@ -662,7 +665,7 @@ internal sealed class WebViewCEFSurface : IDisposable
             html   = this.lastNavigateHtml;
         }
 
-        this.client.SendCommand
+        send
         (
             new WebViewIPC.CreateSurfaceCommand
             (
@@ -676,18 +679,18 @@ internal sealed class WebViewCEFSurface : IDisposable
         );
 
         foreach (var pair in hosts)
-            this.client.SendCommand(new WebViewIPC.RegisterVirtualHostCommand(this.surfaceId, pair.Key, pair.Value));
+            send(new WebViewIPC.RegisterVirtualHostCommand(this.surfaceId, pair.Key, pair.Value));
 
         if (Volatile.Read(ref this.captureRequested) == 0)
-            this.client.SendCommand(new WebViewIPC.SetActiveCommand(this.surfaceId, false));
+            send(new WebViewIPC.SetActiveCommand(this.surfaceId, false));
 
         if (Volatile.Read(ref this.audioMuted) != 0)
-            this.client.SendCommand(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, true));
+            send(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, true));
 
         if (!string.IsNullOrWhiteSpace(url))
-            this.client.SendCommand(new WebViewIPC.NavigateCommand(this.surfaceId, url));
+            send(new WebViewIPC.NavigateCommand(this.surfaceId, url));
         else if (html is not null)
-            this.client.SendCommand(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
+            send(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
     }
 
     internal void NotifyFramePresented
