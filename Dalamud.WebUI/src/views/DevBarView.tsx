@@ -245,15 +245,15 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
           <motion.div
             ref={dropdownRef}
             key={openMenu}
-            initial={{ opacity: 0, y: -6, scaleY: 0.96 }}
-            animate={{ opacity: 1, y: 0, scaleY: 1 }}
-            exit={{ opacity: 0, y: -4, scaleY: 0.97 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
             transition={{ duration: 0.12 }}
             onUpdate={() => syncDalamudRegions()}
             onAnimationComplete={() => syncDalamudRegions()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            style={{ left: menuLeft, transformOrigin: 'top left' }}
+            style={{ left: menuLeft }}
             className="pointer-events-none absolute top-9 z-20"
           >
             <Surface
