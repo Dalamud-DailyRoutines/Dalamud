@@ -12,6 +12,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 {
     private static readonly ModuleLog Log = ModuleLog.Create<WebViewInGameWindow>();
 
+    private readonly Lock                         lifecycleLock = new();
     private readonly WebViewBridge                bridge;
     private readonly InnerImGuiWebWindow          innerWindow;
     private readonly WindowSystem                 windowSystem;
@@ -37,7 +38,9 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     private WebHitRect[]?           passthroughRegions;
     private bool                    devToolsOpen;
     private bool                    audioMuted;
+    private bool                    followGlobalTheme;
     private bool                    disposed;
+    private long                    closedSinceMs;
     private WebViewLifecycleTracker lifecycleTracker;
 
     public WebViewInGameWindow
@@ -72,6 +75,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.HideOnUserUiHide      = options.HideOnUserUiHide;
         this.HideInCutscenes       = options.HideInCutscenes;
         this.HideInGpose           = options.HideInGpose;
+        this.followGlobalTheme     = options.FollowGlobalTheme;
 
         this.bridge = new WebViewBridge
         (
@@ -82,7 +86,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
             this.ApplyDeclaredRegions,
             streamStore,
             releaseCEFStream,
-            initialTheme
+            this.followGlobalTheme ? initialTheme : null
         );
 
         if (!string.IsNullOrWhiteSpace(options.VirtualHostName) && !string.IsNullOrWhiteSpace(options.VirtualHostFolderPath))
@@ -125,13 +129,51 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         get => this.innerWindow.IsOpen;
         set
         {
-            if (this.innerWindow.IsOpen == value)
-                return;
+            lock (this.lifecycleLock)
+            {
+                if (this.disposed)
+                    return;
 
-            this.innerWindow.IsOpen = value;
+                if (this.innerWindow.IsOpen == value)
+                {
+                    if (value)
+                        this.EnsureActiveSurfaceOnOpenLocked();
+                    return;
+                }
+
+                this.innerWindow.IsOpen = value;
+                if (value)
+                    this.EnsureActiveSurfaceOnOpenLocked();
+                else
+                    this.MarkClosedForGcLocked();
+            }
+
             this.SyncVisibility();
         }
     }
+
+    public bool IsHidden
+    {
+        get => this.innerWindow.IsHidden;
+        set
+        {
+            if (this.disposed || this.innerWindow.IsHidden == value)
+                return;
+
+            this.innerWindow.IsHidden = value;
+            var visible = this.IsVisible;
+            this.Surface.SetCaptureActive(visible);
+
+            if (!visible && this.innerWindow.HasWebFocus)
+                this.ClearWebFocusAndIME();
+            else
+                this.SyncLifecycleState(forceNotifyWindowState: true);
+        }
+    }
+
+    public bool IsDormant => this.disposed || this.Surface.IsDormant;
+
+    internal long ClosedSinceMs => Interlocked.Read(ref this.closedSinceMs);
 
     public bool IsTopMost
     {
@@ -334,6 +376,21 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public bool? HideInGpose { get; set; }
 
+    public bool FollowGlobalTheme
+    {
+        get => this.followGlobalTheme;
+        set
+        {
+            if (this.followGlobalTheme == value)
+                return;
+
+            this.followGlobalTheme = value;
+            this.bridge.ApplyThemeSnapshot(value ? this.GlobalThemeProvider?.Invoke() : null);
+        }
+    }
+
+    internal Func<object?>? GlobalThemeProvider { get; set; }
+
     public WindowSizeConstraints? SizeConstraints
     {
         get => this.innerWindow.SizeConstraints;
@@ -354,7 +411,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     public bool IsReady => !this.disposed && this.Surface.IsReady;
 
-    public bool IsVisible => !this.disposed && this.innerWindow.IsOpen && this.innerWindow.AllowDrawForUiState;
+    public bool IsVisible =>
+        !this.disposed && this.innerWindow.IsOpen && !this.innerWindow.IsHidden && this.innerWindow.AllowDrawForUiState;
 
     public bool IsFocused => this.IsVisible && this.innerWindow.IsFocused;
 
@@ -391,6 +449,79 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.IsOpen = !this.IsOpen;
         if (this.IsOpen)
             this.BringToFront();
+    }
+
+    public void ReclaimSurface()
+    {
+        bool reclaimed;
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed || this.IsOpen || this.Surface.IsDormant)
+                return;
+
+            reclaimed = this.ReclaimSurfaceInternalLocked();
+        }
+
+        if (reclaimed)
+            this.NotifyWindowStateChanged();
+    }
+
+    internal bool TryReclaimIfExpired(long nowMs, long graceMs)
+    {
+        bool reclaimed;
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed)
+                return false;
+
+            if (!WebViewGcPolicy.ShouldReclaimSurface(
+                    this.IsOpen,
+                    this.Surface.IsDormant,
+                    Interlocked.Read(ref this.closedSinceMs),
+                    nowMs,
+                    graceMs))
+            {
+                return false;
+            }
+
+            reclaimed = this.ReclaimSurfaceInternalLocked();
+        }
+
+        if (reclaimed)
+            this.NotifyWindowStateChanged();
+
+        return reclaimed;
+    }
+
+    private bool ReclaimSurfaceInternalLocked()
+    {
+        if (!this.Surface.Hibernate())
+            return false;
+
+        this.devToolsOpen = false;
+        Interlocked.Exchange(ref this.closedSinceMs, 0);
+        return true;
+    }
+
+    private void EnsureActiveSurfaceOnOpenLocked()
+    {
+        if (this.disposed)
+            return;
+
+        Interlocked.Exchange(ref this.closedSinceMs, 0);
+        this.Surface.EnsureMaterialized();
+    }
+
+    private void MarkClosedForGcLocked()
+    {
+        if (this.disposed || this.Surface.IsDormant)
+        {
+            Interlocked.Exchange(ref this.closedSinceMs, 0);
+            return;
+        }
+
+        var stamp = Math.Max(1L, Environment.TickCount64);
+        _ = Interlocked.CompareExchange(ref this.closedSinceMs, stamp, 0);
     }
 
     public void ToggleAudioMute() => this.IsAudioMuted = !this.IsAudioMuted;
@@ -544,17 +675,37 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
 
     internal void SyncLifecycleState(bool forceNotifyWindowState = false)
     {
-        if (this.disposed)
-            return;
+        bool                  isOpen;
+        bool                  isVisible;
+        bool                  isFocused;
+        WebViewLifecycleDelta delta;
 
-        var isOpen    = this.IsOpen;
-        var isVisible = this.IsVisible;
-        var isFocused = this.IsFocused;
-        var delta     = this.lifecycleTracker.Update(isOpen, isVisible, isFocused);
-        if (!delta.HasAnyChange && !forceNotifyWindowState)
-            return;
+        lock (this.lifecycleLock)
+        {
+            if (this.disposed)
+                return;
 
-        this.innerWindow.SyncObservedState();
+            isOpen    = this.IsOpen;
+            isVisible = this.IsVisible;
+            isFocused = this.IsFocused;
+            delta     = this.lifecycleTracker.Update(isOpen, isVisible, isFocused);
+            if (!delta.HasAnyChange && !forceNotifyWindowState)
+                return;
+
+            if (delta.OpenChanged)
+            {
+                if (isOpen)
+                    this.EnsureActiveSurfaceOnOpenLocked();
+                else
+                    this.MarkClosedForGcLocked();
+            }
+
+            if (delta.OpenChanged || delta.VisibleChanged)
+                this.Surface.SetCaptureActive(isVisible);
+
+            this.innerWindow.SyncObservedState();
+        }
+
         this.NotifyWindowStateChanged();
 
         if (delta.OpenChanged)
@@ -575,8 +726,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
             InvokeHandlers(this.FocusChanged, isFocused, nameof(this.FocusChanged));
     }
 
-    internal void ApplyThemeSnapshot(object themePayload) =>
-        this.bridge.ApplyThemeSnapshot(themePayload);
+    internal void ApplyThemeSnapshot(object? themePayload) =>
+        this.bridge.ApplyThemeSnapshot(this.followGlobalTheme ? themePayload : null);
 
     private void NotifyWindowStateChanged()
     {
@@ -625,6 +776,8 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
     private object BuildWindowStatePayload() => new
     {
         isOpen               = this.IsOpen,
+        isHidden             = this.IsHidden,
+        isDormant            = this.IsDormant,
         isVisible            = this.IsVisible,
         isTopMost            = this.IsTopMost,
         isPinned             = this.IsPinned,

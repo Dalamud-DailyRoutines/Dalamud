@@ -52,6 +52,7 @@ internal sealed partial class WebViewInGameWindow
         private          bool                    clearSizeNextPostDraw;
         private          bool                    captureActive;
         private          bool                    canvasDrawn;
+        private          int                     hiddenFlag;
 
         public InnerImGuiWebWindow(WebViewInGameWindow owner, WebWindowOptions options)
             : base
@@ -87,6 +88,12 @@ internal sealed partial class WebViewInGameWindow
         }
 
         public bool AllowDrawForUiState { get; set; } = true;
+
+        public bool IsHidden
+        {
+            get => Volatile.Read(ref this.hiddenFlag) != 0;
+            set => Volatile.Write(ref this.hiddenFlag, value ? 1 : 0);
+        }
 
         public bool HasWebFocus { get; private set; }
 
@@ -169,7 +176,7 @@ internal sealed partial class WebViewInGameWindow
 
         public override bool DrawConditions()
         {
-            if (!this.AllowDrawForUiState)
+            if (this.IsHidden || !this.AllowDrawForUiState)
             {
                 this.owner.ClearWebFocusAndIME();
                 return false;

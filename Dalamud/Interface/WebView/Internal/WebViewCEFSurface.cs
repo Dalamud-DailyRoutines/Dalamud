@@ -28,8 +28,9 @@ internal sealed class WebViewCEFSurface : IDisposable
     private readonly string                     surfaceId;
     private readonly uint                       backgroundColorRgba;
     private readonly Action<IDisposable>?       onDisposed;
-    private readonly Lock                       stateLock    = new();
-    private readonly Dictionary<string, string> virtualHosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock                       stateLock            = new();
+    private readonly Lock                       surfaceLifecycleLock = new();
+    private readonly Dictionary<string, string> virtualHosts         = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Func<WebResourceRequest, CancellationToken, ValueTask<WebResourceResponse?>>> resourceHandlers =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Channel<SurfaceEvent> callbackChannel = Channel.CreateUnbounded<SurfaceEvent>
@@ -54,6 +55,7 @@ internal sealed class WebViewCEFSurface : IDisposable
     private string?         lastNavigateHtml;
     private bool            ready;
     private int             detached;
+    private int             materialized;
     private double          lastCopyMs;
     private double          avgCopyMs;
     private long            capturedFrames;
@@ -70,7 +72,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         int                  width,
         int                  height,
         uint                 backgroundColorRgba = 0x00000000,
-        Action<IDisposable>? onDisposed          = null
+        Action<IDisposable>? onDisposed          = null,
+        bool                 startMaterialized   = false
     )
     {
         this.client              = client;
@@ -81,22 +84,15 @@ internal sealed class WebViewCEFSurface : IDisposable
         this.targetHeight        = Math.Clamp(height, MIN_DIMENSION, MAX_DIMENSION);
         _                        = Task.Run(this.PumpCallbacksAsync);
 
-        this.client.RegisterSurface(this.surfaceId, this);
-        this.client.SendCommand
-        (
-            new WebViewIPC.CreateSurfaceCommand
-            (
-                this.surfaceId,
-                this.targetWidth,
-                this.targetHeight,
-                backgroundColorRgba,
-                this.client.TargetFrameRate,
-                WebViewRuntimeScript.Script
-            )
-        );
+        if (startMaterialized)
+            this.EnsureMaterialized();
     }
 
     public IDalamudTextureWrap? Texture => this.textureWrap;
+
+    public string SurfaceId => this.surfaceId;
+
+    public bool IsDormant => Volatile.Read(ref this.materialized) == 0;
 
     public Vector2 Size
     {
@@ -207,7 +203,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         if (Interlocked.Exchange(ref this.audioMuted, requested) == requested)
             return;
 
-        this.client.SendCommand(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, muted));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.SetAudioMutedCommand(this.surfaceId, muted));
     }
 
     public void SetCaptureActive(bool active)
@@ -221,7 +218,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         if (Interlocked.Exchange(ref this.captureRequested, requested) == requested)
             return;
 
-        this.client.SendCommand(new WebViewIPC.SetActiveCommand(this.surfaceId, active));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.SetActiveCommand(this.surfaceId, active));
     }
 
     public unsafe void UploadGpuTextureIfDirty(ID3D11Device* device) =>
@@ -239,7 +237,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         }
 
         this.ClearInputFocus();
-        this.client.SendCommand(new WebViewIPC.NavigateCommand(this.surfaceId, url));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.NavigateCommand(this.surfaceId, url));
     }
 
     public void NavigateToString(string htmlContent)
@@ -256,7 +255,8 @@ internal sealed class WebViewCEFSurface : IDisposable
         }
 
         this.ClearInputFocus();
-        this.client.SendCommand(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
     }
 
     public void MapVirtualHost(string hostName, string folderPath)
@@ -270,7 +270,8 @@ internal sealed class WebViewCEFSurface : IDisposable
                 this.virtualHosts[hostName] = folderPath;
         }
 
-        this.client.SendCommand(new WebViewIPC.RegisterVirtualHostCommand(this.surfaceId, hostName, folderPath));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.RegisterVirtualHostCommand(this.surfaceId, hostName, folderPath));
     }
 
     public void RegisterResourceHandler
@@ -308,13 +309,18 @@ internal sealed class WebViewCEFSurface : IDisposable
             this.targetHeight = clampedH;
         }
 
-        this.client.SendCommand(new WebViewIPC.ResizeCommand(this.surfaceId, clampedW, clampedH));
+        if (Volatile.Read(ref this.materialized) == 1)
+            this.client.SendCommand(new WebViewIPC.ResizeCommand(this.surfaceId, clampedW, clampedH));
     }
 
     public void PostMessage(string json)
     {
-        if (Volatile.Read(ref this.detached) != 0 || string.IsNullOrEmpty(json))
+        if (Volatile.Read(ref this.detached) != 0 ||
+            Volatile.Read(ref this.materialized) == 0 ||
+            string.IsNullOrEmpty(json))
+        {
             return;
+        }
 
         this.client.SendCommand(new WebViewIPC.PostMessageCommand(this.surfaceId, json));
     }
@@ -327,7 +333,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardPointerMove(Vector2 localPos)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         var x = (int)MathF.Round(localPos.X);
@@ -350,7 +356,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardPointerButton(int button, bool isDown, Vector2 localPos)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         var x = (int)MathF.Round(localPos.X);
@@ -414,7 +420,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardMouseWheel(Vector2 delta)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         this.client.SendCommand
@@ -433,7 +439,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardKeyEvent(uint msg, nuint wParam, nint lParam)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         var kind = msg switch
@@ -459,7 +465,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardIMEComposition(string text)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         this.client.SendCommand(new WebViewIPC.IMECompositionCommand(this.surfaceId, text));
@@ -467,15 +473,19 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void ForwardIMECommit(string text)
     {
-        if (Volatile.Read(ref this.detached) != 0 || string.IsNullOrEmpty(text))
+        if (Volatile.Read(ref this.detached) != 0 ||
+            Volatile.Read(ref this.materialized) == 0 ||
+            string.IsNullOrEmpty(text))
+        {
             return;
+        }
 
         this.client.SendCommand(new WebViewIPC.IMECommitCommand(this.surfaceId, text));
     }
 
     public void ForwardIMECancel()
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         this.client.SendCommand(new WebViewIPC.IMECancelCommand(this.surfaceId));
@@ -483,13 +493,13 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     public void OpenDevTools()
     {
-        if (Volatile.Read(ref this.detached) == 0)
+        if (Volatile.Read(ref this.detached) == 0 && Volatile.Read(ref this.materialized) == 1)
             this.client.SendCommand(new WebViewIPC.OpenDevToolsCommand(this.surfaceId));
     }
 
     public void CloseDevTools()
     {
-        if (Volatile.Read(ref this.detached) == 0)
+        if (Volatile.Read(ref this.detached) == 0 && Volatile.Read(ref this.materialized) == 1)
             this.client.SendCommand(new WebViewIPC.CloseDevToolsCommand(this.surfaceId));
     }
 
@@ -499,10 +509,56 @@ internal sealed class WebViewCEFSurface : IDisposable
         Volatile.Write(ref this.hasIMECaret,    0);
     }
 
+    public void EnsureMaterialized()
+    {
+        lock (this.surfaceLifecycleLock)
+        {
+            if (Volatile.Read(ref this.detached) != 0)
+                return;
+
+            if (Interlocked.Exchange(ref this.materialized, 1) == 1)
+                return;
+
+            this.client.RegisterSurface(this.surfaceId, this);
+            this.SendMaterializeCommands();
+        }
+    }
+
+    public bool Hibernate()
+    {
+        lock (this.surfaceLifecycleLock)
+        {
+            if (Volatile.Read(ref this.detached) != 0)
+                return false;
+
+            if (Interlocked.Exchange(ref this.materialized, 0) == 0)
+                return false;
+
+            lock (this.stateLock)
+                this.ready = false;
+
+            Interlocked.Exchange(ref this.readyFiredOnce, 0);
+            this.ClearInputFocus();
+            this.client.UnregisterSurface(this.surfaceId);
+            _ = this.client.TrySendCommandIfRunning(new WebViewIPC.DisposeSurfaceCommand(this.surfaceId));
+            this.textureWrap.ReleaseCurrentFrame();
+            return true;
+        }
+    }
+
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref this.detached, 1) != 0)
-            return;
+        bool wasMaterialized;
+        lock (this.surfaceLifecycleLock)
+        {
+            if (Interlocked.Exchange(ref this.detached, 1) != 0)
+                return;
+
+            wasMaterialized = Interlocked.Exchange(ref this.materialized, 0) == 1;
+            this.client.UnregisterSurface(this.surfaceId);
+            if (wasMaterialized)
+                _ = this.client.TrySendCommandIfRunning(new WebViewIPC.DisposeSurfaceCommand(this.surfaceId));
+        }
 
         lock (this.stateLock)
         {
@@ -512,8 +568,6 @@ internal sealed class WebViewCEFSurface : IDisposable
         }
 
         this.resourceHandlers.Clear();
-        this.client.UnregisterSurface(this.surfaceId);
-        this.client.SendCommand(new WebViewIPC.DisposeSurfaceCommand(this.surfaceId));
         _ = this.callbackChannel.Writer.TryComplete();
         this.textureWrap.Dispose();
         this.onDisposed?.Invoke(this);
@@ -570,7 +624,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     internal void NotifyReady()
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         lock (this.stateLock)
@@ -582,9 +636,17 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     internal void ReplayToRecoveredHost()
     {
-        if (Volatile.Read(ref this.detached) != 0)
-            return;
+        lock (this.surfaceLifecycleLock)
+        {
+            if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
+                return;
 
+            this.SendMaterializeCommands();
+        }
+    }
+
+    private void SendMaterializeCommands()
+    {
         int                                width;
         int                                height;
         List<KeyValuePair<string, string>> hosts;
@@ -641,10 +703,14 @@ internal sealed class WebViewCEFSurface : IDisposable
         bool   accelerated
     )
     {
-        if (Volatile.Read(ref this.detached) != 0)
-            return;
+        lock (this.surfaceLifecycleLock)
+        {
+            if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
+                return;
 
-        this.textureWrap.CommitFrame(handle0, handle1, allocW, allocH, slot, validW, validH);
+            this.textureWrap.CommitFrame(handle0, handle1, allocW, allocH, slot, validW, validH);
+        }
+
         Volatile.Write(ref this.lastCopyMs, copyMs);
         var prev = Volatile.Read(ref this.avgCopyMs);
         Volatile.Write
@@ -660,7 +726,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     internal void NotifyWebMessage(string json)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         _ = this.callbackChannel.Writer.TryWrite(new SurfaceEvent(false, json));
@@ -668,7 +734,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     internal void NotifyIMECaretRect(int x, int y)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         Volatile.Write(ref this.imeCaretX,   x);
@@ -678,7 +744,7 @@ internal sealed class WebViewCEFSurface : IDisposable
 
     internal void NotifyIMEFocus(bool editable, int x, int y)
     {
-        if (Volatile.Read(ref this.detached) != 0)
+        if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
             return;
 
         Volatile.Write

@@ -210,7 +210,7 @@ internal sealed class WebViewBridge : IWebViewBridge, IDisposable
             _ = this.commandHandlers.TryRemove(name, out _);
     }
 
-    internal void ApplyThemeSnapshot(object themePayload)
+    internal void ApplyThemeSnapshot(object? themePayload)
     {
         Volatile.Write(ref this.latestThemePayload, themePayload);
         if (this.disposed)
