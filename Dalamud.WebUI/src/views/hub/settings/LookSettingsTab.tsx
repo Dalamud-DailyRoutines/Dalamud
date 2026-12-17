@@ -25,6 +25,12 @@ interface LookSettingsTabProps {
 export function hasLookSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
+    matchesKeywords(query, f.autoExitGamepadNavigation) ||
+    matchesKeywords(query, f.windowIsImmersive) ||
+    matchesKeywords(query, f.isFocusManagementEnabled) ||
+    matchesKeywords(query, f.enablePluginUiAdditionalOptions) ||
+    matchesKeywords(query, f.enablePluginUiSoundEffects) ||
+    matchesKeywords(query, f.allowSeasonalEvents) ||
     matchesKeywords(query, f.themeKeywords) ||
     matchesKeywords(query, f.uiScaleKeywords) ||
     matchesKeywords(query, f.defaultFontKeywords) ||
@@ -64,6 +70,17 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
   const hideUiMatch = matchesKeywords(query, f.hideOnUiHideKeywords);
   const cutsceneMatch = matchesKeywords(query, f.hideOnCutsceneKeywords);
   const gposeMatch = matchesKeywords(query, f.hideOnGposeKeywords);
+  const windowToggles = [
+    'autoExitGamepadNavigation',
+    'windowIsImmersive',
+    'isFocusManagementEnabled',
+    'enablePluginUiAdditionalOptions',
+    'enablePluginUiSoundEffects',
+    'allowSeasonalEvents',
+  ] as const;
+  const matchingToggles = windowToggles.filter(
+    (key) => (key !== 'windowIsImmersive' || settings.look.isWindows11) && matchesKeywords(query, f[key]),
+  );
   const multiMonMatch = matchesKeywords(query, f.multiMonitorKeywords);
   const dockingMatch = matchesKeywords(query, f.dockingKeywords);
   const motionMatch = matchesKeywords(query, f.reduceMotionsKeywords);
@@ -98,7 +115,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
               description={f.uiScaleDesc}
               sliderProps={{
                 min: 80,
-                max: 200,
+                max: 300,
                 step: 5,
                 inputStep: 1,
                 unit: '%',
@@ -110,6 +127,23 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
                 onValueCommit: (next) => patchSetting({ globalUiScale: Number((next / 100).toFixed(2)) }),
               }}
             />
+          )}
+          {scaleMatch && (
+            <div className="flex flex-wrap gap-2 px-4 py-3">
+              {[0.8, 1, 14 / 12, 1.5, 2, 3].map((scale) => (
+                <Button
+                  key={scale}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setUIScalePercent(Math.round(scale * 100));
+                    patchSetting({ globalUiScale: scale });
+                  }}
+                >
+                  {Math.round(scale * 100)}%
+                </Button>
+              ))}
+            </div>
           )}
           {fontMatch && (
             <SettingRow
@@ -193,7 +227,7 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
         </SettingsGroup>
       )}
 
-      {(multiMonMatch ||
+      {(matchingToggles.length > 0 || multiMonMatch ||
         dockingMatch ||
         motionMatch ||
         tsmMatch ||
@@ -245,6 +279,15 @@ export function LookSettingsTab({ messages, settings, query, isSearching }: Look
               onToggle={(v) => patchSetting({ enableGamepadNav: v })}
             />
           )}
+          {matchingToggles.map((key) => (
+            <ToggleRow
+              key={key}
+              label={f[key]}
+              value={settings.look[key]}
+              disabled={key === 'autoExitGamepadNavigation' && !settings.look.enableGamepadNav}
+              onToggle={(value) => patchSetting({ [key]: value })}
+            />
+          ))}
           {imeMatch && (
             <SliderRow
               label={f.imeOpacityLabel}

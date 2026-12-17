@@ -208,6 +208,34 @@ export interface UIMessages {
         waitForPluginsLabel: string;
         waitForPluginsDesc: string;
         waitForPluginsKeywords: string;
+        languageLabel: string;
+        languageKeywords: string;
+        pluginWelcomeLabel: string;
+        pluginWelcomeKeywords: string;
+        dtrSpacingLabel: string;
+        dtrSpacingKeywords: string;
+        windowIsImmersive: string;
+        isFocusManagementEnabled: string;
+        enablePluginUiAdditionalOptions: string;
+        enablePluginUiSoundEffects: string;
+        allowSeasonalEvents: string;
+        autoExitGamepadNavigation: string;
+        autoUpdateLabel: string;
+        autoUpdateOptions: string;
+        manualUpdateLabel: string;
+        notifyUpdatesLabel: string;
+        rulesLabel: string;
+        rulesDesc: string;
+        ruleAlways: string;
+        ruleNever: string;
+        ruleAdd: string;
+        ruleRemove: string;
+        ruleSelect: string;
+        presetRepos: string;
+        selectDll: string;
+        edit: string;
+        cancel: string;
+        operationFailed: string;
         welcomeMsgLabel: string;
         welcomeMsgKeywords: string;
         systemMenuLabel: string;
@@ -678,7 +706,7 @@ export const MESSAGES: UIMessages = {
       moveUp: '上移',
       moveDown: '下移',
       addRepoPlaceholder: '输入插件库 JSON 地址...',
-      addDevPathPlaceholder: '输入本地开发插件路径或 DLL...',
+      addDevPathPlaceholder: '输入本地插件 DLL 的绝对路径...',
       addBtn: '添加',
       saveBtn: '保存',
       clearHidden: '清除已隐藏插件列表',
@@ -704,6 +732,34 @@ export const MESSAGES: UIMessages = {
         waitForPluginsLabel: '游戏加载前等待插件',
         waitForPluginsDesc: '启动游戏进入标题画面前先等待所有已启用插件完成初始化。',
         waitForPluginsKeywords: '游戏加载前等待插件 wait',
+        languageLabel: '界面语言',
+        languageKeywords: '界面语言 language 语言设置',
+        pluginWelcomeLabel: '在欢迎消息中列出已加载插件',
+        pluginWelcomeKeywords: '欢迎消息 已加载插件 列表',
+        dtrSpacingLabel: '基本信息栏条目间距',
+        dtrSpacingKeywords: '基本信息栏 间距 DTR spacing',
+        windowIsImmersive: '标题栏跟随 Windows 深浅色模式',
+        isFocusManagementEnabled: '按 Esc 逐个关闭聚焦的插件窗口',
+        enablePluginUiAdditionalOptions: '显示插件窗口的附加选项',
+        enablePluginUiSoundEffects: '启用插件窗口音效',
+        allowSeasonalEvents: '允许节日活动',
+        autoExitGamepadNavigation: '关闭最后一个窗口时退出手柄导航',
+        autoUpdateLabel: '启动时检查插件更新',
+        autoUpdateOptions: '不自动检查更新|仅通知新更新|自动更新所有插件',
+        manualUpdateLabel: '手动更新时同时更新已禁用的插件',
+        notifyUpdatesLabel: '在聊天栏显示可用更新通知',
+        rulesLabel: '单个插件的自动更新规则',
+        rulesDesc: '单个插件的规则优先于全局设置。',
+        ruleAlways: '总是更新',
+        ruleNever: '从不更新',
+        ruleAdd: '添加规则',
+        ruleRemove: '删除规则',
+        ruleSelect: '选择插件',
+        presetRepos: '补充缺失的预置仓库',
+        selectDll: '选择本地 DLL',
+        edit: '编辑',
+        cancel: '取消',
+        operationFailed: '操作失败，请检查输入后重试。',
         welcomeMsgLabel: '发送 Dalamud 欢迎消息',
         welcomeMsgKeywords: '欢迎消息 welcome',
         systemMenuLabel: '在系统菜单中添加 Dalamud 条目',

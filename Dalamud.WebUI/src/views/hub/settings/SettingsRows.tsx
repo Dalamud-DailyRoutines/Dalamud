@@ -126,12 +126,14 @@ export function ToggleRow({
   ariaLabel,
   value,
   onToggle,
+  disabled,
 }: {
   label: ReactNode;
   description?: ReactNode;
   ariaLabel?: string;
   value: boolean;
   onToggle: (next: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -142,6 +144,7 @@ export function ToggleRow({
         )}
       </div>
       <Switch
+        disabled={disabled}
         checked={value}
         aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
         onCheckedChange={onToggle}

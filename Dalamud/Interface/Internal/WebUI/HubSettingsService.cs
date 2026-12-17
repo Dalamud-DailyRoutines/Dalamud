@@ -107,7 +107,7 @@ internal sealed class HubSettingsService
             Dtr: new HubContracts.DtrSettingsDto
             (
                 Entries: dtrEntries,
-                Spacing: this.configuration.DtrSpacing,
+                Spacing: Math.Clamp(this.configuration.DtrSpacing, 0, 40),
                 SwapDirection: this.configuration.DtrSwapDirection
             ),
             Experimental: new HubContracts.ExperimentalSettingsDto
@@ -310,7 +310,7 @@ internal sealed class HubSettingsService
 
         return new HubContracts.GeneralSettingsDto
         (
-            Language: this.configuration.LanguageOverride,
+            Language: this.configuration.EffectiveLanguage,
             AvailableLanguages: languages,
             GeneralChatType: this.configuration.GeneralChatType.ToString(),
             AvailableChatTypes: chatTypes,
@@ -521,10 +521,10 @@ internal sealed class HubSettingsService
                 reloadRepos            = true;
                 return true;
             case "autoUpdateBehavior" when prop.Value.ValueKind == JsonValueKind.String &&
-                                           Enum.TryParse<AutoUpdateBehavior>(prop.Value.GetString(), out var aub):
+                                           Enum.TryParse<AutoUpdateBehavior>(prop.Value.GetString(), out var aub) && Enum.IsDefined(aub):
                 c.AutoUpdateBehavior = aub;
                 return true;
-            case "dtrSpacing" when WebUIBridgeJson.TryReadClampedInt(prop.Value, 0, 100, out var spacing):
+            case "dtrSpacing" when WebUIBridgeJson.TryReadClampedInt(prop.Value, 0, 40, out var spacing):
                 c.DtrSpacing = spacing;
                 return true;
             default:
