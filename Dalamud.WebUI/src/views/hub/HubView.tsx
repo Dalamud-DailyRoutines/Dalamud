@@ -70,7 +70,8 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
   }, [nav]);
 
   const selectSection = (next: HubSection) => {
-    const query = next === section || (isPluginList(section) && isPluginList(next)) ? searchText : '';
+    const keepSearch = next === section || (isPluginList(section) && isPluginList(next));
+    const query = keepSearch ? searchText : '';
     setSection(next);
     setSubTab('');
     setSearchText(query);

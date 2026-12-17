@@ -22,6 +22,8 @@ export function PluginRowSlot({ initial, expanded, estimatedHeight, children }: 
   const mounted = placeholderHeight === null || focused || expanded;
 
   useLayoutEffect(() => {
+    // Never recycle a focused row or use its expanded details as a collapsed placeholder.
+    if (expanded || focused) return;
     const node = ref.current!;
     listeners.set(node, (entry) => {
       if (entry.isIntersecting) setPlaceholderHeight(null);
@@ -32,7 +34,7 @@ export function PluginRowSlot({ initial, expanded, estimatedHeight, children }: 
       observer.unobserve(node);
       listeners.delete(node);
     };
-  }, []);
+  }, [expanded, focused]);
 
   return (
     <div

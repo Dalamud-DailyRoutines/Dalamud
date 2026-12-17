@@ -374,8 +374,8 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       <TogglePill
         size="sm"
         aria-label={t.uncaught}
-          title={t.uncaught}
-          active={showUncaught}
+        title={t.uncaught}
+        active={showUncaught}
         onClick={() => pushFilterUpdate({ showUncaughtExceptions: !showUncaught })}
       >
         <Bug className="size-3.5" />
