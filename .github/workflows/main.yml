@@ -2,11 +2,12 @@ name: Build Dalamud
 on: workflow_dispatch
 concurrency:
   group: build_dalamud_${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build on Windows
+    if: github.ref == 'refs/heads/master'
     timeout-minutes: 45
     permissions:
       contents: write
@@ -58,6 +59,12 @@ jobs:
           echo "new_tag=$newTag" >> $env:GITHUB_OUTPUT
           echo "TAG=$newTag" >> $env:GITHUB_ENV
 
+      - name: Create Local Git Tag
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ env.TAG }}" -m "Release ${{ env.TAG }}"
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v5
         with:
@@ -108,12 +115,8 @@ jobs:
       - name: Test Dalamud
         run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0
 
-      - name: Create and Push Git Tag
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ env.TAG }}" -m "Release ${{ env.TAG }}"
-          git push origin "${{ env.TAG }}"
+      - name: Push Git Tag
+        run: git push origin "${{ env.TAG }}"
 
       - name: Create hashlist
         run: .\tools\create_hashlist.ps1 .\bin\Release
@@ -156,6 +159,7 @@ jobs:
             @assets `
             --title "Release ${{ env.TAG }}" `
             --notes $releaseNotes `
+            --generate-notes `
             --verify-tag
 
   upload-r2:
