@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
-import { DevBarMenuContent } from './devbar/DevBarMenuContent';
+import { DevBarFrame, DevBarMenuContent } from './devbar/DevBarMenuContent';
 import { DevBarSubmenu } from './devbar/DevBarSubmenu';
 import { type DevBarState, type FlyoutPos, type MenuKey } from './devbar/DevBarTypes';
 import { useSubmenuHoverIntent } from './devbar/useSubmenuHoverIntent';
@@ -130,7 +130,8 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
   };
 
   const runAction = (action: string) => {
-    void invokeSafe('devbar.action', { action });
+    if (action === 'openNativeCrashMenu') void invokeSafe('devbar.openNativeCrashMenu');
+    else void invokeSafe('devbar.action', { action });
     setOpenMenu(null);
     setSubMenu(null);
   };
@@ -159,7 +160,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex min-w-0 shrink items-center gap-0.5 overflow-hidden">
+        <div className="flex min-w-0 shrink items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
           {menus.map((item) => {
             const active = openMenu === item.key;
             return (
@@ -198,29 +199,29 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
           )}
         </div>
 
-        <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs leading-none text-[color:var(--ui-text)]/88">
+        <div className="flex min-w-24 flex-1 justify-end items-center gap-2 text-xs leading-none text-[color:var(--ui-text)]/88">
           {!state && <Skeleton className="h-3.5 w-36 rounded" />}
-          {state?.showDevBarInfo && (
-            <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-              <span className="hidden xl:inline truncate font-mono font-semibold text-[color:var(--ui-accent)]">
+          {state?.showDevBarInfo && state.stats && (
+            <div className="@container flex min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden">
+              <span className="hidden @min-[35rem]:inline truncate font-mono font-semibold text-[color:var(--ui-accent)]">
                 {state.branch}
               </span>
-              <span className="hidden 2xl:inline truncate font-mono text-[color:var(--ui-text-muted)]">
+              <span className="hidden @min-[45rem]:inline truncate font-mono text-[color:var(--ui-text-muted)]">
                 {state.version}
               </span>
-              <span className="hidden lg:inline font-mono tabular-nums text-[color:var(--ui-text-muted)]">
-                #{String(state.frameCount).padStart(6, '0')}
+              <span className="hidden @min-[28rem]:inline font-mono tabular-nums text-[color:var(--ui-text-muted)]">
+                <DevBarFrame />
               </span>
               <span className="shrink-0 font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {Math.round(state.fps)} fps
+                {Math.round(state.stats.fps)} fps
               </span>
-              <span className="hidden sm:inline-flex shrink-0 items-center gap-1">
+              <span className="hidden @min-[14rem]:inline-flex shrink-0 items-center gap-1">
                 <span className="font-sans text-[color:var(--ui-text-muted)]">{t.status.memory}:</span>
-                <span className="font-mono tabular-nums">{state.managedMemoryText}</span>
+                <span className="font-mono tabular-nums">{state.stats.managedMemoryText}</span>
               </span>
-              <span className="hidden md:inline-flex shrink-0 items-center gap-1">
+              <span className="hidden @min-[22rem]:inline-flex shrink-0 items-center gap-1">
                 <span className="font-sans text-[color:var(--ui-text-muted)]">{t.status.vram}:</span>
-                <span className="font-mono tabular-nums">{state.videoMemoryText}</span>
+                <span className="font-mono tabular-nums">{state.stats.videoMemoryText}</span>
               </span>
             </div>
           )}

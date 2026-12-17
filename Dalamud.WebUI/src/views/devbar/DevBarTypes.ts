@@ -5,7 +5,7 @@ export interface DevBarState {
   readonly clientStructsVersion: string;
   readonly runtimeVersion: string;
   readonly apiLevel: number;
-  readonly installedPluginCount: number;
+  readonly canOpenCrashMenu: boolean;
   readonly safeMode: boolean;
   readonly loadBannedPlugins: boolean;
   readonly devBarOpenAtStartup: boolean;
@@ -20,10 +20,11 @@ export interface DevBarState {
   readonly implotDemoWindow: boolean;
   readonly imguiMetricsWindow: boolean;
   readonly gameUiHidden: boolean;
-  readonly frameCount: number;
-  readonly fps: number;
-  readonly managedMemoryText: string;
-  readonly videoMemoryText: string;
+  readonly stats: {
+    readonly fps: number;
+    readonly managedMemoryText: string;
+    readonly videoMemoryText: string;
+  } | null;
   readonly currentLanguage: string;
   readonly applicableLanguages: readonly string[];
 }

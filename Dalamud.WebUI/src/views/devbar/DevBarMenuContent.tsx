@@ -1,8 +1,37 @@
 import { Separator, cn } from '@dalamud-dr/ui';
 import { Check, ChevronRight } from 'lucide-react';
-import { type Ref } from 'react';
+import { useDalamudChannel, useDalamudWindowVisibility } from '@dalamud-dr/webview/react';
+import { type Ref, useEffect, useState } from 'react';
+import { invokeSafe } from '@/utils/bridge';
 import { type UIMessages } from '@/i18n/messages';
 import { type DevBarState, type MenuKey } from './DevBarTypes';
+
+export function DevBarFrame() {
+  const frame = useDalamudChannel<number>('devbar.frame', {
+    transport: 'stream',
+    decode: (view) => Number(view.getBigUint64(0, true)),
+  });
+  return <>#{frame === undefined ? '------' : String(frame).padStart(6, '0')}</>;
+}
+
+function LoadedPluginCount() {
+  const [count, setCount] = useState<number>();
+  const visible = useDalamudWindowVisibility();
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    let timer: number | undefined;
+    const refresh = async () => {
+      const result = await invokeSafe<{ count: number }>('devbar.loadedCount');
+      if (!active) return;
+      if (result) setCount(result.count);
+      timer = window.setTimeout(refresh, 1000);
+    };
+    void refresh();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [visible]);
+  return <>{count ?? '…'}</>;
+}
 
 interface DevBarMenuContentProps {
   openMenu: MenuKey;
@@ -134,6 +163,14 @@ export function DevBarMenuContent({
           onMouseEnter={onScheduleSubMenuClose}
           onClick={() => onToggleSetting('agentLifecycle')}
         />
+        {state.canOpenCrashMenu && (
+          <MenuItem
+            label={t.actions.crashMenu}
+            danger
+            onMouseEnter={onScheduleSubMenuClose}
+            onClick={() => onRunAction('openNativeCrashMenu')}
+          />
+        )}
         <MenuDivider />
         <div className="space-y-0.5 px-2.5 py-1.5 font-mono text-xs text-[color:var(--ui-text-muted)]">
           <div>Game: {state.gameVersion}</div>
@@ -176,6 +213,14 @@ export function DevBarMenuContent({
           checked={state.showDevBarInfo}
           onClick={() => onToggleSetting('showDevBarInfo')}
         />
+        {state.showDevBarInfo && state.stats && (
+          <div className="space-y-1 break-words px-2.5 py-1.5 font-mono text-xs tabular-nums text-[color:var(--ui-text-muted)]">
+            <div>{state.branch} · {state.version}</div>
+            <div><DevBarFrame /> · {Math.round(state.stats.fps)} fps</div>
+            <div>{t.status.memory} {state.stats.managedMemoryText}</div>
+            <div>{t.status.vram} {state.stats.videoMemoryText}</div>
+          </div>
+        )}
       </>
     );
   }
@@ -218,7 +263,7 @@ export function DevBarMenuContent({
             {t.status.apiLevel}: {state.apiLevel}
           </div>
           <div>
-            {t.status.loadedPlugins}: {state.installedPluginCount}
+            {t.status.loadedPlugins}: <LoadedPluginCount />
           </div>
         </div>
       </>

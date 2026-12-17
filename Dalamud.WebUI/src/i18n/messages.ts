@@ -396,6 +396,7 @@ export interface UIMessages {
       unloadDalamud: string;
       restartGame: string;
       killGame: string;
+      crashMenu: string;
       addonLifecycle: string;
       agentLifecycle: string;
       monospaceTest: string;
@@ -920,6 +921,7 @@ export const MESSAGES: UIMessages = {
       unloadDalamud: '卸载 Dalamud',
       restartGame: '重启游戏',
       killGame: '关闭游戏',
+      crashMenu: '崩溃游戏（打开本地调试菜单）…',
       addonLifecycle: '启用 Addon Lifecycle',
       agentLifecycle: '启用 Agent Lifecycle',
       monospaceTest: '测试窗口使用等宽字体',
@@ -949,7 +951,7 @@ export const MESSAGES: UIMessages = {
       memory: '内存',
       vram: '显存',
       apiLevel: 'API 等级',
-      loadedPlugins: '已安装插件',
+      loadedPlugins: '已加载插件',
     },
   },
   diagnostics: {
