@@ -1,11 +1,13 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Numerics;
 using System.Threading;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Interface.WebView.Protocol;
 using Dalamud.Logging.Internal;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
@@ -18,7 +20,7 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Dalamud.Interface.WebView.Internal;
 
 /// <summary>
-/// Zero-copy DX11 shared-texture wrapper for out-of-process Tier B2 CEF surfaces.
+/// Presents CEF surfaces from a BGRA mailbox or a pair of shared DX11 textures.
 /// </summary>
 internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDeferredDisposable
 {
@@ -26,6 +28,8 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
     private readonly Lock handleLock = new();
 
+    private WebViewPixelBuffer? pixels;
+    private WebViewIPC.FramePresentedEvent? pendingPixels;
     private nint pendingHandle0;
     private nint pendingHandle1;
     private int pendingWidth;
@@ -143,6 +147,53 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         return false;
     }
 
+    // Called by the IPC reader. Superseded notifications never enqueue GPU work.
+    internal void CommitPixels(WebViewIPC.FramePresentedEvent frame)
+    {
+        if (frame.PixelBufferId is not { } id || frame.Width is <= 0 or > 4096 ||
+            frame.Height is <= 0 or > 4096 || frame.PixelCapacity < frame.Width * frame.Height * 4 ||
+            frame.PixelCapacity > 4096 * 4096 * 4 || (uint)frame.Slot > 1 || frame.PixelStamp <= 0)
+            return;
+
+        lock (this.handleLock)
+        {
+            if (this.disposed)
+                return;
+
+            if (this.pixels?.Id == id)
+            {
+                if (this.pixels.Capacity == frame.PixelCapacity)
+                    this.pendingPixels = frame;
+                return;
+            }
+        }
+
+        // The previous mapping can disappear before its last resize notification arrives.
+        WebViewPixelBuffer next;
+        try
+        {
+            next = new WebViewPixelBuffer(frame.PixelCapacity, id);
+        }
+        catch (FileNotFoundException)
+        {
+            return;
+        }
+
+        lock (this.handleLock)
+        {
+            if (this.disposed)
+            {
+                next.Dispose();
+                return;
+            }
+
+            this.pixels?.Dispose();
+            this.pixels = next;
+            this.pendingPixels = frame;
+            this.handlesDirty = false;
+        }
+    }
+
     /// <summary>Gets total frame slot flips completed.</summary>
     public long TotalPresents => Interlocked.Read(ref this.totalPresents);
 
@@ -173,6 +224,7 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             if (this.disposed)
                 return;
 
+            this.ReleasePixels();
             if (!this.handlesDirty
                 && handle0 == this.openHandle0
                 && handle1 == this.openHandle1
@@ -229,6 +281,13 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
         lock (this.handleLock)
         {
+            if (this.pendingPixels is { } frame && this.pixels is { } buffer)
+            {
+                this.pendingPixels = null;
+                this.UploadPixels(device, buffer, frame);
+                return;
+            }
+
             if (!this.handlesDirty || this.pendingHandle0 == 0 || this.pendingHandle1 == 0)
                 return;
 
@@ -337,6 +396,83 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         Volatile.Write(ref this.lastBindMs, Stopwatch.GetElapsedTime(startTs).TotalMilliseconds);
     }
 
+    private void ReleasePixels()
+    {
+        this.pendingPixels = null;
+        this.pixels?.Dispose();
+        this.pixels = null;
+    }
+
+    // Runs before ImGui rendering on the game's immediate context. No cross-device
+    // fence, readback, Flush or wait. Keep the last complete frame on a stale stamp.
+    private void UploadPixels(ID3D11Device* device, WebViewPixelBuffer buffer, WebViewIPC.FramePresentedEvent frame)
+    {
+        var src = buffer.TryBeginRead(frame.Slot, frame.PixelStamp);
+        if (src == null)
+            return;
+
+        try
+        {
+            var start = Stopwatch.GetTimestamp();
+            var width = (frame.Width + 63) & ~63;
+            var height = (frame.Height + 63) & ~63;
+            if (this.openHandle0 != 0 || this.tex0.Get() == null || width != this.gpuWidth || height != this.gpuHeight)
+            {
+                using var texture = default(ComPtr<ID3D11Texture2D>);
+                using var srv = default(ComPtr<ID3D11ShaderResourceView>);
+                var desc = new D3D11_TEXTURE2D_DESC
+                {
+                    Width = (uint)width,
+                    Height = (uint)height,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc = new(1, 0),
+                    Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                    BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+                };
+                if (device->CreateTexture2D(&desc, null, texture.GetAddressOf()).FAILED ||
+                    device->CreateShaderResourceView((ID3D11Resource*)texture.Get(), null, srv.GetAddressOf()).FAILED)
+                {
+                    this.pendingPixels = frame;
+                    return;
+                }
+
+                var retired = this.tex0.Get() == null && this.tex1.Get() == null ? null : new DeferredSlotPair(
+                    this.tex0.Detach(), this.tex1.Detach(), this.srv0.Detach(), this.srv1.Detach());
+                texture.Swap(ref this.tex0);
+                srv.Swap(ref this.srv0);
+                this.openHandle0 = this.openHandle1 = 0;
+                this.gpuWidth = width;
+                this.gpuHeight = height;
+                if (retired != null)
+                {
+                    if (Service<InterfaceManager>.GetNullable() is { } im)
+                        im.EnqueueDeferredDispose(retired);
+                    else
+                        retired.RealDispose();
+                }
+            }
+
+            using var context = default(ComPtr<ID3D11DeviceContext>);
+            device->GetImmediateContext(context.GetAddressOf());
+            var box = new D3D11_BOX { right = (uint)frame.Width, bottom = (uint)frame.Height, back = 1 };
+            context.Get()->UpdateSubresource((ID3D11Resource*)this.tex0.Get(), 0, &box, src, (uint)frame.Width * 4, 0);
+            this.slot0ValidWidth = frame.Width;
+            this.slot0ValidHeight = frame.Height;
+            Volatile.Write(ref this.activeSlot, 0);
+            Volatile.Write(ref this.presentedValidWidth, frame.Width);
+            Volatile.Write(ref this.presentedValidHeight, frame.Height);
+            _ = Interlocked.Increment(ref this.totalPresents);
+            Volatile.Write(ref this.lastBindMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        finally
+        {
+            // A failed texture allocation must leave a static page available for retry.
+            buffer.EndRead(frame.Slot, src, this.pendingPixels?.PixelStamp ?? 0);
+        }
+    }
+
     /// <summary>
     /// Releases current D3D11 shared textures so the surface can hibernate without disposing this wrapper.
     /// </summary>
@@ -353,6 +489,7 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
                 return;
 
             this.releaseEpoch++;
+            this.ReleasePixels();
             this.handlesDirty = false;
             this.pendingHandle0 = 0;
             this.pendingHandle1 = 0;
@@ -403,6 +540,7 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         this.disposed = true;
         lock (this.handleLock)
         {
+            this.ReleasePixels();
             this.handlesDirty = false;
             this.pendingHandle0 = 0;
             this.pendingHandle1 = 0;

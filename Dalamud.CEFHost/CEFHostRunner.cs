@@ -63,6 +63,12 @@ internal static class CEFHostRunner
         // CefSharp.OffScreen adds --mute-audio by default, which silences WebAudio and media elements in every window.
         settings.EnableAudio();
 
+        // A software OnPaint avoids both Chromium GPU scheduling and the extra
+        // cross-device copy fence when the foreground game saturates the GPU.
+        var useSharedTextures = Environment.GetEnvironmentVariable("DALAMUD_CEF_GPU") == "1";
+        if (!useSharedTextures)
+            settings.CefCommandLineArgs["disable-gpu"] = "1";
+
         if (!sameDir)
         {
             settings.ResourcesDirPath = cefDir;
@@ -109,7 +115,8 @@ internal static class CEFHostRunner
                 localSchemeHandler
             );
 
-            sharedBuffer = new CEFDX11SharedBuffer();
+            if (useSharedTextures)
+                sharedBuffer = new CEFDX11SharedBuffer();
             RunPipeLoopAsync(pipeName, sharedBuffer, cts).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -179,7 +186,7 @@ internal static class CEFHostRunner
     private static async Task RunPipeLoopAsync
     (
         string                  pipeName,
-        CEFDX11SharedBuffer     sharedBuffer,
+        CEFDX11SharedBuffer?    sharedBuffer,
         CancellationTokenSource cts
     )
     {
@@ -273,7 +280,7 @@ internal static class CEFHostRunner
         }
     }
 
-    private static void DispatchCommand(string jsonLine, CEFDX11SharedBuffer sharedBuffer)
+    private static void DispatchCommand(string jsonLine, CEFDX11SharedBuffer? sharedBuffer)
     {
         try
         {
