@@ -601,20 +601,32 @@ internal sealed partial class WebViewInGameWindow
                           || this.dynamicPassthroughActive || this.externalDragInProgress;
             hovered &= !blocked;
             var io = ImGui.GetIO();
-            var clicked = ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Middle)
-                          || ImGui.IsMouseClicked(ImGuiMouseButton.Right);
+            ImGuiMouseButton? clickedButton =
+                ImGui.IsMouseClicked(ImGuiMouseButton.Left) ? ImGuiMouseButton.Left :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? ImGuiMouseButton.Right :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Middle) ? ImGuiMouseButton.Middle : null;
 
             // A same-frame entry and click can still see last frame's NoInputs.
-            // Focus the canvas before PostDraw checks whether to release capture.
-            if (clicked && !hovered && !blocked && this.mouseCapturedByWeb && this.owner.HitsTopmostOverlay(io.MousePos) &&
+            if (clickedButton is { } button && !hovered && !blocked && this.mouseCapturedByWeb &&
+                this.owner.HitsTopmostOverlay(io.MousePos) && !ImGui.IsAnyItemActive() &&
                 !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
                 !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
             {
+                // InvisibleButton missed the press. Claim it using ImGui's button
+                // index (CEF orders the right and middle buttons differently).
+                var context = ImGui.GetCurrentContext();
                 ImGui.SetWindowFocus();
+                ImGuiP.SetActiveID(context.LastItemData.ID, ImGuiP.GetCurrentWindow());
+                context.ActiveIdMouseButton = (int)button;
+                io.MouseDownOwned[(int)button] = true;
+                io.MouseDownOwnedUnlessPopupClose[(int)button] = true;
+
+                // The Win32 backend clears held buttons before NewFrame if capture is false.
+                io.WantCaptureMouse = true;
                 hovered = true;
             }
 
-            if (hovered && (ImGui.IsItemActivated() || clicked))
+            if (hovered && (ImGui.IsItemActivated() || clickedButton.HasValue))
                 this.HasWebFocus = true;
 
             var localPos = io.MousePos - cursorStart;
