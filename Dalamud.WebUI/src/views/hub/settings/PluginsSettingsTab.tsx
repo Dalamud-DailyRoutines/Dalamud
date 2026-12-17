@@ -1,5 +1,6 @@
 import { Badge, Button, Input, Select, Switch, Tooltip, cn } from '@dalamud-dr/ui';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useDalamudEvent } from '@dalamud-dr/webview/react';
+import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
@@ -40,6 +41,19 @@ export function PluginsSettingsTab({
   const f = t.items;
   const [newRepoUrl, setNewRepoUrl] = useState('');
   const [newDevPath, setNewDevPath] = useState('');
+  const [repoError, setRepoError] = useState('');
+  const [devError, setDevError] = useState('');
+  useDalamudEvent<string>('hub.settings.dllSelected', (path) => {
+    setNewDevPath(path);
+    setDevError('');
+  });
+
+  async function mutate(command: 'repos' | 'devPaths', payload: Record<string, unknown>) {
+    const setError = command === 'repos' ? setRepoError : setDevError;
+    const result = await invokeSafe<{ ok: boolean; error?: string }>('hub.settings.' + command, payload);
+    setError(result?.ok ? '' : result?.error ?? f.operationFailed);
+    return result?.ok === true;
+  }
 
   const [selected, setSelected] = useState('');
   const rules = settings.plugins.autoUpdatePreferences ?? [];
@@ -175,7 +189,13 @@ export function PluginsSettingsTab({
 
       {reposMatch && (
         <div className="space-y-2">
-          <GroupTitle title={sec.pluginsRepos} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <GroupTitle title={sec.pluginsRepos} />
+            <Button size="sm" variant="outline" onClick={() => void mutate('repos', { action: 'presets' })}>
+              {f.presetRepos}
+            </Button>
+          </div>
+          {repoError && <p role="alert" className="px-3 text-sm text-rose-500">{repoError}</p>}
           <div
             className={
               'overflow-hidden rounded-xl border border-[color:var(--ui-border)] ' +
@@ -195,7 +215,7 @@ export function PluginsSettingsTab({
                 onClick={async () => {
                   const trimmed = newRepoUrl.trim();
                   if (!trimmed) return;
-                  const res = await invokeSafe('hub.settings.repos', {
+                  const res = await mutate('repos', {
                     action: 'add',
                     url: trimmed,
                   });
@@ -220,9 +240,8 @@ export function PluginsSettingsTab({
                       isFail && 'opacity-80',
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[color:var(--ui-text)]">
-                      {r.url}
-                    </span>
+                    <LocationEditor value={r.url} editable={r.isThirdParty} messages={messages}
+                      save={(replacement) => mutate('repos', { action: 'edit', url: r.url, replacement })} />
                     <div className="flex shrink-0 items-center gap-2">
                       {r.enabledPluginCount > 0 && (
                         <Badge
@@ -257,7 +276,7 @@ export function PluginsSettingsTab({
                             aria-label={t.retryRepo}
                             className="h-8 w-8"
                             onClick={() =>
-                              void invokeSafe('hub.settings.repos', { action: 'retry', url: r.url })
+                              void mutate('repos', { action: 'retry', url: r.url })
                             }
                           >
                             <RefreshCw className="size-3.5" />
@@ -268,7 +287,7 @@ export function PluginsSettingsTab({
                         checked={r.isEnabled}
                         aria-label={r.url}
                         onCheckedChange={(checked) =>
-                          void invokeSafe('hub.settings.repos', {
+                          void mutate('repos', {
                             action: 'toggle',
                             url: r.url,
                             isEnabled: checked,
@@ -283,7 +302,7 @@ export function PluginsSettingsTab({
                             aria-label={t.removeRepo}
                             className="h-8 w-8"
                             onClick={() =>
-                              void invokeSafe('hub.settings.repos', { action: 'remove', url: r.url })
+                              void mutate('repos', { action: 'remove', url: r.url })
                             }
                           >
                             <Trash2 className="size-3.5" />
@@ -302,6 +321,7 @@ export function PluginsSettingsTab({
       {devPathsMatch && (
         <div className="space-y-2">
           <GroupTitle title={sec.pluginsDev} />
+          {devError && <p role="alert" className="px-3 text-sm text-rose-500">{devError}</p>}
           <div
             className={
               'overflow-hidden rounded-xl border border-[color:var(--ui-border)] ' +
@@ -315,13 +335,16 @@ export function PluginsSettingsTab({
                 placeholder={t.addDevPathPlaceholder}
                 className="h-9 min-w-40 flex-1 text-sm"
               />
+              <Button variant="outline" size="sm" onClick={() => void invokeSafe('hub.settings.chooseDll')}>
+                {f.selectDll}
+              </Button>
               <Button
                 variant="pillBlue"
                 size="sm"
                 onClick={async () => {
                   const trimmed = newDevPath.trim();
                   if (!trimmed) return;
-                  const res = await invokeSafe('hub.settings.devPaths', {
+                  const res = await mutate('devPaths', {
                     action: 'add',
                     path: trimmed,
                   });
@@ -342,15 +365,14 @@ export function PluginsSettingsTab({
                       'hover:bg-[color:var(--ui-surface-card-hover)]'
                     }
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[color:var(--ui-text)]">
-                      {d.path}
-                    </span>
+                    <LocationEditor value={d.path} editable messages={messages}
+                      save={(replacement) => mutate('devPaths', { action: 'edit', path: d.path, replacement })} />
                     <div className="flex shrink-0 items-center gap-2">
                       <Switch
                         checked={d.isEnabled}
                         aria-label={d.path}
                         onCheckedChange={(checked) =>
-                          void invokeSafe('hub.settings.devPaths', {
+                          void mutate('devPaths', {
                             action: 'toggle',
                             path: d.path,
                             isEnabled: checked,
@@ -364,7 +386,7 @@ export function PluginsSettingsTab({
                           aria-label={t.removeDevPath}
                           className="h-8 w-8"
                           onClick={() =>
-                            void invokeSafe('hub.settings.devPaths', {
+                            void mutate('devPaths', {
                               action: 'remove',
                               path: d.path,
                             })
@@ -392,5 +414,40 @@ export function PluginsSettingsTab({
         </Button>
       )}
     </div>
+  );
+}
+
+function LocationEditor({ value, editable, messages, save }: {
+  value: string;
+  editable: boolean;
+  messages: UIMessages;
+  save: (replacement: string) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const t = messages.hub.settings;
+  if (draft === null) {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <span className="truncate font-mono text-xs" title={value}>{value}</span>
+        {editable && (
+          <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={t.items.edit}
+            onClick={() => setDraft(value)}>
+            <Pencil className="size-3.5" />
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <form className="flex min-w-0 flex-1 flex-wrap gap-1" onSubmit={async (e) => {
+      e.preventDefault();
+      if (await save(draft.trim())) setDraft(null);
+    }}>
+      <Input autoFocus aria-label={t.items.edit} className="min-w-32 flex-1 text-sm" value={draft}
+        onChange={e => setDraft(e.target.value)} />
+      <Button type="submit" size="sm" variant="pillBlue" disabled={!draft.trim()}>{t.saveBtn}</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>{t.items.cancel}</Button>
+    </form>
   );
 }
