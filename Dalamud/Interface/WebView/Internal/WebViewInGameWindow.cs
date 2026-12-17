@@ -161,13 +161,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
                 return;
 
             this.innerWindow.IsHidden = value;
-            var visible = this.IsVisible;
-            this.Surface.SetCaptureActive(visible);
-
-            if (!visible && this.innerWindow.HasWebFocus)
-                this.ClearWebFocusAndIME();
-            else
-                this.SyncLifecycleState(forceNotifyWindowState: true);
+            this.SyncVisibility(forceNotifyWindowState: true);
         }
     }
 
@@ -662,15 +656,19 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.SyncVisibility();
     }
 
-    private void SyncVisibility()
+    private void SyncVisibility(bool forceNotifyWindowState = false)
     {
         var visible = this.IsVisible;
-        this.Surface.SetCaptureActive(visible);
+        if (!visible)
+        {
+            var lostFocus = this.innerWindow.HasWebFocus;
+            this.innerWindow.ResetFocus();
+            if (lostFocus)
+                this.onFocusCleared?.Invoke(this);
+        }
 
-        if (!visible && this.innerWindow.HasWebFocus)
-            this.ClearWebFocusAndIME();
-        else
-            this.SyncLifecycleState();
+        this.Surface.SetCaptureActive(visible);
+        this.SyncLifecycleState(forceNotifyWindowState);
     }
 
     internal void SyncLifecycleState(bool forceNotifyWindowState = false)
