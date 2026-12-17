@@ -55,12 +55,11 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     private readonly IReadOnlyDictionary<string, Action> toggleHandlers;
     private readonly IReadOnlyDictionary<string, Action> actionHandlers;
 
-    private IWebWindow? webWindow;
-    private long        lastPushTs;
-    private float       lastViewportWidth;
-    private float       lastViewportHeight;
-    private int         forcePushFlag = 1;
-    private bool        disposed;
+    private IWebWindow?  webWindow;
+    private long         lastPushTs;
+    private DevBarLayout lastLayout;
+    private int          forcePushFlag = 1;
+    private bool         disposed;
 
     public DalamudWebDevBarWindow(
         Dalamud              dalamud,
@@ -102,25 +101,23 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
             return;
         }
 
-        if (!this.EnsureWindowCreated() || this.webWindow is not { } win)
+        var vp = ImGui.GetMainViewport();
+        var layout = DevBarLayout.FromViewport(vp.Pos, vp.Size, ImGuiHelpers.GlobalScale);
+        if (!this.EnsureWindowCreated(layout.LogicalSize) || this.webWindow is not { } win)
             return;
 
-        var vp           = ImGui.GetMainViewport();
-        var targetHeight = Math.Clamp(vp.Size.Y > 200f ? vp.Size.Y - 8f : 720f, 320f, 4096f);
-        if (vp.Size.X > 100f &&
-            (MathF.Abs(vp.Size.X - this.lastViewportWidth) > 1f ||
-             MathF.Abs(targetHeight - this.lastViewportHeight) > 1f))
+        // Size and position are one-shot requests. Reapply them on reopen, including after GC.
+        if (!win.IsOpen || this.lastLayout == default || (vp.Size.X > 100f && layout != this.lastLayout))
         {
-            this.lastViewportWidth  = vp.Size.X;
-            this.lastViewportHeight = targetHeight;
-            win.Position            = vp.Pos;
-            win.Size                = new Vector2(vp.Size.X, targetHeight);
+            win.Position        = layout.Position;
+            win.Size            = layout.LogicalSize;
+            win.SizeConstraints = layout.Constraints;
+            this.lastLayout     = layout;
         }
 
         if (!win.IsOpen)
         {
-            win.Position = vp.Size.X > 100f ? vp.Pos : Vector2.Zero;
-            win.IsOpen   = true;
+            win.IsOpen = true;
             Interlocked.Exchange(ref this.forcePushFlag, 1);
         }
 
@@ -147,25 +144,16 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         this.webWindow = null;
     }
 
-    private bool EnsureWindowCreated()
+    private bool EnsureWindowCreated(Vector2 initialSize)
     {
         if (this.webWindow is not null)
             return true;
 
-        var vp         = ImGui.GetMainViewport();
-        var initWidth  = vp.Size.X > 100f ? vp.Size.X : 1280f;
-        var initHeight = Math.Clamp(vp.Size.Y > 200f ? vp.Size.Y - 8f : 720f, 320f, 4096f);
-
         var win = this.webUIHost.CreateCoreWindow(new CoreWindowOptions(
             Title: "Dalamud DevBar###DalamudCoreDevBar",
             Route: "devbar",
-            InitialSize: new Vector2(initWidth, initHeight))
+            InitialSize: initialSize)
         {
-            SizeConstraints = new WindowSizeConstraints
-            {
-                MinimumSize = new Vector2(480f, 36f),
-                MaximumSize = new Vector2(8192f, 4096f),
-            },
             RememberLayout       = false,
             RespectCloseHotkey   = false,
             AllowResize          = false,
@@ -179,9 +167,6 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         if (win is null)
             return false;
 
-        this.lastViewportWidth  = initWidth;
-        this.lastViewportHeight = initHeight;
-        win.Position           = vp.Size.X > 100f ? vp.Pos : Vector2.Zero;
         win.VisibilityChanged += visible =>
         {
             win.IsAudioMuted = !visible;
@@ -475,6 +460,28 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         sb.Append("},");
         Log.Information("{Style:l}", sb.ToString());
+    }
+
+    // WindowHost scales logical dimensions, but viewport positions are already in screen pixels.
+    internal readonly record struct DevBarLayout(Vector2 Position, Vector2 LogicalSize, float Scale)
+    {
+        // This non-resizable overlay always follows the viewport, even at high UI scales.
+        internal WindowSizeConstraints Constraints => new() { MinimumSize = LogicalSize, MaximumSize = LogicalSize };
+
+        internal static DevBarLayout FromViewport(Vector2 position, Vector2 size, float scale)
+        {
+            var width = size.X > 100f ? size.X : 1280f;
+            var height = Math.Clamp(size.Y > 200f ? size.Y - 8f : 720f, 320f, 4096f);
+            var logical = new Vector2(ToLogical(width), ToLogical(height));
+            return new(size.X > 100f ? position : Vector2.Zero, logical, scale);
+
+            float ToLogical(float pixels)
+            {
+                // ImGui truncates fractional pixels. Avoid losing a column on the round trip.
+                var value = pixels / scale;
+                return value * scale < pixels ? MathF.BitIncrement(value) : value;
+            }
+        }
     }
 
     private sealed record DevBarState(
