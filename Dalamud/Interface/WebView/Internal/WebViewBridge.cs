@@ -173,7 +173,17 @@ internal sealed class WebViewBridge : IWebViewBridge, IDisposable
             this.releaseCEFStream?.Invoke(retiredKey);
 
         var url = $"https://dalamud.local/stream/{effectiveKey}";
-        this.streamChannels[channel] = new StreamDescriptor(url, seq, payload.Length);
+        // Concurrent publishers may finish out of order, including across a buffer resize.
+        // Keep the newest descriptor for the next page's hydration snapshot.
+        var descriptor = new StreamDescriptor(url, seq, payload.Length);
+        var latest = this.streamChannels.AddOrUpdate(
+            channel,
+            static (_, next) => next,
+            static (_, current, next) => next.Seq > current.Seq ? next : current,
+            descriptor);
+        if (!ReferenceEquals(latest, descriptor))
+            return;
+
         this.surface.PostMessage
         (
             JsonSerializer.Serialize

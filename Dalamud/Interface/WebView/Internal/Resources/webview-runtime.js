@@ -40,7 +40,7 @@
   const streamBuffers = Object.create(null);
   const streamListeners = new Map();
   const streamPending = new Set();
-  const streamInFlight = new Set();
+  const streamInFlight = new Map();
   let streamRaf = 0;
 
   let themeState = Object.freeze({
@@ -217,37 +217,59 @@
     } catch (_) {}
   };
 
-  const fetchStreamChannel = (channel) => {
+  const cancelStreamFetch = (channel) => {
+    streamPending.delete(channel);
+    if (!streamPending.size && streamRaf) {
+      cancelAnimationFrame(streamRaf);
+      streamRaf = 0;
+    }
     const meta = streamMeta[channel];
-    if (!meta || !meta.url || streamInFlight.has(channel)) return;
-    streamInFlight.add(channel);
-    const sep = meta.url.indexOf('?') >= 0 ? '&' : '?';
-    fetch(meta.url + sep + 'seq=' + encodeURIComponent(String(meta.seq || 0)), { cache: 'no-store' })
-      .then((res) => {
-        if (!res.ok) return null;
-        const headerSeq = Number(res.headers && res.headers.get('X-Dalamud-Seq')) || 0;
-        return res.arrayBuffer().then((buf) => ({ buf, seq: headerSeq || meta.seq || 0 }));
-      })
-      .then((item) => {
-        if (!item || !item.buf) return;
-        const entry = Object.freeze({ seq: item.seq, length: item.buf.byteLength, buffer: item.buf });
-        streamBuffers[channel] = entry;
-        const set = streamListeners.get(channel);
-        if (set) {
-          set.forEach((fn) => {
-            try { fn(entry, channel); } catch (_) {}
-          });
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
+    if (meta) {
+      clearTimeout(meta.timer);
+      meta.timer = 0;
+      meta.failures = 0;
+    }
+    streamInFlight.get(channel)?.abort();
+    streamInFlight.delete(channel);
+  };
+
+  const fetchStreamChannel = async (channel) => {
+    const meta = streamMeta[channel];
+    if (!meta?.url || !streamListeners.has(channel) || streamInFlight.has(channel) ||
+        meta.timer || meta.failures > 3 || streamBuffers[channel]?.seq >= meta.seq) return;
+    const request = new AbortController();
+    streamInFlight.set(channel, request);
+    try {
+      const sep = meta.url.includes('?') ? '&' : '?';
+      const res = await fetch(meta.url + sep + 'seq=' + encodeURIComponent(String(meta.seq)),
+        { cache: 'no-store', signal: request.signal });
+      if (!res.ok) return;
+      const seq = Number(res.headers?.get('X-Dalamud-Seq')) || meta.seq;
+      const buffer = await res.arrayBuffer();
+      if (request.signal.aborted || seq < meta.seq || streamBuffers[channel]?.seq >= seq) return;
+      const entry = Object.freeze({ seq, length: buffer.byteLength, buffer });
+      streamBuffers[channel] = entry;
+      streamListeners.get(channel)?.forEach((fn) => {
+        try { fn(entry, channel); } catch (_) {}
+      });
+    } catch (_) {
+      // A missing shared buffer may be transient. Retry only the current revision.
+    } finally {
+      if (streamInFlight.get(channel) === request) {
         streamInFlight.delete(channel);
         const latest = streamMeta[channel];
-        const cur = streamBuffers[channel];
-        if (latest && (!cur || cur.seq < latest.seq) && streamListeners.has(channel)) {
-          scheduleStreamFetch(channel);
+        if (streamListeners.has(channel) && !(streamBuffers[channel]?.seq >= latest.seq)) {
+          if (latest !== meta) {
+            scheduleStreamFetch(channel);
+          } else if (++meta.failures <= 3) {
+            meta.timer = setTimeout(() => {
+              meta.timer = 0;
+              scheduleStreamFetch(channel);
+            }, 100 * 2 ** (meta.failures - 1));
+          }
         }
-      });
+      }
+    }
   };
 
   const flushStreams = () => {
@@ -266,11 +288,17 @@
 
   const handleStreamTick = (channel, meta) => {
     if (!channel || !meta || typeof meta !== 'object') return;
-    streamMeta[channel] = {
-      url: String(meta.url || ''),
-      seq: Number(meta.seq) || 0,
-      length: Number(meta.length) || 0
-    };
+    const url = String(meta.url || '');
+    const seq = Number(meta.seq) || 0;
+    const previous = streamMeta[channel];
+    // A shared-memory resize changes the URL but keeps advancing the sequence.
+    if (previous && (previous.seq > seq || (previous.seq === seq && previous.url === url))) return;
+    if (previous && previous.url !== url) {
+      cancelStreamFetch(channel);
+    } else if (previous) {
+      clearTimeout(previous.timer);
+    }
+    streamMeta[channel] = { url, seq, failures: 0, timer: 0 };
     if (streamListeners.has(channel)) {
       scheduleStreamFetch(channel);
     }
@@ -426,7 +454,10 @@
       }
       return () => {
         set.delete(fn);
-        if (set.size === 0) streamListeners.delete(channel);
+        if (!set.size && streamListeners.get(channel) === set) {
+          streamListeners.delete(channel);
+          cancelStreamFetch(channel);
+        }
       };
     }
   });
