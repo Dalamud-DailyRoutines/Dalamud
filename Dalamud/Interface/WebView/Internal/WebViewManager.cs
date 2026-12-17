@@ -71,6 +71,20 @@ internal sealed class WebViewManager : IInternalDisposableService
         cefClient = new WebViewCEFClient(configRoot, loaderFolder);
     }
 
+    internal bool HitsTopmostOverlay(System.Numerics.Vector2 position)
+    {
+        lock (objectsLock)
+        {
+            foreach (var window in inGameWindows)
+            {
+                if (window.HitsTopmostOverlay(position))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Gets the window that currently owns WebView keyboard input.</summary>
     internal WebViewInGameWindow? FocusedWindow => disposed ? null : focusedInGameWindow;
 

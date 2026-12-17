@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Console;
+using Dalamud.Interface.WebView.Internal;
+using Dalamud.Interface.Windowing;
 using Dalamud.Memory;
 using Dalamud.Utility;
 using Serilog;
@@ -302,7 +304,24 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
                 var button = GetButton(msg, wParam);
 
-                if (io.WantCaptureMouse)
+                // WantCaptureMouse is from the last ImGui frame. For a fast entry
+                // check the actual button coordinates against explicit DOM regions.
+                var overlayHit = false;
+                if (!io.WantCaptureMouse && hWndCurrent == hWnd && button < 3 && mouseButtonsDown == 0 &&
+                    !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+                {
+                    var point = new POINT(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+                    if ((io.ConfigFlags & ImGuiConfigFlags.ViewportsEnable) != 0)
+                        ClientToScreen(hWndCurrent, &point);
+                    overlayHit = Service<WebViewManager>.GetNullable()?.HitsTopmostOverlay(new Vector2(point.x, point.y)) == true;
+                    if (overlayHit)
+                    {
+                        io.AddMousePosEvent(point.x, point.y);
+                        WindowSystem.ShouldInhibitAtkCollisions = true;
+                    }
+                }
+
+                if (io.WantCaptureMouse || overlayHit)
                 {
                     if (mouseButtonsDown == 0 && GetCapture() == nint.Zero)
                         SetCapture(hWndCurrent);
@@ -336,10 +355,9 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
                 var button = GetButton(msg, wParam);
 
-                // Need to check if we captured the button event away from the game here, otherwise the game might get
-                // a down event but no up event, causing the cursor to get stuck.
-                // Can happen if WantCaptureMouse becomes true in between down and up
-                if (io.WantCaptureMouse && (mouseButtonsDown & (1 << button)) != 0)
+                // Only consume releases for presses we took from the game. Hover
+                // can change while dragging or before the first captured frame.
+                if ((mouseButtonsDown & (1 << button)) != 0)
                 {
                     mouseButtonsDown &= ~(1 << button);
 
@@ -486,6 +504,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
             case WM.WM_KILLFOCUS when hWndCurrent == hWnd:
                 io.AddFocusEvent(false);
+                mouseButtonsDown = 0;
 
                 // If we still hold mouse capture when losing focus, release it so normal OS
                 // hit-testing resumes and other windows can receive mouse messages. This is a

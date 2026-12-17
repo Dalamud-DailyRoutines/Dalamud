@@ -408,6 +408,16 @@ internal sealed partial class WebViewInGameWindow
             this.preDrawStyle = style;
         }
 
+        public bool HitsInteractiveRegion(Vector2 position)
+        {
+            if (!this.canvasDrawn || this.IsExternalViewport || this.externalDragInProgress || !this.InhibitAtkCollision)
+                return false;
+
+            var local = position - this.lastCanvasScreenPos;
+            return local.X >= 0 && local.Y >= 0 && local.X < this.lastCanvasSize.X && local.Y < this.lastCanvasSize.Y &&
+                   ContainsHitRect(Volatile.Read(ref this.owner.interactiveRegions), local);
+        }
+
         private static bool ContainsHitRect(WebHitRect[]? rects, Vector2 pos)
         {
             if (rects is null || rects.Length == 0)
@@ -592,6 +602,16 @@ internal sealed partial class WebViewInGameWindow
             {
                 this.lastLocalMousePos = clampedPos;
                 this.owner.Surface.ForwardPointerMove(clampedPos);
+            }
+
+            // When the pointer enters and clicks in a single frame, ImGui may
+            // still be using the previous frame's NoInputs flag for hover.
+            if (!hovered && this.mouseCapturedByWeb && this.owner.HitsTopmostOverlay(io.MousePos) &&
+                !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
+                !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+            {
+                hovered = true;
+                this.HasWebFocus = true;
             }
 
             this.ForwardButtonState(0, ImGuiMouseButton.Left,   hovered, clampedPos);
