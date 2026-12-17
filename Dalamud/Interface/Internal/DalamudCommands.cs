@@ -106,12 +106,14 @@ internal class DalamudCommands : IServiceType
             }
         );
 
+        var uiModeHint = Loc.Localize("DalamudUiModeOptionalHint", "Optional: legacy | webui");
+
         commandManager.AddHandler
         (
             "/xldev",
             new CommandInfo(this.OnDebugDrawDevMenu)
             {
-                HelpMessage = Loc.Localize("DalamudDevMenuHelp", "Draw dev menu DEBUG"),
+                HelpMessage = Loc.Localize("DalamudDevMenuHelp", "Draw dev menu DEBUG.") + " " + uiModeHint,
                 ShowInHelp  = false,
             }
         );
@@ -121,7 +123,7 @@ internal class DalamudCommands : IServiceType
             "/xlstats",
             new CommandInfo(this.OnTogglePluginStats)
             {
-                HelpMessage = Loc.Localize("DalamudPluginStats", "Draw plugin statistics window"),
+                HelpMessage = Loc.Localize("DalamudPluginStats", "Draw plugin statistics window.") + " " + uiModeHint,
             }
         );
 
@@ -140,7 +142,7 @@ internal class DalamudCommands : IServiceType
             "/xllog",
             new CommandInfo(this.OnOpenLog)
             {
-                HelpMessage = Loc.Localize("DalamudDevLogHelp", "Open the plugin log window/console"),
+                HelpMessage = Loc.Localize("DalamudDevLogHelp", "Open the plugin log window.") + " " + uiModeHint,
             }
         );
 
@@ -149,7 +151,7 @@ internal class DalamudCommands : IServiceType
             "/xlplugins",
             new CommandInfo(this.OnOpenInstallerCommand)
             {
-                HelpMessage = Loc.Localize("DalamudInstallerHelp", "Open the plugin installer"),
+                HelpMessage = Loc.Localize("DalamudInstallerHelp", "Open the plugin installer.") + " " + uiModeHint,
             }
         );
 
@@ -177,7 +179,7 @@ internal class DalamudCommands : IServiceType
                 (
                     "DalamudSettingsHelp",
                     "Change various In-Game-Addon settings like chat channels and the discord bot setup."
-                ),
+                ) + " " + uiModeHint,
             }
         );
 
@@ -212,7 +214,7 @@ internal class DalamudCommands : IServiceType
                 (
                     "DalamudProfilerHelp",
                     "Open Dalamud's startup timing profiler."
-                ),
+                ) + " " + uiModeHint,
             }
         );
 
@@ -371,15 +373,28 @@ internal class DalamudCommands : IServiceType
         }
     }
 
+    internal static bool? ParseUiModeOverride(string? arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments))
+            return null;
+
+        return arguments.Trim().ToLowerInvariant() switch
+        {
+            "legacy" or "imgui" or "classic" => true,
+            "webui" or "modern" or "new"     => false,
+            _                                => null,
+        };
+    }
+
     private void OnDebugDrawDevMenu(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleDevMenu();
+        Service<DalamudInterface>.Get().ToggleDevMenu(ParseUiModeOverride(arguments));
         Service<DalamudConfiguration>.Get().DevMode = true;
     }
 
     private void OnTogglePluginStats(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().TogglePluginStatsWindow();
+        Service<DalamudInterface>.Get().TogglePluginStatsWindow(ParseUiModeOverride(arguments));
     }
 
     private void OnDebugDrawDataMenu(string command, string arguments)
@@ -394,7 +409,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenLog(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleLogWindow();
+        Service<DalamudInterface>.Get().ToggleLogWindow(ParseUiModeOverride(arguments));
     }
 
     private void OnVersionInfoCommand(string command, string arguments)
@@ -421,7 +436,9 @@ internal class DalamudCommands : IServiceType
     private void OnOpenInstallerCommand(string command, string arguments)
     {
         var configuration = Service<DalamudConfiguration>.Get();
-        Service<DalamudInterface>.Get().TogglePluginInstallerWindowTo(configuration.PluginInstallerOpen);
+        Service<DalamudInterface>.Get().TogglePluginInstallerWindowTo(
+            configuration.PluginInstallerOpen,
+            ParseUiModeOverride(arguments));
     }
 
     private void OnSetLanguageCommand(string command, string arguments)
@@ -448,7 +465,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenSettingsCommand(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleSettingsWindow();
+        Service<DalamudInterface>.Get().ToggleSettingsWindow(ParseUiModeOverride(arguments));
     }
 
     private void OnUiCommand(string command, string arguments)
@@ -479,7 +496,7 @@ internal class DalamudCommands : IServiceType
 
     private void OnOpenProfilerCommand(string command, string arguments)
     {
-        Service<DalamudInterface>.Get().ToggleProfilerWindow();
+        Service<DalamudInterface>.Get().ToggleProfilerWindow(ParseUiModeOverride(arguments));
     }
 
     private void OnCopyLogCommand(string command, string arguments)

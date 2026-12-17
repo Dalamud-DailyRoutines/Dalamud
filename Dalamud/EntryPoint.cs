@@ -251,6 +251,7 @@ public sealed class EntryPoint
         if (!LoadingDialog.IsGloballyHidden)
             LoadingDialog.NewLogEntries.Enqueue(ev);
         ConsoleWindow.NewLogEntries.Enqueue(ev);
+        Interface.Internal.WebUI.DalamudWebConsoleWindow.EnqueueLogLine(ev);
 
         if (ev.LogEvent.Exception == null)
             return;

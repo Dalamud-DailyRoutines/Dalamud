@@ -16,6 +16,7 @@ using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.Settings.Widgets;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 using Dalamud.Utility.Internal;
 
@@ -56,6 +57,45 @@ internal sealed class SettingsTabLook : SettingsTab
             "修改 Dalamud 通知",
             "调整 Dalamud 通知窗口出现的位置",
             () => Service<NotificationManager>.Get().StartPositionChooser()),
+
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingUiBackend", "内置界面模式"),
+            LazyLoc.Localize(
+                "DalamudSettingUiBackendHint",
+                "选择 Dalamud 内置窗口的渲染方式（默认 WebUI；命令支持 /xlsettings webui | legacy）。"),
+            c => c.UseLegacyUi,
+            (v, c) =>
+            {
+                if (c.UseLegacyUi != v)
+                    Service<DalamudInterface>.GetNullable()?.NotifyLegacySettingsBackendChange();
+                c.UseLegacyUi = v;
+            })
+        {
+            CustomDraw = static e =>
+            {
+                var isZh = Service<Localization>.Get().CurrentLanguageCode == "zh";
+                var title = Loc.Localize("DalamudSettingUiBackend", isZh ? "内置界面模式" : "Built-in UI Mode");
+                ImGui.TextWrapped(title);
+
+                var isLegacy = e.Value;
+                var activeBg = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];
+                var idleBg = ImGui.GetStyle().Colors[(int)ImGuiCol.FrameBg];
+
+                using (ImRaii.PushColor(ImGuiCol.Button, !isLegacy ? activeBg : idleBg))
+                {
+                    if (ImGui.Button($"WebUI###{e}_webui"))
+                        e.Value = false;
+                }
+
+                ImGui.SameLine();
+
+                using (ImRaii.PushColor(ImGuiCol.Button, isLegacy ? activeBg : idleBg))
+                {
+                    if (ImGui.Button($"ImGui###{e}_imgui"))
+                        e.Value = true;
+                }
+            },
+        },
 
         new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingsUseDarkMode", "Use Windows immersive/dark mode"),

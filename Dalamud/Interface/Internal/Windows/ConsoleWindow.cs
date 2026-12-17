@@ -92,12 +92,16 @@ internal class ConsoleWindow : Window, IDisposable
         Service<Framework>.GetAsync().ContinueWith(r => r.Result.Update += this.FrameworkOnUpdate);
 
         var cm = Service<ConsoleManager>.Get();
-        cm.AddCommand("clear", "Clear the console log", () =>
+        if (!cm.Entries.ContainsKey("clear"))
         {
-            this.QueueClear();
-            return true;
-        });
-        cm.AddAlias("clear", "cls");
+            cm.AddCommand("clear", "Clear the console log", () =>
+            {
+                this.QueueClear();
+                Service<DalamudInterface>.GetNullable()?.ClearWebConsole();
+                return true;
+            });
+            cm.AddAlias("clear", "cls");
+        }
 
         this.Size = new Vector2(500, 400);
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -1057,7 +1061,7 @@ internal class ConsoleWindow : Window, IDisposable
     }
 
     /// <summary>Queues clearing the window of all log entries, before next call to <see cref="Draw"/>.</summary>
-    private void QueueClear() => this.pendingClearLog = true;
+    internal void QueueClear() => this.pendingClearLog = true;
 
     /// <summary>Queues filtering the log entries again, before next call to <see cref="Draw"/>.</summary>
     private void QueueRefilter() => this.pendingRefilter = true;
