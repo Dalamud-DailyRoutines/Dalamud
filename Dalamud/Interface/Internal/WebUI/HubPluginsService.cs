@@ -329,10 +329,21 @@ internal sealed class HubPluginsService
             var plugin = HubPluginCatalogBuilder.FindInstalledByWorkingId(pluginManager, wid)
                          ?? throw new InvalidOperationException("Plugin not found.");
 
+            if (plugin.IsDev)
+                throw new InvalidOperationException("无法通过插件中心卸载开发插件。");
+
+            if (plugin.State is PluginState.Loaded or PluginState.LoadError)
+                await plugin.UnloadAsync();
+
+            if (plugin.State != PluginState.Unloaded &&
+                plugin is not { State: PluginState.DependencyResolutionFailed, HasEverStartedLoad: false })
+                throw new InvalidOperationException($"无法卸载 {plugin.Name}，当前状态为 {plugin.State}。");
+
             if (deleteConfig)
                 await pluginManager.DeleteConfigurationAsync(plugin);
 
-            await plugin.UnloadAsync();
+            // RemovePlugin only updates the live list. Startup cleanup needs the persisted flag.
+            plugin.ScheduleDeletion();
             pluginManager.RemovePlugin(plugin);
             this.busyTracker.End(null);
         }

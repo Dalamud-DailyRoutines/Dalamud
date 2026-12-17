@@ -583,8 +583,10 @@ internal class LocalPlugin : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
 
+        // Only publish the new state once startup cleanup can read it from disk.
+        var updated = this.manifest with { ScheduledForDeletion = status };
+        updated.Save(this.manifestFile, "计划删除");
         this.manifest.ScheduledForDeletion = status;
-        this.SaveManifest("计划删除");
     }
 
     /// <summary>
