@@ -97,6 +97,10 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
     private static readonly Dictionary<string, VirtualHostEntry> VirtualHosts =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // Delay before asking CEF to repaint again after consecutive frames were dropped by copy timeouts.
+    private const int RepaintBackoffFirstMs = 50;
+    private const int RepaintBackoffMaxMs   = 100;
+
     private readonly string                       surfaceId;
     private readonly string?                      initScript;
     private readonly CEFDX11SharedBuffer          sharedBuffer;
@@ -117,6 +121,8 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
     private bool    loggedAccel;
     private bool    loggedSoft;
     private bool    disposed;
+    private int     consecutiveCopyTimeouts;
+    private int     repaintScheduled;
 
     /// <summary>
     /// Initializes a new off-screen shared-texture browser for a Dalamud WebView surface.
@@ -809,7 +815,8 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
                 out var validW,
                 out var validH,
                 out _,
-                out var copyMs
+                out var copyMs,
+                out var copyTimedOut
             );
 
             if (!this.loggedAccel)
@@ -824,7 +831,13 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             }
 
             if (!ok)
+            {
+                if (copyTimedOut)
+                    this.RequestRepaintAfterDroppedFrame();
                 return;
+            }
+
+            this.consecutiveCopyTimeouts = 0;
 
             this.emitEvent
             (
@@ -849,6 +862,60 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         }
     }
 
+    /// <summary>
+    /// A frame whose copy did not finish in time is dropped. CEF only repaints when content changes, so without this a
+    /// static page would stay blank or stale until its next change. The first drop repaints right away; while drops keep
+    /// coming (GPU saturated) the repaint is delayed and at most one is pending, so static surfaces do not keep the
+    /// paint thread busy waiting on copies.
+    /// </summary>
+    private void RequestRepaintAfterDroppedFrame()
+    {
+        // Paint callbacks arrive on the CEF UI thread, so the counter needs no synchronisation.
+        var drops = ++this.consecutiveCopyTimeouts;
+        if (Interlocked.Exchange(ref this.repaintScheduled, 1) != 0)
+            return;
+
+        var delayMs = drops switch
+        {
+            1 => 0,
+            2 => RepaintBackoffFirstMs,
+            _ => RepaintBackoffMaxMs
+        };
+
+        if (delayMs == 0)
+        {
+            Volatile.Write(ref this.repaintScheduled, 0);
+            this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
+            return;
+        }
+
+        _ = Task.Delay(delayMs).ContinueWith
+        (_ =>
+            {
+                Volatile.Write(ref this.repaintScheduled, 0);
+                if (this.disposed)
+                    return;
+
+                var factory = Cef.UIThreadTaskFactory;
+                if (factory is not null)
+                {
+                    _ = factory.StartNew
+                    (() =>
+                        {
+                            if (!this.disposed)
+                                this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
+                        }
+                    );
+                }
+                else
+                {
+                    this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
+                }
+            },
+            TaskScheduler.Default
+        );
+    }
+
     private void HandleSoftwarePaint(IntPtr buffer, int width, int height)
     {
         if (this.disposed || buffer == IntPtr.Zero || width <= 0 || height <= 0)
@@ -868,7 +935,8 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
                 out var allocW,
                 out var allocH,
                 out _,
-                out var copyMs
+                out var copyMs,
+                out var copyTimedOut
             );
 
             if (!this.loggedSoft)
@@ -882,7 +950,13 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
             }
 
             if (!ok)
+            {
+                if (copyTimedOut)
+                    this.RequestRepaintAfterDroppedFrame();
                 return;
+            }
+
+            this.consecutiveCopyTimeouts = 0;
 
             this.emitEvent
             (
