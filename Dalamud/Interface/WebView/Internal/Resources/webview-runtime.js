@@ -718,7 +718,26 @@
       const parsedR = rawR !== null
         ? parseFloat(rawR)
         : parseFloat(getComputedStyle(el).borderTopLeftRadius || '0');
-      const rounding = Number.isFinite(parsedR) ? parsedR : 0;
+      let rounding = Number.isFinite(parsedR) ? parsedR : 0;
+      let corners = 15;
+      // CSS clips children at the padding edge. The native backdrop is drawn
+      // separately, so only inherit the shell corners touched by this panel.
+      const shell = el.closest('[data-dalamud-window]');
+      if (shell && shell !== el && rounding === 0 && (material === 'acrylic' || material === 'gaussian')) {
+        const style = getComputedStyle(shell);
+        const radius = parseFloat(style.borderTopLeftRadius);
+        if (radius > 0 && style.overflowX === 'hidden' && style.overflowY === 'hidden') {
+          const box = shell.getBoundingClientRect();
+          const inset = parseFloat(style.borderLeftWidth) || 0;
+          const left = r.left <= box.left + inset + 0.5;
+          const top = r.top <= box.top + inset + 0.5;
+          const right = r.left + r.width >= box.right - inset - 0.5;
+          const bottom = r.top + r.height >= box.bottom - inset - 0.5;
+          corners = (top && left ? 1 : 0) | (top && right ? 2 : 0) |
+                    (bottom && left ? 4 : 0) | (bottom && right ? 8 : 0);
+          if (corners) rounding = Math.max(0, radius - inset);
+        }
+      }
 
       const entry = {
         material,
@@ -727,6 +746,7 @@
         w: Math.round(r.width),
         h: Math.round(r.height),
         rounding: Math.round(rounding * 10) / 10,
+        corners,
         strength: scaledStrength,
         noise: Math.round(numAttr(el, 'data-dalamud-blur-noise', 0.17) * effOp * 100) / 100,
         refraction: Math.round(numAttr(el, 'data-dalamud-refraction', 16.0) * effOp * 100) / 100,

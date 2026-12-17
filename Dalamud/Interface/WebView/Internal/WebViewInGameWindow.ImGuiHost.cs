@@ -711,7 +711,7 @@ internal sealed partial class WebViewInGameWindow
                     if (r.Strength <= 0.01f)
                         continue;
 
-                    ImGuiHelpers.AddBlurBehind
+                    ImGuiHelpers.AddBlurBehindCorners
                     (
                         drawList,
                         min,
@@ -720,7 +720,8 @@ internal sealed partial class WebViewInGameWindow
                         r.Rounding,
                         default,
                         default,
-                        r.Noise
+                        r.Noise,
+                        r.Corners
                     );
                     continue;
                 }
@@ -765,7 +766,8 @@ internal sealed partial class WebViewInGameWindow
                     r.LiquidWarp,
                     r.TintStrength,
                     r.TintColor,
-                    mousePos
+                    mousePos,
+                    r.Corners
                 );
             }
         }

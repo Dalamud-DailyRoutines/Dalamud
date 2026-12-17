@@ -52,7 +52,8 @@
   border-radius: var(--ui-radius-shell);
   border: 1px solid var(--ui-border);
   background: transparent;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+  /* The shell fills the CEF texture. An outer shadow would only show in its transparent corners. */
+  box-shadow: none;
 }
 
 [data-dalamud-window] > [data-dalamud-drag] {
@@ -67,7 +68,6 @@
 /* Keep the transparent hit region at full size while folded. Only the header owns chrome. */
 [data-dalamud-window]:has(> #collapsedPass) {
   border-color: transparent;
-  box-shadow: none;
 }
 
 [data-dalamud-window]:has(> #collapsedPass) > [data-dalamud-drag] {
