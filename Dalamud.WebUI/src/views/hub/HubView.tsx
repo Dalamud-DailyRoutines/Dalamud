@@ -39,6 +39,8 @@ import type {
   HubSettingsSnapshot,
 } from './types';
 
+const isPluginList = (section: HubSection) => section === 'installed' || section === 'discover';
+
 interface HubViewProps {
   messages: UIMessages;
   initialRouteSection?: HubSection;
@@ -68,8 +70,11 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
   }, [nav]);
 
   const selectSection = (next: HubSection) => {
+    const query = next === section || (isPluginList(section) && isPluginList(next)) ? searchText : '';
     setSection(next);
-    void invokeSafe('hub.nav.set', { section: next, subTab: '', searchText });
+    setSubTab('');
+    setSearchText(query);
+    void invokeSafe('hub.nav.set', { section: next, subTab: '', searchText: query });
   };
 
   const t = messages.hub;
@@ -146,10 +151,11 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
               key={item.id}
               type="button"
               data-dalamud-interactive=""
+              title={item.label}
               onClick={() => selectSection(item.id)}
               className={cn(
                 'relative flex shrink-0 cursor-pointer items-center justify-between gap-2',
-                'rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
+                'rounded-xl px-1.5 py-2.5 text-sm font-semibold transition-colors xl:px-3',
                 active
                   ? 'text-white'
                   : 'text-[color:var(--ui-text-muted)] hover:bg-[color:var(--ui-surface-card-hover)] ' +
@@ -165,7 +171,7 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
                 />
               )}
               <span className="relative z-10 flex items-center gap-2.5 truncate">
-                <Icon className="size-4 shrink-0" />
+                <Icon className="hidden size-4 shrink-0 xl:block" />
                 <span className="truncate">{item.label}</span>
               </span>
               {item.badge !== undefined && item.badge > 0 && (

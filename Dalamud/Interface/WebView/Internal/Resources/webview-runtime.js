@@ -653,7 +653,9 @@
 
   const getClippedRect = (el) => {
     const raw = el.getBoundingClientRect();
-    if (!raw || raw.width < 1 || raw.height < 1) return null;
+    // Off-screen controls cannot participate in hit testing. Skip walking their clipping ancestors.
+    if (!raw || raw.width < 1 || raw.height < 1 ||
+        raw.bottom <= 0 || raw.right <= 0 || raw.top >= window.innerHeight || raw.left >= window.innerWidth) return null;
     let left = raw.left;
     let top = raw.top;
     let right = raw.right;

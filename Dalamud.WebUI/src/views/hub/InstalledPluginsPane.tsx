@@ -28,6 +28,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PluginAvatar } from '@/components/PluginAvatar';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
+import { PluginRowSlot } from './PluginRowSlot';
 import type { HubBusyState, HubPluginsSnapshot, InstalledPluginDto } from './types';
 
 export type InstalledFilterKind = 'all' | 'enabled' | 'disabled' | 'updatable' | 'dev' | 'favorites';
@@ -177,24 +178,30 @@ export function InstalledPluginsPane({
           </div>
         ) : (
           <div className="divide-y divide-[color:var(--ui-border-subtle)]">
-            {filtered.map((plugin) => {
+            {filtered.map((plugin, index) => {
               const rowBusy = Boolean(
                 busyState?.busy && (busyState.target === null || busyState.target === plugin.workingId),
               );
               return (
-                <InstalledPluginRow
+                <PluginRowSlot
                   key={plugin.workingId}
-                  plugin={plugin}
-                  t={t}
-                  busy={rowBusy}
+                  initial={index < 8}
                   expanded={expandedId === plugin.workingId}
-                  confirmingUninstall={confirmUninstallId === plugin.workingId}
-                  onToggleExpand={() => {
-                    setConfirmUninstallId(null);
-                    setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId));
-                  }}
-                  onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
-                />
+                  estimatedHeight={plugin.hasUpdate || plugin.hasMainUi || plugin.hasConfigUi ? 128 : 92}
+                >
+                  <InstalledPluginRow
+                    plugin={plugin}
+                    t={t}
+                    busy={rowBusy}
+                    expanded={expandedId === plugin.workingId}
+                    confirmingUninstall={confirmUninstallId === plugin.workingId}
+                    onToggleExpand={() => {
+                      setConfirmUninstallId(null);
+                      setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId));
+                    }}
+                    onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
+                  />
+                </PluginRowSlot>
               );
             })}
           </div>
