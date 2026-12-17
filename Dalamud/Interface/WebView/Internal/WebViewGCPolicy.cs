@@ -10,7 +10,7 @@ internal enum WebViewLifecycleStateKind
     Dormant,
 }
 
-internal static class WebViewGcPolicy
+internal static class WebViewGCPolicy
 {
     public const long DefaultSurfaceGraceMs = 30_000;
     public const long DefaultHostGraceMs    = 30_000;

@@ -16,7 +16,7 @@ import { Trash2 } from 'lucide-react';
 import { type UiMessages } from '@/i18n/messages';
 import { DiagnosticsKpiCard } from './DiagnosticsKpiCard';
 import {
-  type WebViewGcSummaryDto,
+  type WebViewGCSummaryDto,
   type WebViewWindowRow,
   type WebViewWindowStateKind,
 } from './DiagnosticsTypes';
@@ -24,10 +24,10 @@ import {
 interface WebViewTabProps {
   hasSnapshot: boolean;
   t: UiMessages['diagnostics'];
-  webView: WebViewGcSummaryDto | undefined;
+  webView: WebViewGCSummaryDto | undefined;
   search: string;
   onSearchChange: (next: string) => void;
-  onRunGc: () => void;
+  onRunGC: () => void;
   onReclaimWindow: (surfaceId: string) => void;
 }
 
@@ -74,14 +74,14 @@ export function WebViewTab({
   webView,
   search,
   onSearchChange,
-  onRunGc,
+  onRunGC,
   onReclaimWindow,
 }: WebViewTabProps) {
   const wv = t.webview;
   const rows = webView?.windows ?? [];
   const q = search.trim().toLowerCase();
   const filtered = q ? rows.filter((r) => r.title.toLowerCase().includes(q)) : rows;
-  const canRunGc =
+  const canRunGC =
     rows.some((r) => !r.isOpen && !r.isDormant) ||
     Boolean(webView && webView.hostRunning && webView.activeSurfaceCount === 0);
 
@@ -119,9 +119,9 @@ export function WebViewTab({
           className="min-w-32 flex-1"
         />
         <Tooltip content={policyHint} side="bottom">
-          <Button variant="pillBlue" size="xs" disabled={!canRunGc} onClick={onRunGc}>
+          <Button variant="pillBlue" size="xs" disabled={!canRunGC} onClick={onRunGC}>
             <Trash2 className="size-3" />
-            <span>{wv.runGc}</span>
+            <span>{wv.runGC}</span>
           </Button>
         </Tooltip>
       </Surface>

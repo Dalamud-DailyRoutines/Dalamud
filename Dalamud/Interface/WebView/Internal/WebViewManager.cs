@@ -43,7 +43,7 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     private WebViewInGameWindow? focusedInGameWindow;
     private long                 lastFpsSyncTs;
-    private long                 lastGcTickMs;
+    private long                 lastGCTickMs;
     private long                 zeroSurfacesSinceMs;
     private int                  lastSyncedGameFps;
     private float                observedGameFps;
@@ -359,7 +359,7 @@ internal sealed class WebViewManager : IInternalDisposableService
                         reclaimedSurfaces++;
                 }
             }
-            else if (win.TryReclaimIfExpired(nowMs, WebViewGcPolicy.DefaultSurfaceGraceMs))
+            else if (win.TryReclaimIfExpired(nowMs, WebViewGCPolicy.DefaultSurfaceGraceMs))
             {
                 reclaimedSurfaces++;
             }
@@ -388,12 +388,12 @@ internal sealed class WebViewManager : IInternalDisposableService
 
         _ = Interlocked.CompareExchange(ref this.zeroSurfacesSinceMs, nowMs, 0);
         var zeroSince = Interlocked.Read(ref this.zeroSurfacesSinceMs);
-        if (WebViewGcPolicy.ShouldStopIdleHost(
+        if (WebViewGCPolicy.ShouldStopIdleHost(
                 this.cefClient.IsHostRunning,
                 this.cefClient.ActiveSurfaceCount,
                 zeroSince,
                 nowMs,
-                WebViewGcPolicy.DefaultHostGraceMs))
+                WebViewGCPolicy.DefaultHostGraceMs))
         {
             if (this.cefClient.StopHostIfIdle())
                 Interlocked.Exchange(ref this.zeroSurfacesSinceMs, 0);
@@ -433,7 +433,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         return false;
     }
 
-    internal WebViewGcSnapshot CaptureGcSnapshot()
+    internal WebViewGCSnapshot CaptureGCSnapshot()
     {
         WebViewInGameWindow[] windowsSnapshot;
         lock (this.objectsLock)
@@ -443,30 +443,30 @@ internal sealed class WebViewManager : IInternalDisposableService
         var hostRunning = this.cefClient.IsHostRunning;
         var activeCount = this.cefClient.ActiveSurfaceCount;
         var zeroSince   = Interlocked.Read(ref this.zeroSurfacesSinceMs);
-        var hostRemMs   = WebViewGcPolicy.RemainingHostGraceMs(
+        var hostRemMs   = WebViewGCPolicy.RemainingHostGraceMs(
             hostRunning,
             activeCount,
             zeroSince,
             nowMs,
-            WebViewGcPolicy.DefaultHostGraceMs);
+            WebViewGCPolicy.DefaultHostGraceMs);
 
-        var rows = new List<WebViewGcWindowSnapshot>(windowsSnapshot.Length);
+        var rows = new List<WebViewGCWindowSnapshot>(windowsSnapshot.Length);
         foreach (var win in windowsSnapshot)
         {
             var isOpen    = win.IsOpen;
             var isHidden  = win.IsHidden;
             var isDormant = win.IsDormant;
-            var stateKind = WebViewGcPolicy.ClassifyWindowState(isOpen, isHidden, isDormant);
-            var remMs     = WebViewGcPolicy.RemainingSurfaceGraceMs(
+            var stateKind = WebViewGCPolicy.ClassifyWindowState(isOpen, isHidden, isDormant);
+            var remMs     = WebViewGCPolicy.RemainingSurfaceGraceMs(
                 isOpen,
                 isDormant,
                 win.ClosedSinceMs,
                 nowMs,
-                WebViewGcPolicy.DefaultSurfaceGraceMs);
+                WebViewGCPolicy.DefaultSurfaceGraceMs);
 
             var surface = win.Surface;
             var size    = surface.Size;
-            rows.Add(new WebViewGcWindowSnapshot(
+            rows.Add(new WebViewGCWindowSnapshot(
                 SurfaceId: surface.SurfaceId,
                 Title: StripImGuiIdSuffix(win.WindowName),
                 State: stateKind.ToString().ToLowerInvariant(),
@@ -474,30 +474,30 @@ internal sealed class WebViewManager : IInternalDisposableService
                 IsHidden: isHidden,
                 IsVisible: win.IsVisible,
                 IsDormant: isDormant,
-                GcRemainingMs: remMs,
+                GCRemainingMs: remMs,
                 Width: (int)size.X,
                 Height: (int)size.Y,
                 CapturedFrames: surface.CapturedFrames,
                 LastCopyMs: Math.Round(surface.LastCaptureMs, 2)));
         }
 
-        return new WebViewGcSnapshot(
+        return new WebViewGCSnapshot(
             HostRunning: hostRunning,
             ActiveSurfaceCount: activeCount,
             HostIdleRemainingMs: hostRemMs,
-            SurfaceGraceMs: WebViewGcPolicy.DefaultSurfaceGraceMs,
-            HostGraceMs: WebViewGcPolicy.DefaultHostGraceMs,
+            SurfaceGraceMs: WebViewGCPolicy.DefaultSurfaceGraceMs,
+            HostGraceMs: WebViewGCPolicy.DefaultHostGraceMs,
             Windows: rows);
     }
 
     private void TickGarbageCollection()
     {
         var nowMs = Math.Max(1L, Environment.TickCount64);
-        var prev  = Interlocked.Read(ref this.lastGcTickMs);
+        var prev  = Interlocked.Read(ref this.lastGCTickMs);
         if (prev != 0 && nowMs - prev < 500)
             return;
 
-        Interlocked.Exchange(ref this.lastGcTickMs, nowMs);
+        Interlocked.Exchange(ref this.lastGCTickMs, nowMs);
         this.CollectIdleSurfaces(includeGracePeriod: false);
     }
 
@@ -510,7 +510,7 @@ internal sealed class WebViewManager : IInternalDisposableService
         return idx >= 0 ? windowName[..idx] : windowName;
     }
 
-    internal sealed record WebViewGcWindowSnapshot(
+    internal sealed record WebViewGCWindowSnapshot(
         string SurfaceId,
         string Title,
         string State,
@@ -518,19 +518,19 @@ internal sealed class WebViewManager : IInternalDisposableService
         bool   IsHidden,
         bool   IsVisible,
         bool   IsDormant,
-        long   GcRemainingMs,
+        long   GCRemainingMs,
         int    Width,
         int    Height,
         long   CapturedFrames,
         double LastCopyMs);
 
-    internal sealed record WebViewGcSnapshot(
+    internal sealed record WebViewGCSnapshot(
         bool                                   HostRunning,
         int                                    ActiveSurfaceCount,
         long                                   HostIdleRemainingMs,
         long                                   SurfaceGraceMs,
         long                                   HostGraceMs,
-        IReadOnlyList<WebViewGcWindowSnapshot> Windows);
+        IReadOnlyList<WebViewGCWindowSnapshot> Windows);
 
     /// <summary>
     /// Synchronizes Tier B window visibility with Dalamud's UI hide state.

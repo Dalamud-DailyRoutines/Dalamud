@@ -426,7 +426,7 @@ export interface UiMessages {
       hostIdleCountdown: string;
       activeSurfaces: string;
       totalWindows: string;
-      runGc: string;
+      runGC: string;
       reclaimBtn: string;
       gcPolicyHint: string;
       stateVisible: string;
@@ -883,7 +883,7 @@ const ZH: UiMessages = {
       hostIdleCountdown: '空闲回收',
       activeSurfaces: '活跃表面',
       totalWindows: '已注册窗口',
-      runGc: '立即回收闲置',
+      runGC: '立即回收闲置',
       reclaimBtn: '回收',
       gcPolicyHint:
         '关闭窗口后 {surfaceSec} 秒自动回收表面，归零 {hostSec} 秒后关闭宿主；设为后台常驻的开启窗口不参与回收。',
@@ -1341,7 +1341,7 @@ const EN: UiMessages = {
       hostIdleCountdown: 'Idle GC in',
       activeSurfaces: 'Active Surfaces',
       totalWindows: 'Windows',
-      runGc: 'Run GC Now',
+      runGC: 'Run GC Now',
       reclaimBtn: 'Reclaim',
       gcPolicyHint:
         'Closed windows reclaim after {surfaceSec}s; ' +

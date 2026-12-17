@@ -259,58 +259,58 @@ public class WebViewTests
     }
 
     [Fact]
-    public void GcPolicy_ReclaimsOnlyClosedNonDormantSurfacesAfterGrace()
+    public void GCPolicy_ReclaimsOnlyClosedNonDormantSurfacesAfterGrace()
     {
         Assert.Equal(
             WebViewLifecycleStateKind.Visible,
-            WebViewGcPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false));
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false));
         Assert.Equal(
             WebViewLifecycleStateKind.Hidden,
-            WebViewGcPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false));
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false));
         Assert.Equal(
             WebViewLifecycleStateKind.Closing,
-            WebViewGcPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false));
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false));
         Assert.Equal(
             WebViewLifecycleStateKind.Dormant,
-            WebViewGcPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true));
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true));
 
         // open window (even hidden warm standby) is never reclaimed
-        Assert.False(WebViewGcPolicy.ShouldReclaimSurface(true, false, closedSinceMs: 1_000, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(true, false, closedSinceMs: 1_000, nowMs: 100_000));
         // already dormant window does not trigger duplicate reclaim
-        Assert.False(WebViewGcPolicy.ShouldReclaimSurface(false, true, closedSinceMs: 1_000, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, true, closedSinceMs: 1_000, nowMs: 100_000));
         // unset closed stamp waits
-        Assert.False(WebViewGcPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0, nowMs: 100_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0, nowMs: 100_000));
 
         // closed 10s ago stays within 30s grace period with 20s remaining
-        Assert.False(WebViewGcPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 20_000));
-        Assert.Equal(20_000, WebViewGcPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 20_000));
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 20_000));
+        Assert.Equal(20_000, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 20_000));
 
         // closed >= 30s triggers reclamation
-        Assert.True(WebViewGcPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 40_000));
-        Assert.Equal(0, WebViewGcPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 40_000));
+        Assert.True(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 40_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 40_000));
     }
 
     [Fact]
-    public void GcPolicy_StopsIdleHostAfterZeroSurfacesGrace()
+    public void GCPolicy_StopsIdleHostAfterZeroSurfacesGrace()
     {
         // active surfaces keep host alive
-        Assert.False(WebViewGcPolicy.ShouldStopIdleHost(
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(
             isHostRunning: true,
             activeSurfaceCount: 1,
             zeroSurfacesSinceMs: 1_000,
             nowMs: 100_000));
-        Assert.Equal(0, WebViewGcPolicy.RemainingHostGraceMs(true, 1, 1_000, 100_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 1, 1_000, 100_000));
 
         // zero surfaces waits 30s before stopping host
-        Assert.False(WebViewGcPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 20_000));
-        Assert.Equal(15_000, WebViewGcPolicy.RemainingHostGraceMs(true, 0, 5_000, 20_000));
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 20_000));
+        Assert.Equal(15_000, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 20_000));
 
-        Assert.True(WebViewGcPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 35_000));
-        Assert.Equal(0, WebViewGcPolicy.RemainingHostGraceMs(true, 0, 5_000, 35_000));
+        Assert.True(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 35_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 35_000));
 
         // stopped host returns false and 0ms remaining
-        Assert.False(WebViewGcPolicy.ShouldStopIdleHost(false, 0, zeroSurfacesSinceMs: 5_000, nowMs: 50_000));
-        Assert.Equal(0, WebViewGcPolicy.RemainingHostGraceMs(false, 0, 5_000, 50_000));
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(false, 0, zeroSurfacesSinceMs: 5_000, nowMs: 50_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(false, 0, 5_000, 50_000));
     }
 
     private static byte[] CreatePattern(int length, byte marker)

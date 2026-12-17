@@ -145,7 +145,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
                 if (value)
                     this.EnsureActiveSurfaceOnOpenLocked();
                 else
-                    this.MarkClosedForGcLocked();
+                    this.MarkClosedForGCLocked();
             }
 
             this.SyncVisibility();
@@ -474,7 +474,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
             if (this.disposed)
                 return false;
 
-            if (!WebViewGcPolicy.ShouldReclaimSurface(
+            if (!WebViewGCPolicy.ShouldReclaimSurface(
                     this.IsOpen,
                     this.Surface.IsDormant,
                     Interlocked.Read(ref this.closedSinceMs),
@@ -512,7 +512,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
         this.Surface.EnsureMaterialized();
     }
 
-    private void MarkClosedForGcLocked()
+    private void MarkClosedForGCLocked()
     {
         if (this.disposed || this.Surface.IsDormant)
         {
@@ -697,7 +697,7 @@ internal sealed partial class WebViewInGameWindow : IWebWindow, IExternalIMETarg
                 if (isOpen)
                     this.EnsureActiveSurfaceOnOpenLocked();
                 else
-                    this.MarkClosedForGcLocked();
+                    this.MarkClosedForGCLocked();
             }
 
             if (delta.OpenChanged || delta.VisibleChanged)

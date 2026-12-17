@@ -75,7 +75,7 @@ export interface WebViewWindowRow {
   readonly lastCopyMs: number;
 }
 
-export interface WebViewGcSummaryDto {
+export interface WebViewGCSummaryDto {
   readonly hostRunning: boolean;
   readonly activeSurfaceCount: number;
   readonly hostIdleRemainingMs: number;
@@ -102,5 +102,5 @@ export interface DiagnosticsSnapshot {
   readonly profilerEntries: readonly ProfilerEntryDto[];
   readonly profilerEvents: readonly ProfilerEventDto[];
   readonly hitch: HitchSettingsDto;
-  readonly webView: WebViewGcSummaryDto;
+  readonly webView: WebViewGCSummaryDto;
 }

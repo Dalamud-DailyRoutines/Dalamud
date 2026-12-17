@@ -248,7 +248,7 @@ export function DiagnosticsView({
             webView={snap?.webView}
             search={search}
             onSearchChange={setSearch}
-            onRunGc={() => void invokeSafe('diag.webview.gc')}
+            onRunGC={() => void invokeSafe('diag.webview.gc')}
             onReclaimWindow={(surfaceId) => void invokeSafe('diag.webview.reclaim', { surfaceId })}
           />
         )}

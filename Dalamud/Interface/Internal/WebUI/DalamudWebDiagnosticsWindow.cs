@@ -64,12 +64,12 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
     private double                                               cachedProfilerMaxTime;
     private int                                                  cachedProfilerLanes;
     private int                                                  lastTimingsCount = -1;
-    private DiagnosticsContracts.WebViewGcDto                  cachedWebView = new(
+    private DiagnosticsContracts.WebViewGCDto                  cachedWebView = new(
         false,
         0,
         0,
-        WebViewGcPolicy.DefaultSurfaceGraceMs,
-        WebViewGcPolicy.DefaultHostGraceMs,
+        WebViewGCPolicy.DefaultSurfaceGraceMs,
+        WebViewGCPolicy.DefaultHostGraceMs,
         Array.Empty<DiagnosticsContracts.WebViewWindowRow>());
 
     public DalamudWebDiagnosticsWindow(
@@ -557,7 +557,7 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
         if (manager is null)
             return;
 
-        var raw  = manager.CaptureGcSnapshot();
+        var raw  = manager.CaptureGCSnapshot();
         var rows = new List<DiagnosticsContracts.WebViewWindowRow>(raw.Windows.Count);
         foreach (var w in raw.Windows)
         {
@@ -569,14 +569,14 @@ internal sealed class DalamudWebDiagnosticsWindow : IDisposable
                 IsHidden: w.IsHidden,
                 IsVisible: w.IsVisible,
                 IsDormant: w.IsDormant,
-                GcRemainingMs: w.GcRemainingMs,
+                GCRemainingMs: w.GCRemainingMs,
                 Width: w.Width,
                 Height: w.Height,
                 CapturedFrames: w.CapturedFrames,
                 LastCopyMs: w.LastCopyMs));
         }
 
-        this.cachedWebView = new DiagnosticsContracts.WebViewGcDto(
+        this.cachedWebView = new DiagnosticsContracts.WebViewGCDto(
             HostRunning: raw.HostRunning,
             ActiveSurfaceCount: raw.ActiveSurfaceCount,
             HostIdleRemainingMs: raw.HostIdleRemainingMs,

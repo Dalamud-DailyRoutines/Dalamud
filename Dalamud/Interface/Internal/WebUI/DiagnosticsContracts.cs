@@ -135,13 +135,13 @@ internal static class DiagnosticsContracts
         [property: JsonPropertyName("isHidden")]       bool   IsHidden,
         [property: JsonPropertyName("isVisible")]      bool   IsVisible,
         [property: JsonPropertyName("isDormant")]      bool   IsDormant,
-        [property: JsonPropertyName("gcRemainingMs")]  long   GcRemainingMs,
+        [property: JsonPropertyName("gcRemainingMs")]  long   GCRemainingMs,
         [property: JsonPropertyName("width")]          int    Width,
         [property: JsonPropertyName("height")]         int    Height,
         [property: JsonPropertyName("capturedFrames")] long   CapturedFrames,
         [property: JsonPropertyName("lastCopyMs")]     double LastCopyMs);
 
-    internal sealed record WebViewGcDto(
+    internal sealed record WebViewGCDto(
         [property: JsonPropertyName("hostRunning")]         bool                              HostRunning,
         [property: JsonPropertyName("activeSurfaceCount")]  int                               ActiveSurfaceCount,
         [property: JsonPropertyName("hostIdleRemainingMs")] long                              HostIdleRemainingMs,
@@ -168,5 +168,5 @@ internal static class DiagnosticsContracts
         [property: JsonPropertyName("profilerEntries")]       IReadOnlyList<ProfilerEntryDto>    ProfilerEntries,
         [property: JsonPropertyName("profilerEvents")]        IReadOnlyList<ProfilerEventDto>    ProfilerEvents,
         [property: JsonPropertyName("hitch")]                 HitchSettingsDto                   Hitch,
-        [property: JsonPropertyName("webView")]               WebViewGcDto                       WebView);
+        [property: JsonPropertyName("webView")]               WebViewGCDto                       WebView);
 }
