@@ -97,6 +97,8 @@ internal sealed class HubSettingsService
                 UseSoilPluginManager: this.configuration.UseSoilPluginManager,
                 ProfilesEnabled: this.configuration.ProfilesEnabled,
                 AutoUpdateBehavior: (this.configuration.AutoUpdateBehavior ?? AutoUpdateBehavior.None).ToString(),
+                AutoUpdatePreferences: this.configuration.PluginAutoUpdatePreferences
+                    .Select(p => new HubContracts.UpdateRuleDto(p.WorkingPluginId, p.Kind.ToString())).ToArray(),
                 UpdateDisabledPlugins: this.configuration.UpdateDisabledPlugins,
                 UpdateDisabledPluginsOnManualUpdate: this.configuration.UpdateDisabledPluginsOnManualUpdate,
                 SendUpdateNotificationToChat: this.configuration.SendUpdateNotificationToChat,
@@ -501,6 +503,31 @@ internal sealed class HubSettingsService
         }
     }
 
+    private static void SetUpdateRule(DalamudConfiguration config, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object ||
+            !Guid.TryParse(WebUIBridgeJson.ReadString(value, "workingPluginId"), out var id) || id == Guid.Empty)
+            return;
+
+        var rules = config.PluginAutoUpdatePreferences;
+        var kind = WebUIBridgeJson.ReadString(value, "kind");
+        if (kind == "remove")
+        {
+            rules.RemoveAll(p => p.WorkingPluginId == id);
+            return;
+        }
+
+        if (kind is not ("AlwaysUpdate" or "NeverUpdate"))
+            return;
+
+        var pm = Service<PluginManager>.GetNullable();
+        if (pm is null || HubPluginCatalogBuilder.FindInstalledByWorkingId(pm, id) is not { IsDev: false })
+            return;
+
+        rules.RemoveAll(p => p.WorkingPluginId == id);
+        rules.Add(new AutoUpdatePreference(id) { Kind = Enum.Parse<AutoUpdatePreference.OptKind>(kind) });
+    }
+
     private static bool TryApplyPluginAndDtrPatch(DalamudConfiguration c, JsonProperty prop, ref bool reloadRepos)
     {
         if (PluginBoolSetters.TryGetValue(prop.Name, out var setter) &&
@@ -519,6 +546,9 @@ internal sealed class HubSettingsService
             case "useSoilPluginManager" when WebUIBridgeJson.TryReadBool(prop.Value, out var v):
                 c.UseSoilPluginManager = v;
                 reloadRepos            = true;
+                return true;
+            case "pluginAutoUpdatePreference":
+                SetUpdateRule(c, prop.Value);
                 return true;
             case "autoUpdateBehavior" when prop.Value.ValueKind == JsonValueKind.String &&
                                            Enum.TryParse<AutoUpdateBehavior>(prop.Value.GetString(), out var aub) && Enum.IsDefined(aub):

@@ -1,12 +1,13 @@
-import { Badge, Button, Input, Switch, Tooltip, cn } from '@dalamud-dr/ui';
+import { Badge, Button, Input, Select, Switch, Tooltip, cn } from '@dalamud-dr/ui';
 import { Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
-import type { HubSettingsSnapshot } from '../types';
-import { GroupTitle, SectionHeader, SettingsGroup, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
+import type { HubSettingsSnapshot, InstalledPluginDto } from '../types';
+import { GroupTitle, SectionHeader, SettingRow, SettingsGroup, ToggleRow, matchesKeywords, patchSetting } from './SettingsRows';
 
 interface PluginsSettingsTabProps {
+  installed: readonly InstalledPluginDto[];
   messages: UIMessages;
   settings: HubSettingsSnapshot;
   query: string;
@@ -16,6 +17,8 @@ interface PluginsSettingsTabProps {
 export function hasPluginsSearchMatch(messages: UIMessages, query: string): boolean {
   const f = messages.hub.settings.items;
   return (
+    matchesKeywords(query, [f.autoUpdateLabel, f.autoUpdateOptions, f.manualUpdateLabel, f.notifyUpdatesLabel,
+      f.rulesLabel, f.ruleAlways, f.ruleNever].join(' ')) ||
     matchesKeywords(query, f.useSoilKeywords) ||
     matchesKeywords(query, f.allowTestingKeywords) ||
     matchesKeywords(query, f.periodicUpdatesKeywords) ||
@@ -26,6 +29,7 @@ export function hasPluginsSearchMatch(messages: UIMessages, query: string): bool
 }
 
 export function PluginsSettingsTab({
+  installed,
   messages,
   settings,
   query,
@@ -37,6 +41,19 @@ export function PluginsSettingsTab({
   const [newRepoUrl, setNewRepoUrl] = useState('');
   const [newDevPath, setNewDevPath] = useState('');
 
+  const [selected, setSelected] = useState('');
+  const rules = settings.plugins.autoUpdatePreferences ?? [];
+  const choices = installed.filter(p => !p.isDev && !rules.some(r => r.workingPluginId === p.workingId));
+  const ruleOptions = [
+    { value: 'AlwaysUpdate', label: f.ruleAlways },
+    { value: 'NeverUpdate', label: f.ruleNever },
+  ];
+  const setRule = (workingPluginId: string, kind: string) =>
+    patchSetting({ pluginAutoUpdatePreference: { workingPluginId, kind } });
+  const behaviorMatch = matchesKeywords(query, f.autoUpdateLabel + ' ' + f.autoUpdateOptions);
+  const manualMatch = matchesKeywords(query, f.manualUpdateLabel);
+  const notifyMatch = matchesKeywords(query, f.notifyUpdatesLabel);
+  const rulesMatch = matchesKeywords(query, [f.rulesLabel, f.ruleAlways, f.ruleNever].join(' '));
   const soilMatch = matchesKeywords(query, f.useSoilKeywords);
   const testBuildMatch = matchesKeywords(query, f.allowTestingKeywords);
   const periodicMatch = matchesKeywords(query, f.periodicUpdatesKeywords);
@@ -59,7 +76,7 @@ export function PluginsSettingsTab({
     <div className="space-y-4">
       {isSearching && <SectionHeader label={t.tabs.plugins} />}
 
-      {(soilMatch || testBuildMatch || periodicMatch || updateDisabledMatch) && (
+      {(soilMatch || testBuildMatch || periodicMatch || updateDisabledMatch || behaviorMatch || manualMatch || notifyMatch) && (
         <SettingsGroup title={sec.pluginsUpdates}>
           {soilMatch && (
             <ToggleRow
@@ -77,6 +94,33 @@ export function PluginsSettingsTab({
               onToggle={(v) => patchSetting({ doPluginTest: v })}
             />
           )}
+          {behaviorMatch && (
+            <SettingRow label={f.autoUpdateLabel}>
+              <Select
+                size="sm"
+                align="end"
+                value={settings.plugins.autoUpdateBehavior}
+                options={['None', 'OnlyNotify', 'UpdateAll'].map((value, index) => ({
+                  label: f.autoUpdateOptions.split('|')[index], value,
+                }))}
+                onValueChange={(autoUpdateBehavior) => patchSetting({ autoUpdateBehavior })}
+              />
+            </SettingRow>
+          )}
+          {manualMatch && (
+            <ToggleRow
+              label={f.manualUpdateLabel}
+              value={settings.plugins.updateDisabledPluginsOnManualUpdate}
+              onToggle={(updateDisabledPluginsOnManualUpdate) => patchSetting({ updateDisabledPluginsOnManualUpdate })}
+            />
+          )}
+          {notifyMatch && (
+            <ToggleRow
+              label={f.notifyUpdatesLabel}
+              value={settings.plugins.sendUpdateNotificationToChat}
+              onToggle={(sendUpdateNotificationToChat) => patchSetting({ sendUpdateNotificationToChat })}
+            />
+          )}
           {periodicMatch && (
             <ToggleRow
               label={f.periodicUpdatesLabel}
@@ -91,6 +135,41 @@ export function PluginsSettingsTab({
               onToggle={(v) => patchSetting({ updateDisabledPlugins: v })}
             />
           )}
+        </SettingsGroup>
+      )}
+
+      {rulesMatch && (
+        <SettingsGroup title={f.rulesLabel}>
+          {rules.map(({ workingPluginId, kind }) => {
+            const plugin = installed.find(p => p.workingId === workingPluginId && !p.isDev);
+            return (
+              <SettingRow key={workingPluginId} label={plugin?.name ?? workingPluginId}>
+                <div className="flex items-center gap-2">
+                  <Select
+                    size="sm" align="end" value={kind} options={ruleOptions} disabled={!plugin}
+                    onValueChange={(value) => setRule(workingPluginId, value)}
+                  />
+                  <Button variant="ghost" size="icon" aria-label={f.ruleRemove}
+                    onClick={() => setRule(workingPluginId, 'remove')}>
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </SettingRow>
+            );
+          })}
+          <SettingRow label={f.ruleAdd} description={f.rulesDesc}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                size="sm" align="end" value={selected} placeholder={f.ruleSelect} className="max-w-56"
+                options={choices.map(p => ({ value: p.workingId, label: p.name }))}
+                onValueChange={setSelected}
+              />
+              <Button size="sm" variant="pillBlue" disabled={!choices.some(p => p.workingId === selected)}
+                onClick={() => { setRule(selected, 'AlwaysUpdate'); setSelected(''); }}>
+                {t.addBtn}
+              </Button>
+            </div>
+          </SettingRow>
         </SettingsGroup>
       )}
 
