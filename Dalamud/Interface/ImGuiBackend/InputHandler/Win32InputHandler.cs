@@ -307,7 +307,10 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
                 // WantCaptureMouse is from the last ImGui frame. For a fast entry
                 // check the actual button coordinates against explicit DOM regions.
                 var overlayHit = false;
+                const int mouseKeys = 0x01 | 0x02 | 0x10 | 0x20 | 0x40; // MK_LBUTTON, RBUTTON, MBUTTON, XBUTTON1/2
+                var pressedKey = button == 2 ? 0x10 : 1 << button;
                 if (!io.WantCaptureMouse && hWndCurrent == hWnd && button < 3 && mouseButtonsDown == 0 &&
+                    ((int)wParam & mouseKeys & ~pressedKey) == 0 &&
                     !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
                 {
                     var point = new POINT(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));

@@ -75,13 +75,10 @@ internal sealed class WebViewManager : IInternalDisposableService
 
     internal bool HitsTopmostOverlay(System.Numerics.Vector2 position)
     {
-        lock (objectsLock)
+        foreach (var window in windowSnapshot)
         {
-            foreach (var window in inGameWindows)
-            {
-                if (window.HitsTopmostOverlay(position))
-                    return true;
-            }
+            if (window.HitsTopmostOverlay(position))
+                return true;
         }
 
         return false;

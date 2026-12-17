@@ -600,11 +600,23 @@ internal sealed partial class WebViewInGameWindow
             var blocked = (this.owner.IsClickthrough && this.owner.windowHost?.ClickthroughBypassActive != true)
                           || this.dynamicPassthroughActive || this.externalDragInProgress;
             hovered &= !blocked;
-            if (hovered && (ImGui.IsItemActivated() || ImGui.IsMouseClicked(ImGuiMouseButton.Left)
-                            || ImGui.IsMouseClicked(ImGuiMouseButton.Middle) || ImGui.IsMouseClicked(ImGuiMouseButton.Right)))
+            var io = ImGui.GetIO();
+            var clicked = ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Middle)
+                          || ImGui.IsMouseClicked(ImGuiMouseButton.Right);
+
+            // A same-frame entry and click can still see last frame's NoInputs.
+            // Focus the canvas before PostDraw checks whether to release capture.
+            if (clicked && !hovered && !blocked && this.mouseCapturedByWeb && this.owner.HitsTopmostOverlay(io.MousePos) &&
+                !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
+                !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
+            {
+                ImGui.SetWindowFocus();
+                hovered = true;
+            }
+
+            if (hovered && (ImGui.IsItemActivated() || clicked))
                 this.HasWebFocus = true;
 
-            var io = ImGui.GetIO();
             var localPos = io.MousePos - cursorStart;
             var anyButtonDown = this.pointer.HasCapture;
             var clampedPos = new Vector2
@@ -617,16 +629,6 @@ internal sealed partial class WebViewInGameWindow
             {
                 this.lastLocalMousePos = clampedPos;
                 this.owner.Surface.ForwardPointerMove(clampedPos);
-            }
-
-            // When the pointer enters and clicks in a single frame, ImGui may
-            // still be using the previous frame's NoInputs flag for hover.
-            if (!hovered && this.mouseCapturedByWeb && this.owner.HitsTopmostOverlay(io.MousePos) &&
-                !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
-                !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
-            {
-                hovered = true;
-                this.HasWebFocus = true;
             }
 
             this.ForwardButtonState(0, ImGuiMouseButton.Left,   hovered, clampedPos);
