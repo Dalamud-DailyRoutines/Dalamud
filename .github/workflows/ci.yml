@@ -1,5 +1,8 @@
 name: CI
 on:
+  push:
+    branches:
+      - feat/webui
   pull_request:
     branches:
       - feat/webui
