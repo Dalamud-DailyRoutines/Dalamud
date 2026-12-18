@@ -8,7 +8,8 @@ cbuffer BlurCB : register(b0)
     float g_noiseOpacity; // noise layer opacity [0, 1]
     float4 g_blurRectUV; // (x1/w, y1/h, x2/w, y2/h) normalised [0, 1]
     float g_rounding; // corner radius in pixels
-    float3 _pad1;
+    float g_corners;
+    float2 _pad1;
     float4 g_tintColor; // RGB = tint colour, A = blend strength [0, 1]
     float4 g_luminosityColor; // RGB = luminosity target, A = blend strength [0, 1]
 }
@@ -63,6 +64,8 @@ float3 BlendColor(float3 base, float3 blend)
 
 float roundedBoxSDF(float2 p, float2 halfSize, float radius)
 {
+    uint corner = (p.y < 0 ? 1u : 4u) * (p.x < 0 ? 1u : 2u);
+    radius = ((uint)g_corners & corner) ? min(radius, min(halfSize.x, halfSize.y)) : 0;
     float2 q = abs(p) - halfSize + radius;
     return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - radius;
 }

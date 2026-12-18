@@ -27,9 +27,9 @@ export function DevBarSubmenu({
       {visible && pos && (
         <motion.div
           key="logLevel-flyout"
-          initial={{ opacity: 0, x: pos.flipLeft ? 6 : -6 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: pos.flipLeft ? 6 : -6 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
           onUpdate={() => syncDalamudRegions()}
           onAnimationComplete={() => syncDalamudRegions()}

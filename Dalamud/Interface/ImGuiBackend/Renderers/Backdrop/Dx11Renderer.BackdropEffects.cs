@@ -322,7 +322,7 @@ internal unsafe partial class Dx11Renderer
         var scHorizontal = IntersectRect(ClampScissorRect(rect, 20, w, h), validBounds);
 
         // Pass 1: horizontal blur into temp target without SDF corner discard.
-        WriteGaussianConstantBuffer(rect, w, h, fx.Rounding, fx.BlurStrength, 1f, 0f, 0f);
+        WriteGaussianConstantBuffer(rect, w, h, fx.Rounding, fx.Corners, fx.BlurStrength, 1f, 0f, 0f);
         context.Get()->RSSetViewports(1, &vpFull);
         context.Get()->RSSetScissorRects(1, &scHorizontal);
         context.Get()->PSSetShader(pureGaussianPixelShader, null, 0);
@@ -337,7 +337,7 @@ internal unsafe partial class Dx11Renderer
         context.Get()->PSSetShaderResources(0, 1, &nullSrv);
 
         // Pass 2: vertical blur + rounded-box SDF composite onto active render target.
-        WriteGaussianConstantBuffer(rect, w, h, fx.Rounding, fx.BlurStrength, 0f, 1f, 1f);
+        WriteGaussianConstantBuffer(rect, w, h, fx.Rounding, fx.Corners, fx.BlurStrength, 0f, 1f, 1f);
         var blendColor = default(Vector4);
         context.Get()->RSSetScissorRects(1, &scVertical);
         context.Get()->OMSetBlendState(blurBlendState, (float*)&blendColor, 0xffffffff);
@@ -352,6 +352,7 @@ internal unsafe partial class Dx11Renderer
         int w,
         int h,
         float rounding,
+        int corners,
         float sigma,
         float dirX,
         float dirY,
@@ -378,6 +379,7 @@ internal unsafe partial class Dx11Renderer
             cb[8]  = rounding;
             cb[9]  = sigma;
             cb[10] = applyMask;
+            cb[11] = corners;
         }
 
         context.Get()->Unmap((ID3D11Resource*)blurConstantBuffer.Get(), 0);

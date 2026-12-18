@@ -323,9 +323,34 @@ internal sealed class DalamudWebConsoleWindow : IDisposable
 
         bridge.RegisterCommand("console.copyLines", payload =>
         {
-            var start = WebUIBridgeJson.ReadInt(payload, "start", 0);
-            var count = WebUIBridgeJson.ReadInt(payload, "count", 0);
-            var text  = this.store.FormatRange(start, count, out var copied);
+            string text;
+            int copied;
+            if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("ranges", out var ranges))
+            {
+                if (ranges.ValueKind != JsonValueKind.Array || ranges.GetArrayLength() > 20_000)
+                    return new { copied = 0 };
+
+                var rows = new List<(long, long)>(ranges.GetArrayLength());
+                foreach (var range in ranges.EnumerateArray())
+                {
+                    if (range.ValueKind != JsonValueKind.Array || range.GetArrayLength() != 2 ||
+                        range[0].ValueKind != JsonValueKind.Number || !range[0].TryGetInt64(out var start) ||
+                        range[1].ValueKind != JsonValueKind.Number || !range[1].TryGetInt64(out var end) ||
+                        start < 0 || end <= start)
+                        return new { copied = 0 };
+
+                    rows.Add((start, end));
+                }
+
+                text = this.store.FormatSelection(rows, out copied);
+            }
+            else
+            {
+                var start = WebUIBridgeJson.ReadInt(payload, "start", 0);
+                var count = WebUIBridgeJson.ReadInt(payload, "count", 0);
+                text = this.store.FormatRange(start, count, out copied);
+            }
+
             if (copied > 0)
                 this.framework.RunOnTick(() => ImGui.SetClipboardText(text));
 

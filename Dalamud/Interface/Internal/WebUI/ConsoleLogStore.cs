@@ -36,6 +36,10 @@ internal sealed class ConsoleLogStore
     private int    rateCounter;
     private int    linesPerSec;
 
+    // IDs stay stable across appends and eviction. A new filter starts a fresh
+    // range so selection and delayed clipboard requests cannot target other rows.
+    private long firstRowId;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ConsoleLogStore"/> class.
     /// </summary>
@@ -119,7 +123,7 @@ internal sealed class ConsoleLogStore
             if (wasCleared)
             {
                 this.rawEntries.Clear();
-                this.filteredEntries.Clear();
+                this.ClearFilteredLocked();
             }
 
             for (var i = 0; i < scratch.Count; i++)
@@ -246,6 +250,7 @@ internal sealed class ConsoleLogStore
 
             this.LinesLimit           = clamped;
             this.rawEntries.Size      = clamped;
+            this.firstRowId += Math.Max(0, this.filteredEntries.Count - clamped);
             this.filteredEntries.Size = clamped;
             this.Version++;
         }
@@ -257,7 +262,7 @@ internal sealed class ConsoleLogStore
         lock (this.sync)
         {
             this.rawEntries.Clear();
-            this.filteredEntries.Clear();
+            this.ClearFilteredLocked();
             this.Version++;
         }
     }
@@ -297,6 +302,7 @@ internal sealed class ConsoleLogStore
             (
                 Version: this.Version,
                 TotalCount: total,
+                FirstRowId: this.firstRowId,
                 RawCount: this.rawEntries.Count,
                 MinLevel: this.MinLevel.ToString(),
                 AutoScroll: autoScroll,
@@ -357,6 +363,30 @@ internal sealed class ConsoleLogStore
                 sb.AppendLine(this.filteredEntries[safeStart + i].FormatClipboardLine());
 
             return sb.ToString();
+        }
+    }
+
+    /// <summary>Formats disjoint logical row ranges in display order under one snapshot lock.</summary>
+    public string FormatSelection(IReadOnlyList<(long Start, long End)> ranges, out int formattedCount)
+    {
+        lock (this.sync)
+        {
+            var text = new StringBuilder();
+            var next = this.firstRowId;
+            var limit = this.firstRowId + this.filteredEntries.Count;
+            formattedCount = 0;
+            foreach (var (start, end) in ranges)
+            {
+                next = Math.Max(start, next);
+                while (next < end && next < limit && formattedCount < 20_000)
+                {
+                    text.AppendLine(this.filteredEntries[(int)(next - this.firstRowId)].FormatClipboardLine());
+                    next++;
+                    formattedCount++;
+                }
+            }
+
+            return text.ToString();
         }
     }
 
@@ -425,12 +455,22 @@ internal sealed class ConsoleLogStore
     {
         this.rawEntries.Add(entry);
         if (this.IsFilterApplicableLocked(entry))
+        {
+            if (this.filteredEntries.Count == this.filteredEntries.Size)
+                this.firstRowId++;
             this.filteredEntries.Add(entry);
+        }
+    }
+
+    private void ClearFilteredLocked()
+    {
+        this.firstRowId += this.filteredEntries.Count;
+        this.filteredEntries.Clear();
     }
 
     private void RefilterLocked()
     {
-        this.filteredEntries.Clear();
+        this.ClearFilteredLocked();
         for (var i = 0; i < this.rawEntries.Count; i++)
         {
             var entry = this.rawEntries[i];
@@ -645,6 +685,7 @@ internal sealed class ConsoleLogStore
     (
         [property: JsonPropertyName("version")]                long                            Version,
         [property: JsonPropertyName("totalCount")]             int                             TotalCount,
+        [property: JsonPropertyName("firstRowId")]             long                            FirstRowId,
         [property: JsonPropertyName("rawCount")]               int                             RawCount,
         [property: JsonPropertyName("minLevel")]               string                          MinLevel,
         [property: JsonPropertyName("autoScroll")]             bool                            AutoScroll,

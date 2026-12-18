@@ -125,14 +125,6 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         if (!win.IsVisible)
             return;
 
-        // Keep the live counter independent of the relatively expensive menu snapshot.
-        if (this.configuration.ShowDevBarInfo && win.IsReady)
-        {
-            Span<byte> bytes = stackalloc byte[sizeof(ulong)];
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(bytes, frameCount);
-            win.Bridge.PublishStream("devbar.frame", bytes);
-        }
-
         var now = Stopwatch.GetTimestamp();
         var force = Volatile.Read(ref this.forcePushFlag) != 0;
         if (!force && now - this.lastPushTs < StatsIntervalTicks)
@@ -140,7 +132,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
 
         this.lastPushTs = now;
         Interlocked.Exchange(ref this.forcePushFlag, 0);
-        this.PushState(force);
+        this.PushState(force, frameCount);
     }
 
     internal void SyncCoreContext() => this.PushLanguageContext();
@@ -404,7 +396,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
             return pm.InstalledPlugins.Count(p => p.IsLoaded);
     }
 
-    private void PushState(bool force)
+    private void PushState(bool force, ulong frameCount)
     {
         var win = this.webWindow;
         if (this.disposed || win is null)
@@ -419,6 +411,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
         {
             var videoMem = this.interfaceManager.GetD3dMemoryInfo();
             stats = new DevBarStats(
+                frameCount.ToString("D6", CultureInfo.InvariantCulture),
                 ImGui.GetIO().Framerate,
                 Util.FormatBytes(GC.GetTotalMemory(false)),
                 videoMem.HasValue ? Util.FormatBytes(videoMem.Value.Used) : "???");
@@ -522,6 +515,7 @@ internal sealed unsafe class DalamudWebDevBarWindow : IDisposable
     }
 
     private sealed record DevBarStats(
+        [property: JsonPropertyName("frameText")] string FrameText,
         [property: JsonPropertyName("fps")] float Fps,
         [property: JsonPropertyName("managedMemoryText")] string ManagedMemoryText,
         [property: JsonPropertyName("videoMemoryText")] string VideoMemoryText);

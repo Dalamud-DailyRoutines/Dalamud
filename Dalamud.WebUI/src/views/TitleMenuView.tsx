@@ -1,6 +1,6 @@
-import { Badge, ScrollArea, Separator, Skeleton, Surface, cn, syncDalamudRegions } from '@dalamud-dr/ui';
+import { Badge, ScrollArea, Skeleton, Surface, cn, syncDalamudRegions } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
-import { Activity, ChevronRight, Package, Settings, Terminal } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { DalamudLogo } from '@/components/DalamudLogo';
@@ -143,34 +143,6 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                 data-dalamud-interactive=""
                 className="flex w-full flex-col gap-1.5 rounded-[14px] bg-[color:var(--ui-surface-gaussian)] p-2 shadow-xl"
               >
-                <div className="grid grid-cols-12 gap-1">
-                  <QuickButton
-                    icon={Package}
-                    label={t.openHub}
-                    onClick={() => void invokeSafe('titlemenu.openHub')}
-                  />
-                  <QuickButton
-                    icon={Settings}
-                    label={t.openSettings}
-                    onClick={() => void invokeSafe('titlemenu.openSettings')}
-                  />
-                  <QuickButton
-                    icon={Terminal}
-                    label={t.openLog}
-                    onClick={() => void invokeSafe('titlemenu.openLog')}
-                  />
-                  <QuickButton
-                    icon={Activity}
-                    label={t.openDiagnostics}
-                    onClick={() => void invokeSafe('titlemenu.openDiagnostics')}
-                  />
-                </div>
-
-                <Separator className="my-0.5" />
-
-                <div className="px-1 text-xs font-medium text-[color:var(--ui-text-muted)]">
-                  {t.entriesTitle}
-                </div>
                 {!state ? (
                   <div className="space-y-1 p-1">
                     <Skeleton className="h-7 w-full rounded-lg" />
@@ -206,33 +178,5 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
         </AnimatePresence>
       </div>
     </div>
-  );
-}
-
-function QuickButton({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: typeof Package;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-dalamud-interactive=""
-      onClick={onClick}
-      className={cn(
-        'col-span-6 flex cursor-pointer items-center gap-2 rounded-lg border',
-        'border-[color:var(--ui-border)] bg-[color:var(--ui-surface-card)] px-2.5 py-2',
-        'text-left text-xs font-medium text-[color:var(--ui-text)] transition-colors',
-        'hover:bg-[color:var(--ui-accent-soft)] focus-visible:outline-none',
-        'focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
-      )}
-    >
-      <Icon className="size-3.5 shrink-0 text-[color:var(--ui-accent)]" />
-      <span className="truncate">{label}</span>
-    </button>
   );
 }

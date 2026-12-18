@@ -10,7 +10,7 @@ using Dalamud.Interface.WebView.Protocol;
 namespace Dalamud.CEFHost;
 
 /// <summary>
-/// Manages one off-screen CEF browser instance with hardware shared-texture OSR and JS bridge.
+/// Manages one off-screen CEF browser instance with off-screen rendering and JS bridge.
 /// </summary>
 internal sealed partial class CEFSurfaceInstance : IDisposable
 {
@@ -97,13 +97,12 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
     private static readonly Dictionary<string, VirtualHostEntry> VirtualHosts =
         new(StringComparer.OrdinalIgnoreCase);
 
-    // Delay before asking CEF to repaint again after consecutive frames were dropped by copy timeouts.
-    private const int RepaintBackoffFirstMs = 50;
-    private const int RepaintBackoffMaxMs   = 100;
-
+    private readonly CEFDX11SharedBuffer.SurfaceSwapChain swapChain;
+    private readonly Lock pixelLock = new();
+    private WebViewPixelBuffer? pixels;
     private readonly string                       surfaceId;
     private readonly string?                      initScript;
-    private readonly CEFDX11SharedBuffer          sharedBuffer;
+    private readonly CEFDX11SharedBuffer?         sharedBuffer;
     private readonly Action<WebViewIPC.HostEvent> emitEvent;
     private readonly ChromiumWebBrowser           browser;
     private readonly HostRenderHandler            renderHandler;
@@ -120,8 +119,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
     private bool    browserReady;
     private bool    loggedAccel;
     private bool    loggedSoft;
-    private bool    disposed;
-    private int     consecutiveCopyTimeouts;
+    private volatile bool disposed;
     private int     repaintScheduled;
 
     /// <summary>
@@ -135,13 +133,14 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         uint                         backgroundColorRgba,
         int                          initialFrameRate,
         string?                      initScript,
-        CEFDX11SharedBuffer          sharedBuffer,
+        CEFDX11SharedBuffer?         sharedBuffer,
         Action<WebViewIPC.HostEvent> emitEvent
     )
     {
         this.surfaceId       = surfaceId;
         this.initScript      = initScript;
         this.sharedBuffer    = sharedBuffer;
+        this.swapChain       = new(surfaceId, this.PresentFrame);
         this.emitEvent       = emitEvent;
         this.targetFrameRate = Math.Clamp(initialFrameRate, 15, 240);
         this.pendingWidth    = Math.Clamp(width,            64, 4096);
@@ -170,7 +169,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
 
         var windowInfo = new WindowInfo();
         windowInfo.SetAsWindowless(IntPtr.Zero);
-        windowInfo.SharedTextureEnabled = true;
+        windowInfo.SharedTextureEnabled = sharedBuffer != null;
 
         var browserSettings = new BrowserSettings
         {
@@ -663,7 +662,12 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         this.browser.FrameLoadStart            -= this.OnFrameLoadStart;
         this.browser.JavascriptMessageReceived -= this.OnJavascriptMessageReceived;
         this.browser.Dispose();
-        this.sharedBuffer.ReleaseSurface(this.surfaceId);
+        this.sharedBuffer?.ReleaseSurface(this.swapChain);
+        lock (this.pixelLock)
+        {
+            this.pixels?.Dispose();
+            this.pixels = null;
+        }
 
         lock (VirtualHostLock)
         {
@@ -793,192 +797,85 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         }
     }
 
-    private void HandleAcceleratedPaint(IntPtr sharedHandle)
+    private void HandlePaint(IntPtr source, int width, int height, bool accelerated)
     {
-        if (this.disposed || sharedHandle == IntPtr.Zero)
+        if (this.disposed)
             return;
 
         try
         {
-            var sz = this.browser.Size;
-            var ok = this.sharedBuffer.CopyAcceleratedFrame
-            (
-                this.surfaceId,
-                sharedHandle,
-                sz.Width,
-                sz.Height,
-                out var slot,
-                out var h0,
-                out var h1,
-                out var allocW,
-                out var allocH,
-                out var validW,
-                out var validH,
-                out _,
-                out var copyMs,
-                out var copyTimedOut
-            );
-
-            if (!this.loggedAccel)
+            if (this.sharedBuffer != null)
             {
-                this.loggedAccel = true;
-                Program.Log
-                (
-                    $"surface[{this.surfaceId}] first OnAcceleratedPaint handle=0x{sharedHandle.ToInt64():X} " +
-                    $"valid={validW}x{validH} alloc={allocW}x{allocH} ok={ok} "                                +
-                    $"h0=0x{h0.ToInt64():X} h1=0x{h1.ToInt64():X}"
-                );
-            }
-
-            if (!ok)
-            {
-                if (copyTimedOut)
-                    this.RequestRepaintAfterDroppedFrame();
+                this.sharedBuffer.SubmitFrame(this.swapChain, source, width, height, accelerated);
                 return;
             }
 
-            this.consecutiveCopyTimeouts = 0;
+            if (accelerated || source == 0 || width <= 0 || height <= 0)
+                return;
 
-            this.emitEvent
-            (
-                new WebViewIPC.FramePresentedEvent
-                (
-                    this.surfaceId,
-                    h0,
-                    h1,
-                    allocW,
-                    allocH,
-                    slot,
-                    validW,
-                    validH,
-                    Math.Round(copyMs, 3),
-                    true
-                )
-            );
-        }
-        catch (Exception ex)
-        {
-            Program.Log($"surface[{this.surfaceId}] HandleAcceleratedPaint error: {ex}");
-        }
-    }
-
-    /// <summary>
-    /// A frame whose copy did not finish in time is dropped. CEF only repaints when content changes, so without this a
-    /// static page would stay blank or stale until its next change. The first drop repaints right away; while drops keep
-    /// coming (GPU saturated) the repaint is delayed and at most one is pending, so static surfaces do not keep the
-    /// paint thread busy waiting on copies.
-    /// </summary>
-    private void RequestRepaintAfterDroppedFrame()
-    {
-        // Paint callbacks arrive on the CEF UI thread, so the counter needs no synchronisation.
-        var drops = ++this.consecutiveCopyTimeouts;
-        if (Interlocked.Exchange(ref this.repaintScheduled, 1) != 0)
-            return;
-
-        var delayMs = drops switch
-        {
-            1 => 0,
-            2 => RepaintBackoffFirstMs,
-            _ => RepaintBackoffMaxMs
-        };
-
-        if (delayMs == 0)
-        {
-            Volatile.Write(ref this.repaintScheduled, 0);
-            this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
-            return;
-        }
-
-        _ = Task.Delay(delayMs).ContinueWith
-        (_ =>
+            var start = Stopwatch.GetTimestamp();
+            var pitch = checked(width * 4);
+            width = Math.Min(width, 4096);
+            height = Math.Min(height, 4096);
+            var bytes = width * height * 4;
+            lock (this.pixelLock)
             {
-                Volatile.Write(ref this.repaintScheduled, 0);
                 if (this.disposed)
                     return;
 
-                var factory = Cef.UIThreadTaskFactory;
-                if (factory is not null)
+                if (this.pixels == null || this.pixels.Capacity < bytes)
                 {
-                    _ = factory.StartNew
-                    (() =>
-                        {
-                            if (!this.disposed)
-                                this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
-                        }
-                    );
+                    // Grow in 256 KiB steps instead of remapping on every resize event.
+                    const int bucket = 256 * 1024;
+                    var next = new WebViewPixelBuffer(((bytes + bucket - 1) / bucket) * bucket);
+                    this.pixels?.Dispose();
+                    this.pixels = next;
                 }
-                else
-                {
-                    this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
-                }
-            },
-            TaskScheduler.Default
-        );
-    }
 
-    private void HandleSoftwarePaint(IntPtr buffer, int width, int height)
-    {
-        if (this.disposed || buffer == IntPtr.Zero || width <= 0 || height <= 0)
-            return;
+                var stamp = this.pixels.Write(source, pitch, width, height, out var slot);
+                if (stamp == 0)
+                    return;
 
-        try
-        {
-            var ok = this.sharedBuffer.UploadSoftwareFrame
-            (
-                this.surfaceId,
-                buffer,
-                width,
-                height,
-                out var slot,
-                out var h0,
-                out var h1,
-                out var allocW,
-                out var allocH,
-                out _,
-                out var copyMs,
-                out var copyTimedOut
-            );
-
-            if (!this.loggedSoft)
-            {
-                this.loggedSoft = true;
-                Program.Log
-                (
-                    $"surface[{this.surfaceId}] first OnPaint size={width}x{height} alloc={allocW}x{allocH} " +
-                    $"ok={ok} h0=0x{h0.ToInt64():X} h1=0x{h1.ToInt64():X}"
-                );
+                this.PresentFrame(
+                    new WebViewIPC.FramePresentedEvent(
+                        this.surfaceId, 0, 0, width, height, slot, width, height,
+                        Stopwatch.GetElapsedTime(start).TotalMilliseconds, false, this.pixels.Id, stamp, this.pixels.Capacity),
+                    false);
             }
-
-            if (!ok)
-            {
-                if (copyTimedOut)
-                    this.RequestRepaintAfterDroppedFrame();
-                return;
-            }
-
-            this.consecutiveCopyTimeouts = 0;
-
-            this.emitEvent
-            (
-                new WebViewIPC.FramePresentedEvent
-                (
-                    this.surfaceId,
-                    h0,
-                    h1,
-                    allocW,
-                    allocH,
-                    slot,
-                    width,
-                    height,
-                    Math.Round(copyMs, 3),
-                    false
-                )
-            );
         }
         catch (Exception ex)
         {
-            Program.Log($"surface[{this.surfaceId}] HandleSoftwarePaint error: {ex}");
+            Program.Log($"surface[{this.surfaceId}] HandlePaint error: {ex}");
         }
+    }
+
+    // The GPU presenter only queues IPC and a possible repaint. Browser calls stay on the CEF UI thread.
+    private void PresentFrame(WebViewIPC.FramePresentedEvent frame, bool repaint)
+    {
+        if (this.disposed)
+            return;
+
+        if (frame.Accelerated ? !this.loggedAccel : !this.loggedSoft)
+        {
+            this.loggedAccel |= frame.Accelerated;
+            this.loggedSoft |= !frame.Accelerated;
+            Program.Log($"surface[{this.surfaceId}] first frame accelerated={frame.Accelerated} " +
+                        $"valid={frame.Width}x{frame.Height} alloc={frame.AllocWidth}x{frame.AllocHeight} copyMs={frame.CopyMs}");
+        }
+
+        this.emitEvent(frame);
+        if (!repaint || Volatile.Read(ref this.desiredActive) == 0 || Cef.UIThreadTaskFactory is not { } factory)
+            return;
+
+        if (Interlocked.Exchange(ref this.repaintScheduled, 1) != 0)
+            return;
+
+        _ = factory.StartNew(() =>
+        {
+            Volatile.Write(ref this.repaintScheduled, 0);
+            if (!this.disposed && Volatile.Read(ref this.desiredActive) != 0)
+                this.browser.GetBrowserHost()?.Invalidate(PaintElementType.View);
+        });
     }
 
     private void HandleImeRangeChanged(Rect[] characterBounds)
@@ -1024,7 +921,10 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         )
         {
             if (type == PaintElementType.View)
-                this.owner.HandleAcceleratedPaint(acceleratedPaintInfo.SharedTextureHandle);
+            {
+                var size = this.owner.browser.Size;
+                this.owner.HandlePaint(acceleratedPaintInfo.SharedTextureHandle, size.Width, size.Height, true);
+            }
         }
 
         public override void OnPaint
@@ -1037,7 +937,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         )
         {
             if (type == PaintElementType.View)
-                this.owner.HandleSoftwarePaint(buffer, width, height);
+                this.owner.HandlePaint(buffer, width, height, false);
         }
 
         public override void OnImeCompositionRangeChanged

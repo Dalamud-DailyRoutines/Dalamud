@@ -18,6 +18,7 @@ export interface PluginFilterDto {
 }
 
 export interface ConsoleSnapshot {
+  readonly firstRowId: number;
   readonly version: number;
   readonly totalCount: number;
   readonly rawCount: number;
