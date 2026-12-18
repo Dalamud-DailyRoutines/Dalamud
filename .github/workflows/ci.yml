@@ -3,6 +3,7 @@ on:
   pull_request:
     branches:
       - master
+      - api16
   workflow_dispatch:
 
 permissions: {}
