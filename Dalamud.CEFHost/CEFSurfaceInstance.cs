@@ -10,7 +10,7 @@ using Dalamud.Interface.WebView.Protocol;
 namespace Dalamud.CEFHost;
 
 /// <summary>
-/// Manages one off-screen CEF browser instance with hardware shared-texture OSR and JS bridge.
+/// Manages one off-screen CEF browser instance with off-screen rendering and JS bridge.
 /// </summary>
 internal sealed partial class CEFSurfaceInstance : IDisposable
 {
@@ -98,9 +98,11 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly CEFDX11SharedBuffer.SurfaceSwapChain swapChain;
+    private readonly Lock pixelLock = new();
+    private WebViewPixelBuffer? pixels;
     private readonly string                       surfaceId;
     private readonly string?                      initScript;
-    private readonly CEFDX11SharedBuffer          sharedBuffer;
+    private readonly CEFDX11SharedBuffer?         sharedBuffer;
     private readonly Action<WebViewIPC.HostEvent> emitEvent;
     private readonly ChromiumWebBrowser           browser;
     private readonly HostRenderHandler            renderHandler;
@@ -131,7 +133,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         uint                         backgroundColorRgba,
         int                          initialFrameRate,
         string?                      initScript,
-        CEFDX11SharedBuffer          sharedBuffer,
+        CEFDX11SharedBuffer?         sharedBuffer,
         Action<WebViewIPC.HostEvent> emitEvent
     )
     {
@@ -167,7 +169,7 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
 
         var windowInfo = new WindowInfo();
         windowInfo.SetAsWindowless(IntPtr.Zero);
-        windowInfo.SharedTextureEnabled = true;
+        windowInfo.SharedTextureEnabled = sharedBuffer != null;
 
         var browserSettings = new BrowserSettings
         {
@@ -660,7 +662,12 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
         this.browser.FrameLoadStart            -= this.OnFrameLoadStart;
         this.browser.JavascriptMessageReceived -= this.OnJavascriptMessageReceived;
         this.browser.Dispose();
-        this.sharedBuffer.ReleaseSurface(this.swapChain);
+        this.sharedBuffer?.ReleaseSurface(this.swapChain);
+        lock (this.pixelLock)
+        {
+            this.pixels?.Dispose();
+            this.pixels = null;
+        }
 
         lock (VirtualHostLock)
         {
@@ -797,7 +804,44 @@ internal sealed partial class CEFSurfaceInstance : IDisposable
 
         try
         {
-            this.sharedBuffer.SubmitFrame(this.swapChain, source, width, height, accelerated);
+            if (this.sharedBuffer != null)
+            {
+                this.sharedBuffer.SubmitFrame(this.swapChain, source, width, height, accelerated);
+                return;
+            }
+
+            if (accelerated || source == 0 || width <= 0 || height <= 0)
+                return;
+
+            var start = Stopwatch.GetTimestamp();
+            var pitch = checked(width * 4);
+            width = Math.Min(width, 4096);
+            height = Math.Min(height, 4096);
+            var bytes = width * height * 4;
+            lock (this.pixelLock)
+            {
+                if (this.disposed)
+                    return;
+
+                if (this.pixels == null || this.pixels.Capacity < bytes)
+                {
+                    // Grow in 256 KiB steps instead of remapping on every resize event.
+                    const int bucket = 256 * 1024;
+                    var next = new WebViewPixelBuffer(((bytes + bucket - 1) / bucket) * bucket);
+                    this.pixels?.Dispose();
+                    this.pixels = next;
+                }
+
+                var stamp = this.pixels.Write(source, pitch, width, height, out var slot);
+                if (stamp == 0)
+                    return;
+
+                this.PresentFrame(
+                    new WebViewIPC.FramePresentedEvent(
+                        this.surfaceId, 0, 0, width, height, slot, width, height,
+                        Stopwatch.GetElapsedTime(start).TotalMilliseconds, false, this.pixels.Id, stamp, this.pixels.Capacity),
+                    false);
+            }
         }
         catch (Exception ex)
         {

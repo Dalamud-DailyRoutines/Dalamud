@@ -693,27 +693,22 @@ internal sealed class WebViewCEFSurface : IDisposable
             send(new WebViewIPC.NavigateHtmlCommand(this.surfaceId, html));
     }
 
-    internal void NotifyFramePresented
-    (
-        nint   handle0,
-        nint   handle1,
-        int    allocW,
-        int    allocH,
-        int    slot,
-        int    validW,
-        int    validH,
-        double copyMs,
-        bool   accelerated
-    )
+    internal void NotifyFramePresented(WebViewIPC.FramePresentedEvent frame)
     {
         lock (this.surfaceLifecycleLock)
         {
             if (Volatile.Read(ref this.detached) != 0 || Volatile.Read(ref this.materialized) == 0)
                 return;
 
-            this.textureWrap.CommitFrame(handle0, handle1, allocW, allocH, slot, validW, validH);
+            if (frame.PixelBufferId.HasValue)
+                this.textureWrap.CommitPixels(frame);
+            else
+                this.textureWrap.CommitFrame(
+                    (nint)frame.Handle0, (nint)frame.Handle1, frame.AllocWidth, frame.AllocHeight,
+                    frame.Slot, frame.Width, frame.Height);
         }
 
+        var copyMs = frame.CopyMs;
         Volatile.Write(ref this.lastCopyMs, copyMs);
         var prev = Volatile.Read(ref this.avgCopyMs);
         Volatile.Write
@@ -723,7 +718,7 @@ internal sealed class WebViewCEFSurface : IDisposable
                 copyMs :
                 (prev * 0.85) + (copyMs * 0.15)
         );
-        this.IsAccelerated = accelerated;
+        this.IsAccelerated = frame.Accelerated;
         _                  = Interlocked.Increment(ref this.capturedFrames);
     }
 

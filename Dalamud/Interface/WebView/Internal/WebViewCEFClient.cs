@@ -514,18 +514,7 @@ internal sealed class WebViewCEFClient : IDisposable
                 case WebViewIPC.FramePresentedEvent frame:
                     if (this.surfaces.TryGetValue(frame.Id, out var frameSurface))
                     {
-                        frameSurface.NotifyFramePresented
-                        (
-                            (nint)frame.Handle0,
-                            (nint)frame.Handle1,
-                            frame.AllocWidth,
-                            frame.AllocHeight,
-                            frame.Slot,
-                            frame.Width,
-                            frame.Height,
-                            frame.CopyMs,
-                            frame.Accelerated
-                        );
+                        frameSurface.NotifyFramePresented(frame);
                     }
 
                     return;
