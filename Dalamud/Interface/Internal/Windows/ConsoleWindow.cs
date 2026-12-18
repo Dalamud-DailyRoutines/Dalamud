@@ -40,14 +40,11 @@ internal class ConsoleWindow : Window, IDisposable
     private readonly RollingList<LogEntry> logText;
     private readonly RollingList<LogEntry> filteredLogEntries;
 
-    private readonly List<PluginFilterEntry> pluginFilters  = [];
-    private readonly List<SharedLogEntry>    logReadScratch = [];
+    private readonly List<PluginFilterEntry> pluginFilters = [];
 
     private readonly DalamudConfiguration configuration;
 
-    private long logCursorSequenceId;
-    private long logClearEpoch;
-    private int  newRolledLines;
+    private int newRolledLines;
     private bool pendingRefilter;
     private bool pendingClearLog;
 
@@ -95,16 +92,12 @@ internal class ConsoleWindow : Window, IDisposable
         Service<Framework>.GetAsync().ContinueWith(r => r.Result.Update += this.FrameworkOnUpdate);
 
         var cm = Service<ConsoleManager>.Get();
-        if (!cm.Entries.ContainsKey("clear"))
+        cm.AddCommand("clear", "Clear the console log", () =>
         {
-            cm.AddCommand("clear", "Clear the console log", () =>
-            {
-                this.QueueClear();
-                Service<DalamudInterface>.GetNullable()?.ClearWebConsole();
-                return true;
-            });
-            cm.AddAlias("clear", "cls");
-        }
+            this.QueueClear();
+            return true;
+        });
+        cm.AddAlias("clear", "cls");
 
         this.Size = new Vector2(500, 400);
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -121,6 +114,9 @@ internal class ConsoleWindow : Window, IDisposable
 
         this.clipperPtr = ImGui.ImGuiListClipper();
     }
+
+    /// <summary>Gets the queue where log entries that are not processed yet are stored.</summary>
+    public static ConcurrentQueue<(string Line, LogEvent LogEvent)> NewLogEntries { get; } = new();
 
     /// <summary>
     /// Gets or sets the current text filter.
@@ -325,14 +321,7 @@ internal class ConsoleWindow : Window, IDisposable
                     ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit,
                     this.CommandInputCallback))
             {
-                SharedConsoleLogBuffer.Instance.Append(
-                    this.commandText,
-                    new LogEvent(
-                        DateTimeOffset.Now,
-                        LogEventLevel.Information,
-                        null,
-                        new MessageTemplate(string.Empty, []),
-                        []));
+                NewLogEntries.Enqueue((this.commandText, new LogEvent(DateTimeOffset.Now, LogEventLevel.Information, null, new MessageTemplate(string.Empty, []), [])));
                 this.ProcessCommand();
                 getFocus = true;
             }
@@ -378,14 +367,10 @@ internal class ConsoleWindow : Window, IDisposable
         if (this.pendingClearLog)
         {
             this.pendingClearLog = false;
-            SharedConsoleLogBuffer.Instance.Clear();
             this.logText.Clear();
             this.filteredLogEntries.Clear();
-            this.logCursorSequenceId = 0;
+            NewLogEntries.Clear();
         }
-
-        if (!this.IsOpen)
-            return;
 
         if (this.pendingRefilter)
         {
@@ -398,24 +383,10 @@ internal class ConsoleWindow : Window, IDisposable
             }
         }
 
-        var wasCleared = SharedConsoleLogBuffer.Instance.ReadSince(
-            ref this.logCursorSequenceId,
-            ref this.logClearEpoch,
-            this.logReadScratch);
-        if (wasCleared)
-        {
-            this.logText.Clear();
-            this.filteredLogEntries.Clear();
-        }
-
         var numPrevFilteredLogEntries = this.filteredLogEntries.Count;
         var addedLines = 0;
-        for (var i = 0; i < this.logReadScratch.Count; i++)
-        {
-            var entry = this.logReadScratch[i];
-            addedLines += this.HandleLogLine(entry.Line, entry.LogEvent);
-        }
-
+        while (NewLogEntries.TryDequeue(out var logLine))
+            addedLines += this.HandleLogLine(logLine.Line, logLine.LogEvent);
         this.newRolledLines = addedLines - (this.filteredLogEntries.Count - numPrevFilteredLogEntries);
     }
 
@@ -1086,7 +1057,7 @@ internal class ConsoleWindow : Window, IDisposable
     }
 
     /// <summary>Queues clearing the window of all log entries, before next call to <see cref="Draw"/>.</summary>
-    internal void QueueClear() => this.pendingClearLog = true;
+    private void QueueClear() => this.pendingClearLog = true;
 
     /// <summary>Queues filtering the log entries again, before next call to <see cref="Draw"/>.</summary>
     private void QueueRefilter() => this.pendingRefilter = true;
@@ -1114,7 +1085,6 @@ internal class ConsoleWindow : Window, IDisposable
     {
         this.logLinesLimit = dalamudConfiguration.LogLinesLimit;
         var limit = Math.Max(LogLinesMinimum, this.logLinesLimit);
-        SharedConsoleLogBuffer.Instance.SetCapacity(limit);
         this.logText.Size = limit;
         this.filteredLogEntries.Size = limit;
     }

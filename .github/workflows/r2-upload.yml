@@ -7,6 +7,17 @@ on:
         description: 'Release tag (leave empty to auto-detect latest)'
         type: string
         required: false
+    secrets:
+      R2_ACCOUNT_ID:
+        required: true
+      R2_ACCESS_KEY_ID:
+        required: true
+      R2_SECRET_ACCESS_KEY:
+        required: true
+      CF_ZONE_ID:
+        required: true
+      CF_PURGE_API_TOKEN:
+        required: true
 
 jobs:
   upload:

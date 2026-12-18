@@ -49,11 +49,6 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     private readonly Dictionary<Guid, InOutCubic> logoEasings = [];
 
     private readonly IConsoleVariable<bool> showTsm;
-    private readonly bool hasWebTitleMenu;
-    private readonly InterfaceManager interfaceManager;
-
-    private volatile bool fontRebuildPending;
-    private bool restoreCursorOverride;
 
     private InOutCubic? fadeOutEasing;
 
@@ -69,10 +64,8 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     /// <param name="framework">An instance of <see cref="Framework"/>.</param>
     /// <param name="titleScreenMenu">An instance of <see cref="TitleScreenMenu"/>.</param>
     /// <param name="gameGui">An instance of <see cref="GameGui"/>.</param>
-    /// <param name="showTsm">The shared title screen menu console variable.</param>
+    /// <param name="consoleManager">An instance of <see cref="ConsoleManager"/>.</param>
     /// <param name="addonLifecycle">An instance of <see cref="AddonLifecycle"/>.</param>
-    /// <param name="interfaceManager">Controls the game cursor override.</param>
-    /// <param name="hasWebTitleMenu">Whether the WebUI title screen menu was created.</param>
     public TitleScreenMenuWindow(
         ClientState clientState,
         DalamudConfiguration configuration,
@@ -81,19 +74,15 @@ internal class TitleScreenMenuWindow : Window, IDisposable
         Framework framework,
         GameGui gameGui,
         TitleScreenMenu titleScreenMenu,
-        IConsoleVariable<bool> showTsm,
-        AddonLifecycle addonLifecycle,
-        InterfaceManager interfaceManager,
-        bool hasWebTitleMenu)
+        ConsoleManager consoleManager,
+        AddonLifecycle addonLifecycle)
         : base(
             "TitleScreenMenuOverlay",
             ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar |
             ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNavFocus |
             ImGuiWindowFlags.NoDocking)
     {
-        this.showTsm = showTsm;
-        this.hasWebTitleMenu = hasWebTitleMenu;
-        this.interfaceManager = interfaceManager;
+        this.showTsm = consoleManager.AddVariable("dalamud.show_tsm", "显示标题界面菜单", true);
 
         this.clientState = clientState;
         this.configuration = configuration;
@@ -144,14 +133,7 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public bool AllowDrawing { get; set; } = true;
 
     /// <inheritdoc/>
-    public void Dispose()
-    {
-        this.RestoreCursorOverride();
-        this.scopedFinalizer.Dispose();
-    }
-
-    /// <inheritdoc/>
-    public override void OnClose() => this.RestoreCursorOverride();
+    public void Dispose() => this.scopedFinalizer.Dispose();
 
     /// <inheritdoc/>
     public override void PreDraw()
@@ -176,35 +158,16 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public override void Draw()
     {
         if (!this.AllowDrawing || !this.showTsm.Value)
-        {
-            this.RestoreCursorOverride();
             return;
-        }
 
         var scale = ImGui.GetIO().FontGlobalScale;
         var entries = this.titleScreenMenu.PluginEntries;
-
-        if (this.fontRebuildPending && entries.Count > 0)
-        {
-            // Creating the first font handle already schedules a build with the current entries.
-            this.fontRebuildPending = false;
-            if (this.myFontHandle.IsValueCreated)
-                _ = this.privateAtlas.BuildFontsAsync();
-        }
 
         var hovered = ImGui.IsWindowHovered(
             ImGuiHoveredFlags.RootAndChildWindows |
             ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
 
-        if (!hovered)
-        {
-            this.RestoreCursorOverride();
-        }
-        else if (this.interfaceManager.OverrideGameCursor)
-        {
-            this.interfaceManager.OverrideGameCursor = false;
-            this.restoreCursorOverride = true;
-        }
+        Service<InterfaceManager>.Get().OverrideGameCursor = !hovered;
 
         switch (this.state)
         {
@@ -489,27 +452,17 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
     private void FrameworkOnUpdate(IFramework unused)
     {
-        this.IsOpen = !this.clientState.IsLoggedIn &&
-                      (!this.hasWebTitleMenu || this.configuration.UseLegacyUI) &&
-                      this.configuration.ShowTsm &&
-                      this.showTsm.Value &&
-                      this.AllowDrawing &&
-                      !this.gameGui.GameUiHidden &&
-                      TitleScreenMenuVisibility.IsReady(this.gameGui);
+        this.IsOpen = !this.clientState.IsLoggedIn;
 
-        // The window system skips drawing entirely while the game UI is hidden.
-        if (!this.IsOpen)
-            this.RestoreCursorOverride();
+        if (!this.configuration.ShowTsm)
+            this.IsOpen = false;
+
+        var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
+        var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);
+        var titleDcWorldMap = this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1);
+        if (!charaMake.IsNull || !charaSelect.IsNull || !titleDcWorldMap.IsNull)
+            this.IsOpen = false;
     }
 
-    private void RestoreCursorOverride()
-    {
-        if (!this.restoreCursorOverride)
-            return;
-
-        this.interfaceManager.OverrideGameCursor = true;
-        this.restoreCursorOverride = false;
-    }
-
-    private void TitleScreenMenuEntryListChange() => this.fontRebuildPending = true;
+    private void TitleScreenMenuEntryListChange() => this.privateAtlas.BuildFontsAsync();
 }

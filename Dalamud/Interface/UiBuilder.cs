@@ -304,7 +304,6 @@ public sealed class UiBuilder : IDisposable, IUiBuilder
     private readonly Lazy<IFontAtlas> fontAtlas;
 
     private bool hasErrorWindow = false;
-    private bool usingWebErrorWindow = false;
     private Exception? lastError = null;
     private bool lastFrameUiHideState = false;
 
@@ -698,7 +697,6 @@ public sealed class UiBuilder : IDisposable, IUiBuilder
     /// </summary>
     void IDisposable.Dispose()
     {
-        Service<DalamudInterface>.GetNullable()?.DismissPluginRenderError(this.namespaceName);
         this.scopedFinalizer.Dispose();
     }
 
@@ -772,8 +770,7 @@ public sealed class UiBuilder : IDisposable, IUiBuilder
 
         if (this.hasErrorWindow)
         {
-            if (!this.usingWebErrorWindow)
-                this.DrawErrorWindow();
+            this.DrawErrorWindow();
         }
         else
         {
@@ -786,19 +783,6 @@ public sealed class UiBuilder : IDisposable, IUiBuilder
                 Log.Error(ex, "[{0}] UiBuilder OnBuildUi caught exception", this.namespaceName);
                 this.hasErrorWindow = true;
                 this.lastError = ex;
-                this.usingWebErrorWindow = Service<DalamudInterface>.GetNullable()?.TryShowPluginRenderError(
-                                               this.namespaceName,
-                                               this.plugin.Name,
-                                               ex,
-                                               () =>
-                                               {
-                                                   this.hasErrorWindow      = false;
-                                                   this.usingWebErrorWindow = false;
-                                                   this.lastError           = null;
-                                               },
-                                               this.ReloadErroredPluginAsync,
-                                               this.UnloadErroredPluginAsync)
-                                           ?? false;
             }
         }
 
@@ -857,56 +841,6 @@ public sealed class UiBuilder : IDisposable, IUiBuilder
             ]);
 
         ImGui.End();
-    }
-
-    private async Task ReloadErroredPluginAsync()
-    {
-        var pluginName = this.plugin.Name;
-        this.hasErrorWindow      = false;
-        this.usingWebErrorWindow = false;
-        this.lastError           = null;
-
-        try
-        {
-            await this.plugin.ReloadAsync().ConfigureAwait(false);
-            Service<NotificationManager>.GetNullable()?.AddNotification(
-                $"成功重载了插件“{pluginName}”。",
-                "插件重载",
-                NotificationType.Success);
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "[{0}] Failed reloading plugin after render error", this.namespaceName);
-            Service<NotificationManager>.GetNullable()?.AddNotification(
-                $"插件“{pluginName}”重载失败。",
-                "插件重载",
-                NotificationType.Error);
-        }
-    }
-
-    private async Task UnloadErroredPluginAsync()
-    {
-        var pluginName = this.plugin.Name;
-        this.hasErrorWindow      = false;
-        this.usingWebErrorWindow = false;
-        this.lastError           = null;
-
-        try
-        {
-            await this.plugin.UnloadAsync().ConfigureAwait(false);
-            Service<NotificationManager>.GetNullable()?.AddNotification(
-                $"已禁用出错插件“{pluginName}”。",
-                "插件禁用",
-                NotificationType.Info);
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "[{0}] Failed unloading plugin after render error", this.namespaceName);
-            Service<NotificationManager>.GetNullable()?.AddNotification(
-                $"插件“{pluginName}”禁用失败。",
-                "插件禁用",
-                NotificationType.Error);
-        }
     }
 
     private void OnResizeBuffers()

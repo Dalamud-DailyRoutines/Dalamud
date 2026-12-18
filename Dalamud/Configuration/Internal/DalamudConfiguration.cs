@@ -49,11 +49,14 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         Formatting                     = Formatting.Indented
     };
 
+    internal static DalamudConfiguration? Deserialize(string json) =>
+        JsonConvert.DeserializeObject<DalamudConfiguration>(json, SerializerSettings);
+
     [JsonIgnore]
     private string? configPath;
 
     [JsonIgnore]
-    private volatile bool isSaveQueued;
+    private bool isSaveQueued;
 
     private Task? writeTask;
 
@@ -408,16 +411,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public PresetModel DefaultUiPreset { get; set; } = new();
 
     /// <summary>
-    /// Gets or sets the authoritative CSS-token WebUI theme configuration.
-    /// </summary>
-    public WebUIThemeConfig? WebUITheme { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether Dalamud renders its built-in windows using legacy ImGui instead of WebUI.
-    /// </summary>
-    public bool UseLegacyUI { get; set; } = true;
-
-    /// <summary>
     /// Gets or sets the order of DTR elements, by title.
     /// </summary>
     public List<string>? DtrOrder { get; set; }
@@ -601,7 +594,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 text =>
                 {
                     // If this reads as null, the file was empty, that's no good
-                    deserialized = JsonConvert.DeserializeObject<DalamudConfiguration>(text, SerializerSettings) ?? throw new Exception("Read config was null.");
+                    deserialized = Deserialize(text) ?? throw new Exception("Read config was null.");
                 }
             );
         }
@@ -817,8 +810,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 }
             );
         }
-
-        this.WebUITheme?.Normalize();
 
         if (modified)
             this.QueueSave();

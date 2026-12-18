@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Configuration.Internal;
 using Dalamud.Interface.WebView.Internal;
 using Dalamud.Interface.WebView.Protocol;
 using Xunit;
@@ -171,12 +172,12 @@ public class WebViewTests
             var hostDir         = Path.Combine(loaderDir, "cefhost");
             var configDir       = Path.Combine(tempRoot,  "config");
             var cefRoot         = Path.Combine(configDir, "webRuntimes", "cef");
-            var versionedCefDir = Path.Combine(cefRoot,   "158.0.7");
-            var explicitCefDir  = Path.Combine(tempRoot,  "explicit-cef");
+            var versionedCEFDir = Path.Combine(cefRoot,   "158.0.7");
+            var explicitCEFDir  = Path.Combine(tempRoot,  "explicit-cef");
 
             Directory.CreateDirectory(hostDir);
-            Directory.CreateDirectory(versionedCefDir);
-            Directory.CreateDirectory(explicitCefDir);
+            Directory.CreateDirectory(versionedCEFDir);
+            Directory.CreateDirectory(explicitCEFDir);
 
             var wrapperExe = Path.Combine(hostDir, "Dalamud.CEFHost.exe");
             File.WriteAllText(wrapperExe,                                   string.Empty);
@@ -188,26 +189,26 @@ public class WebViewTests
             Assert.Null(c0);
 
             // unversioned cefRoot must not match when cef-runtime.version is declared
-            File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
+            CreateFakeCEFRuntime(cefRoot);
             var (h1, c1) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
             Assert.Null(c1);
 
             // exact versioned directory from cefhost/cef-runtime.version resolves
-            File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
+            CreateFakeCEFRuntime(versionedCEFDir);
             var (h2, c2) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe,      h2);
-            Assert.Equal(versionedCefDir, c2);
+            Assert.Equal(versionedCEFDir, c2);
 
             // explicit DALAMUD_CEF_DIR overrides default webRuntimes directory
-            File.WriteAllText(Path.Combine(explicitCefDir, "libcef.dll"), string.Empty);
-            var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
+            CreateFakeCEFRuntime(explicitCEFDir);
+            var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir);
             Assert.Equal(wrapperExe,     h3);
-            Assert.Equal(explicitCefDir, c3);
+            Assert.Equal(explicitCEFDir, c3);
 
-            // fallback: libcef.dll next to Dalamud.CEFHost.exe works without versioned dir
-            File.Delete(Path.Combine(versionedCefDir, "libcef.dll"));
-            File.WriteAllText(Path.Combine(hostDir,   "libcef.dll"), string.Empty);
+            // fallback: runtime files next to Dalamud.CEFHost.exe work without versioned dir
+            DeleteFakeCEFRuntime(versionedCEFDir);
+            CreateFakeCEFRuntime(hostDir);
             var (h4, c4) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h4);
             Assert.Equal(hostDir,    c4);
@@ -308,6 +309,41 @@ public class WebViewTests
         // stopped host returns false and 0ms remaining
         Assert.False(WebViewGCPolicy.ShouldStopIdleHost(false, 0, zeroSurfacesSinceMs: 5_000, nowMs: 50_000));
         Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(false, 0, 5_000, 50_000));
+    }
+
+    [Fact]
+    public void DalamudConfiguration_IgnoresRemovedWebUIProperties()
+    {
+        const string json = """
+            {
+              "$type": "Dalamud.Configuration.Internal.DalamudConfiguration, Dalamud",
+              "DoPluginTest": true,
+              "UseLegacyUI": true,
+              "WebUITheme": {
+                "$type": "Dalamud.Interface.Style.RemovedThemeConfig, Dalamud",
+                "PresetId": "default",
+                "Accent": "#4f8cff"
+              }
+            }
+            """;
+
+        var config = DalamudConfiguration.Deserialize(json);
+        Assert.NotNull(config);
+        Assert.True(config.DoPluginTest);
+    }
+
+    private static void CreateFakeCEFRuntime(string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "libcef.dll"),    string.Empty);
+        File.WriteAllText(Path.Combine(directory, "icudtl.dat"),    string.Empty);
+        File.WriteAllText(Path.Combine(directory, "resources.pak"), string.Empty);
+    }
+
+    private static void DeleteFakeCEFRuntime(string directory)
+    {
+        File.Delete(Path.Combine(directory, "libcef.dll"));
+        File.Delete(Path.Combine(directory, "icudtl.dat"));
+        File.Delete(Path.Combine(directory, "resources.pak"));
     }
 
     private static byte[] CreatePattern(int length, byte marker)

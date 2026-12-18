@@ -2,7 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+
 using CheapLoc;
+
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game;
@@ -16,6 +18,7 @@ using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
 using Dalamud.Utility;
 using Dalamud.Utility.Internal;
+
 using Serilog;
 
 namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
@@ -30,10 +33,10 @@ internal sealed class SettingsTabLook : SettingsTab
         ("117%##DalamudSettingsGlobalUiScaleReset14", 14 / 12f),
         ("150%##DalamudSettingsGlobalUiScaleReset18", 1.5f),
         ("200%##DalamudSettingsGlobalUiScaleReset24", 2f),
-        ("300%##DalamudSettingsGlobalUiScaleReset36", 3f)
+        ("300%##DalamudSettingsGlobalUiScaleReset36", 3f),
     ];
 
-    private float     globalUiScale;
+    private float globalUiScale;
     private IFontSpec defaultFontSpec = null!;
 
     public override string Title => Loc.Localize("DalamudSettingsVisual", "Look & Feel");
@@ -44,41 +47,19 @@ internal sealed class SettingsTabLook : SettingsTab
     [
         new GapSettingsEntry(5, true),
 
-        new ButtonSettingsEntry
-        (
+        new ButtonSettingsEntry(
             LazyLoc.Localize("DalamudSettingsOpenStyleEditor", "Open Style Editor"),
             LazyLoc.Localize("DalamudSettingsStyleEditorHint", "Modify the look & feel of Dalamud windows."),
-            () => Service<DalamudInterface>.Get().OpenStyleEditor()
-        ),
+            () => Service<DalamudInterface>.Get().OpenStyleEditor()),
 
-        new ButtonSettingsEntry
-        (
+        new ButtonSettingsEntry(
             "修改 Dalamud 通知",
             "调整 Dalamud 通知窗口出现的位置",
-            () => Service<NotificationManager>.Get().StartPositionChooser()
-        ),
+            () => Service<NotificationManager>.Get().StartPositionChooser()),
 
-        new SettingsEntry<bool>
-        (
-            "使用 ImGui 界面",
-            "若为否，则切换至新的 WebUI 界面。",
-            c => c.UseLegacyUI,
-            (v, c) =>
-            {
-                if (c.UseLegacyUI != v)
-                    Service<DalamudInterface>.GetNullable()?.NotifyLegacySettingsBackendChange();
-                c.UseLegacyUI = v;
-            }
-        ),
-
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingsUseDarkMode", "Use Windows immersive/dark mode"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingsUseDarkModeHint",
-                "This will cause the FFXIV window title bar to follow your preferred Windows color settings, and switch to dark mode if enabled."
-            ),
+            LazyLoc.Localize("DalamudSettingsUseDarkModeHint", "This will cause the FFXIV window title bar to follow your preferred Windows color settings, and switch to dark mode if enabled."),
             c => c.WindowIsImmersive,
             (v, c) => c.WindowIsImmersive = v,
             b =>
@@ -86,46 +67,43 @@ internal sealed class SettingsTabLook : SettingsTab
                 try
                 {
                     if (b)
+                    {
                         Service<InterfaceManager>.GetNullable()?.SetImmersiveModeFromSystemTheme();
+                    }
                     else
+                    {
                         Service<InterfaceManager>.GetNullable()?.SetImmersiveMode(false);
+                    }
                 }
                 catch (Exception ex)
                 {
                     Log.Error(ex, "Could not toggle immersive mode");
                 }
             },
-            visibility: Util.IsWindows11
-        ),
+            visibility: Util.IsWindows11),
 
         new GapSettingsEntry(5, true),
 
         new HintSettingsEntry(LazyLoc.Localize("DalamudSettingToggleUiHideOptOutNote", "Plugins may independently opt out of the settings below.")),
         new GapSettingsEntry(3),
 
-        new SettingsEntry<bool>
-        (
-            LazyLoc.Localize("DalamudSettingToggleUiHide",     "Hide plugin UI when the game UI is toggled off"),
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingToggleUiHide", "Hide plugin UI when the game UI is toggled off"),
             LazyLoc.Localize("DalamudSettingToggleUiHideHint", "Hide any open windows by plugins when toggling the game overlay."),
             c => c.ToggleUiHide,
-            (v, c) => c.ToggleUiHide = v
-        ),
+            (v, c) => c.ToggleUiHide = v),
 
-        new SettingsEntry<bool>
-        (
-            LazyLoc.Localize("DalamudSettingToggleUiHideDuringCutscenes",     "Hide plugin UI during cutscenes"),
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingToggleUiHideDuringCutscenes", "Hide plugin UI during cutscenes"),
             LazyLoc.Localize("DalamudSettingToggleUiHideDuringCutscenesHint", "Hide any open windows by plugins during cutscenes."),
             c => c.ToggleUiHideDuringCutscenes,
-            (v, c) => c.ToggleUiHideDuringCutscenes = v
-        ),
+            (v, c) => c.ToggleUiHideDuringCutscenes = v),
 
-        new SettingsEntry<bool>
-        (
-            LazyLoc.Localize("DalamudSettingToggleUiHideDuringGpose",     "Hide plugin UI while gpose is active"),
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingToggleUiHideDuringGpose", "Hide plugin UI while gpose is active"),
             LazyLoc.Localize("DalamudSettingToggleUiHideDuringGposeHint", "Hide any open windows by plugins while gpose is active."),
             c => c.ToggleUiHideDuringGpose,
-            (v, c) => c.ToggleUiHideDuringGpose = v
-        ),
+            (v, c) => c.ToggleUiHideDuringGpose = v),
 
         new GapSettingsEntry(5, true),
 
@@ -133,117 +111,70 @@ internal sealed class SettingsTabLook : SettingsTab
 
         new GapSettingsEntry(5, true),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingToggleFocusManagement", "Use escape to close Dalamud windows"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingToggleFocusManagementHint",
-                "This will cause Dalamud windows to behave like in-game windows when pressing escape.\nThey will close one after another until all are closed. May not work for all plugins."
-            ),
+            LazyLoc.Localize("DalamudSettingToggleFocusManagementHint", "This will cause Dalamud windows to behave like in-game windows when pressing escape.\nThey will close one after another until all are closed. May not work for all plugins."),
             c => c.IsFocusManagementEnabled,
-            (v, c) => c.IsFocusManagementEnabled = v
-        ),
+            (v, c) => c.IsFocusManagementEnabled = v),
 
         // This is applied every frame in InterfaceManager::CheckViewportState()
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingToggleViewports", "Enable multi-monitor windows"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingToggleViewportsHint",
-                "This will allow you move plugin windows onto other monitors.\nWill only work in Borderless Window or Windowed mode."
-            ),
+            LazyLoc.Localize("DalamudSettingToggleViewportsHint", "This will allow you move plugin windows onto other monitors.\nWill only work in Borderless Window or Windowed mode."),
             c => !c.IsDisableViewport,
-            (v, c) => c.IsDisableViewport = !v
-        ),
+            (v, c) => c.IsDisableViewport = !v),
 
-        new SettingsEntry<bool>
-        (
-            LazyLoc.Localize("DalamudSettingToggleDocking",     "Enable window docking"),
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingToggleDocking", "Enable window docking"),
             LazyLoc.Localize("DalamudSettingToggleDockingHint", "This will allow you to fuse and tab plugin windows."),
             c => c.IsDocking,
-            (v, c) => c.IsDocking = v
-        ),
+            (v, c) => c.IsDocking = v),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingEnablePluginUIAdditionalOptions", "Add a button to the title bar of plugin windows to open additional options"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingEnablePluginUIAdditionalOptionsHint",
-                "This will allow you to pin certain plugin windows, make them clickthrough or adjust their opacity.\nThis may not be supported by all of your plugins. Contact the plugin author if you want them to support this feature."
-            ),
+            LazyLoc.Localize("DalamudSettingEnablePluginUIAdditionalOptionsHint", "This will allow you to pin certain plugin windows, make them clickthrough or adjust their opacity.\nThis may not be supported by all of your plugins. Contact the plugin author if you want them to support this feature."),
             c => c.EnablePluginUiAdditionalOptions,
-            (v, c) => c.EnablePluginUiAdditionalOptions = v
-        ),
+            (v, c) => c.EnablePluginUiAdditionalOptions = v),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingEnablePluginUISoundEffects", "Enable sound effects for plugin windows"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingEnablePluginUISoundEffectsHint",
-                "This will allow you to enable or disable sound effects generated by plugin user interfaces.\nThis is affected by your in-game `System Sounds` volume settings."
-            ),
+            LazyLoc.Localize("DalamudSettingEnablePluginUISoundEffectsHint", "This will allow you to enable or disable sound effects generated by plugin user interfaces.\nThis is affected by your in-game `System Sounds` volume settings."),
             c => c.EnablePluginUISoundEffects,
-            (v, c) => c.EnablePluginUISoundEffects = v
-        ),
+            (v, c) => c.EnablePluginUISoundEffects = v),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingToggleTsm", "Show title screen menu"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingToggleTsmHint",
-                "This will allow you to access certain Dalamud and Plugin functionality from the title screen.\nDisabling this will also hide the Dalamud version text on the title screen."
-            ),
+            LazyLoc.Localize("DalamudSettingToggleTsmHint", "This will allow you to access certain Dalamud and Plugin functionality from the title screen.\nDisabling this will also hide the Dalamud version text on the title screen."),
             c => c.ShowTsm,
-            (v, c) => c.ShowTsm = v
-        ),
+            (v, c) => c.ShowTsm = v),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingInstallerOpenDefault", "Open the Plugin Installer to the \"Installed Plugins\" tab by default"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingInstallerOpenDefaultHint",
-                "This will allow you to open the Plugin Installer to the \"Installed Plugins\" tab by default, instead of the \"Available Plugins\" tab."
-            ),
+            LazyLoc.Localize("DalamudSettingInstallerOpenDefaultHint", "This will allow you to open the Plugin Installer to the \"Installed Plugins\" tab by default, instead of the \"Available Plugins\" tab."),
             c => c.PluginInstallerOpen == PluginInstallerOpenKind.InstalledPlugins,
-            (v, c) => c.PluginInstallerOpen = v ?
-                                                  PluginInstallerOpenKind.InstalledPlugins :
-                                                  PluginInstallerOpenKind.AllPlugins
-        ),
+            (v, c) => c.PluginInstallerOpen = v ? PluginInstallerOpenKind.InstalledPlugins : PluginInstallerOpenKind.AllPlugins),
 
-        new SettingsEntry<bool>
-        (
-            LazyLoc.Localize("DalamudSettingReducedMotion",     "Reduce motions"),
+        new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingReducedMotion", "Reduce motions"),
             LazyLoc.Localize("DalamudSettingReducedMotionHint", "This will suppress certain animations from Dalamud, such as the notification popup."),
             c => c.ReduceMotions ?? false,
-            (v, c) => c.ReduceMotions = v
-        ),
+            (v, c) => c.ReduceMotions = v),
 
         new GapSettingsEntry(5),
 
-        new SettingsEntry<bool>
-        (
+        new SettingsEntry<bool>(
             "允许展示季节活动",
             "启用后，Dalamud 会在部分节日（如愚人节）运行一些特殊逻辑，改变部分交互逻辑或外观样式。部分插件可能会读取此处设置。",
             c => c.AllowSeasonalEvents,
-            (v, c) => c.AllowSeasonalEvents = v
-        ),
+            (v, c) => c.AllowSeasonalEvents = v),
 
         new GapSettingsEntry(5),
 
-        new SettingsEntry<float>
-        (
+        new SettingsEntry<float>(
             LazyLoc.Localize("DalamudSettingImeStateIndicatorOpacity", "IME State Indicator Opacity (CJK only)"),
-            LazyLoc.Localize
-                ("DalamudSettingImeStateIndicatorOpacityHint", "When any of CJK IMEs is in use, the state of IME will be shown with the opacity specified here."),
+            LazyLoc.Localize("DalamudSettingImeStateIndicatorOpacityHint", "When any of CJK IMEs is in use, the state of IME will be shown with the opacity specified here."),
             c => c.ImeStateIndicatorOpacity,
-            (v, c) => c.ImeStateIndicatorOpacity = v
-        )
+            (v, c) => c.ImeStateIndicatorOpacity = v)
         {
             CustomDraw = static e =>
             {
@@ -257,14 +188,14 @@ internal sealed class SettingsTabLook : SettingsTab
                 ImGui.PushStyleVar(ImGuiStyleVar.Alpha, v / 100);
                 ImGui.Text("\uE020\uE021\uE022\uE023\uE024\uE025\uE026\uE027"u8);
                 ImGui.PopStyleVar(1);
-            }
+            },
         }
     ];
 
     public override void Draw()
     {
         var interfaceManager = Service<InterfaceManager>.Get();
-        var fontBuildTask    = interfaceManager.FontBuildTask;
+        var fontBuildTask = interfaceManager.FontBuildTask;
 
         ImGui.Text("全局字体缩放比例");
 
@@ -275,16 +206,15 @@ internal sealed class SettingsTabLook : SettingsTab
                 .Select(x => ImGui.CalcTextSize(x.Item1, true))
                 .Aggregate(Vector2.Zero, Vector2.Max) +
             (ImGui.GetStyle().FramePadding * 2);
-
         foreach (var (buttonLabel, scale) in GlobalUiScalePresets)
         {
             if (!isFirst)
                 ImGui.SameLine();
             isFirst = false;
-
-            if (ImGui.Button(buttonLabel, buttonSize) && Math.Abs(globalUiScale - scale) > float.Epsilon)
+            
+            if (ImGui.Button(buttonLabel, buttonSize) && Math.Abs(this.globalUiScale - scale) > float.Epsilon)
             {
-                ImGui.GetIO().FontGlobalScale = globalUiScale = scale;
+                ImGui.GetIO().FontGlobalScale = this.globalUiScale = scale;
                 interfaceManager.RebuildFonts();
                 Service<InterfaceManager>.Get().InvokeGlobalScaleChanged();
             }
@@ -293,13 +223,13 @@ internal sealed class SettingsTabLook : SettingsTab
         if (!fontBuildTask.IsCompleted)
         {
             const string BUILDING_FONTS = "正在构建字体……";
-
+            
             unsafe
             {
                 var len = Encoding.UTF8.GetByteCount(BUILDING_FONTS);
-                var p   = stackalloc byte[len];
+                var p = stackalloc byte[len];
                 Encoding.UTF8.GetBytes(BUILDING_FONTS, new(p, len));
-
+                
                 ImGui.SameLine();
                 ImGui.Text
                 (
@@ -308,7 +238,7 @@ internal sealed class SettingsTabLook : SettingsTab
             }
         }
 
-        var globalUiScaleInPct = 100f * globalUiScale;
+        var globalUiScaleInPct = 100f * this.globalUiScale;
         ImGui.DragFloat
         (
             "##DalamudSettingsGlobalUiScaleDrag"u8,
@@ -319,15 +249,14 @@ internal sealed class SettingsTabLook : SettingsTab
             "%.0f%%",
             ImGuiSliderFlags.AlwaysClamp
         );
-
         if (ImGui.IsItemDeactivatedAfterEdit())
         {
-            globalUiScale                 = globalUiScaleInPct / 100f;
-            ImGui.GetIO().FontGlobalScale = globalUiScale;
+            this.globalUiScale = globalUiScaleInPct / 100f;
+            ImGui.GetIO().FontGlobalScale = this.globalUiScale;
             interfaceManager.RebuildFonts();
             Service<InterfaceManager>.Get().InvokeGlobalScaleChanged();
         }
-
+        
         if (fontBuildTask.IsFaulted || fontBuildTask.IsCanceled)
         {
             ImGui.TextColored
@@ -335,8 +264,8 @@ internal sealed class SettingsTabLook : SettingsTab
                 ImGuiColors.ErrorForeground,
                 "加载字体失败。"
             );
-
-            if (fontBuildTask.Exception is not null && ImGui.CollapsingHeader("##DalamudSetingsFontBuildFaultReason"u8))
+            if (fontBuildTask.Exception is not null
+                && ImGui.CollapsingHeader("##DalamudSetingsFontBuildFaultReason"u8))
             {
                 foreach (var e in fontBuildTask.Exception.InnerExceptions)
                     ImGui.Text(e.ToString());
@@ -349,27 +278,25 @@ internal sealed class SettingsTabLook : SettingsTab
         {
             var faf = Service<FontAtlasFactory>.Get();
             var fcd = new SingleFontChooserDialog(faf, $"{nameof(SettingsTabLook)}:Default");
-            fcd.SelectedFont            = (SingleFontSpec)defaultFontSpec;
+            fcd.SelectedFont = (SingleFontSpec)this.defaultFontSpec;
             fcd.FontFamilyExcludeFilter = x => x is DalamudDefaultFontAndFamilyId;
             fcd.SetPopupPositionAndSizeToCurrentWindowCenter();
             interfaceManager.Draw += fcd.Draw;
-            fcd.ResultTask.ContinueWith
-            (r => Service<Framework>.Get().RunOnFrameworkThread
-             (() =>
-                 {
-                     interfaceManager.Draw -= fcd.Draw;
-                     fcd.Dispose();
+            fcd.ResultTask.ContinueWith(
+                r => Service<Framework>.Get().RunOnFrameworkThread(
+                    () =>
+                    {
+                        interfaceManager.Draw -= fcd.Draw;
+                        fcd.Dispose();
 
-                     _ = r.Exception;
-                     if (!r.IsCompletedSuccessfully)
-                         return;
+                        _ = r.Exception;
+                        if (!r.IsCompletedSuccessfully)
+                            return;
 
-                     faf.DefaultFontSpecOverride = defaultFontSpec = r.Result;
-                     interfaceManager.RebuildFonts();
-                     Service<InterfaceManager>.Get().InvokeFontChanged();
-                 }
-             )
-            );
+                        faf.DefaultFontSpecOverride = this.defaultFontSpec = r.Result;
+                        interfaceManager.RebuildFonts();
+                        Service<InterfaceManager>.Get().InvokeFontChanged();
+                    }));
         }
 
         ImGui.SameLine();
@@ -380,7 +307,7 @@ internal sealed class SettingsTabLook : SettingsTab
             {
                 var faf = Service<FontAtlasFactory>.Get();
                 faf.DefaultFontSpecOverride =
-                    defaultFontSpec =
+                    this.defaultFontSpec =
                         new SingleFontSpec { FontId = new GameFontAndFamilyId(GameFontFamily.Axis) };
                 interfaceManager.RebuildFonts();
                 Service<InterfaceManager>.Get().InvokeFontChanged();
@@ -392,46 +319,36 @@ internal sealed class SettingsTabLook : SettingsTab
 
     public override void Load()
     {
-        globalUiScale   = Service<DalamudConfiguration>.Get().GlobalUiScale;
-        defaultFontSpec = Service<FontAtlasFactory>.Get().DefaultFontSpec;
+        this.globalUiScale = Service<DalamudConfiguration>.Get().GlobalUiScale;
+        this.defaultFontSpec = Service<FontAtlasFactory>.Get().DefaultFontSpec;
 
         base.Load();
     }
 
     public override void Save()
     {
-        Service<DalamudConfiguration>.Get().GlobalUiScale   = globalUiScale;
-        Service<DalamudConfiguration>.Get().DefaultFontSpec = defaultFontSpec;
+        Service<DalamudConfiguration>.Get().GlobalUiScale = this.globalUiScale;
+        Service<DalamudConfiguration>.Get().DefaultFontSpec = this.defaultFontSpec;
 
         base.Save();
     }
 
     private static GroupSettingsEntry CreateGamepadGroup()
     {
-        var navigation = new SettingsEntry<bool>
-        (
+        var navigation = new SettingsEntry<bool>(
             LazyLoc.Localize("DalamudSettingToggleGamepadNavigation", "Control plugins via gamepad"),
-            LazyLoc.Localize
-            (
-                "DalamudSettingToggleGamepadNavigationHint",
-                "This will allow you to toggle between game and plugin navigation via L1+L3.\nToggle the PluginInstaller window via R3 if ImGui navigation is enabled."
-            ),
+            LazyLoc.Localize("DalamudSettingToggleGamepadNavigationHint", "This will allow you to toggle between game and plugin navigation via L1+L3.\nToggle the PluginInstaller window via R3 if ImGui navigation is enabled."),
             c => c.IsGamepadNavigationEnabled,
-            (v, c) => c.IsGamepadNavigationEnabled = v
-        );
+            (v, c) => c.IsGamepadNavigationEnabled = v);
 
-        return new GroupSettingsEntry
-        (
+        return new GroupSettingsEntry(
             navigation,
             new GapSettingsEntry(5),
-            new SettingsEntry<bool>
-            (
-                LazyLoc.Localize("DalamudSettingGamepadAutoExit",     "Return gamepad control to the game when the last window closes"),
+            new SettingsEntry<bool>(
+                LazyLoc.Localize("DalamudSettingGamepadAutoExit", "Return gamepad control to the game when the last window closes"),
                 LazyLoc.Localize("DalamudSettingGamepadAutoExitHint", "Automatically disable gamepad mode when closing the last open Dalamud/plugin window."),
                 c => c.AutoExitGamepadNavigation,
                 (v, c) => c.AutoExitGamepadNavigation = v,
-                enabled: () => navigation.Value
-            )
-        );
+                enabled: () => navigation.Value));
     }
 }

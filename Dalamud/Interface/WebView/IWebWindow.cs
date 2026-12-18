@@ -93,7 +93,7 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets or sets an optional override for GPose hide; null inherits plugin UiBuilder.</summary>
     bool? HideInGpose { get; set; }
 
-    /// <summary>Gets or sets whether global WebUI theme tokens are applied to this window.</summary>
+    /// <summary>Gets or sets whether global WebView theme tokens are applied to this window.</summary>
     bool FollowGlobalTheme { get; set; }
 
     /// <summary>Gets or sets minimum and maximum window size bounds.</summary>
