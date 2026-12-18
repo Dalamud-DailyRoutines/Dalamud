@@ -105,6 +105,18 @@ input.webui-number-input {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
   }
+}
+
+/* Keep type on the pixel grid while the shared shell, popovers and tips fade.
+   The outer popover still owns positioning, including its centering transform. */
+[data-dalamud-window] > div:has(> .webui-shell-body),
+[data-dalamud-window] > div > :has(+ .webui-shell-body),
+/* Popover sets its top-layer attribute after the initial render. */
+.inline-flex > [data-dalamud-interactive] > [data-dalamud-material="gaussian"],
+[popover] > [data-dalamud-material],
+.webui-menu-layer,
+[role="tooltip"] {
+  transform: none !important;
 }
