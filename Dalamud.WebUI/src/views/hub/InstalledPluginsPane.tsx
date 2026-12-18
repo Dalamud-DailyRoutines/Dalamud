@@ -45,6 +45,12 @@ interface InstalledPluginsPaneProps {
   busyState: HubBusyState | undefined;
 }
 
+export function compareInstalledPlugins(a: InstalledPluginDto, b: InstalledPluginDto) {
+  if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+  if (a.hasUpdate !== b.hasUpdate) return a.hasUpdate ? -1 : 1;
+  return a.name.localeCompare(b.name);
+}
+
 export function InstalledPluginsPane({
   messages,
   snapshot,
@@ -81,11 +87,7 @@ export function InstalledPluginsPane({
           p.tags.some((tag) => tag.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => {
-        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-        if (a.hasUpdate !== b.hasUpdate) return a.hasUpdate ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
+      .sort(compareInstalledPlugins);
   }, [installed, filter, searchText]);
 
   const counts = useMemo(() => {
@@ -182,6 +184,7 @@ export function InstalledPluginsPane({
               );
               return (
                 <PluginRowSlot
+                  iconUrl={plugin.iconUrl}
                   key={plugin.workingId}
                   initial={index < 8}
                   expanded={expandedId === plugin.workingId}

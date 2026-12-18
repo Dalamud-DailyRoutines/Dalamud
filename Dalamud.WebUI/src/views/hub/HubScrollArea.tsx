@@ -22,6 +22,7 @@ export function HubScrollArea({
 
   return (
     <ScrollArea
+      data-hub-scroll=""
       innerRef={ref}
       className={className}
       onScroll={(e) => positions?.set(page, e.currentTarget.scrollTop)}

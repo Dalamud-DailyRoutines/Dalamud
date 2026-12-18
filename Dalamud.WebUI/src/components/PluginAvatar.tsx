@@ -1,5 +1,6 @@
 import { cn } from '@dalamud-dr/ui';
 import { useReducer } from 'react';
+import { markIconFailed, pluginIconUrl } from './pluginIcons';
 
 interface PluginAvatarProps {
   readonly name: string;
@@ -18,16 +19,6 @@ const AVATAR_PALETTES = [
   'from-fuchsia-500/24 to-purple-600/28 text-[color:var(--ui-text)] border-fuchsia-500/30',
   'from-lime-500/24 to-emerald-600/28 text-[color:var(--ui-text)] border-lime-500/30',
 ] as const;
-
-const FAILED_ICON_URLS = new Set<string>();
-
-export function clearFailedAvatarCache(): void {
-  FAILED_ICON_URLS.clear();
-}
-
-function isSafeIconUrl(url: string | undefined): url is string {
-  return Boolean(url && /^https?:\/\//i.test(url));
-}
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -58,8 +49,7 @@ function extractMonogram(name: string): string {
 }
 
 export function PluginAvatar({ name, iconUrl, size = 56, className }: PluginAvatarProps) {
-  const rawUrl = iconUrl?.trim();
-  const validUrl = isSafeIconUrl(rawUrl) && !FAILED_ICON_URLS.has(rawUrl) ? rawUrl : undefined;
+  const validUrl = pluginIconUrl(iconUrl);
   // A cached image may load before a passive effect runs. Let the browser paint it
   // directly, and only use the monogram for missing or failed resources.
   const [, showFallback] = useReducer((count: number) => count + 1, 0);
@@ -70,9 +60,10 @@ export function PluginAvatar({ name, iconUrl, size = 56, className }: PluginAvat
         src={validUrl}
         alt={name}
         style={{ width: size, height: size }}
+        fetchPriority="high"
         referrerPolicy="no-referrer"
         onError={() => {
-          FAILED_ICON_URLS.add(validUrl);
+          markIconFailed(validUrl);
           showFallback();
         }}
         className={cn('shrink-0 object-contain select-none', className)}

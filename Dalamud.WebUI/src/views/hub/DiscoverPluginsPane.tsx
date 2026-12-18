@@ -253,6 +253,7 @@ export function DiscoverPluginsPane({
                           );
                           return (
                             <PluginRowSlot
+                              iconUrl={plugin.iconUrl}
                               key={key}
                               initial={groupIndex === 0 && index < 8}
                               expanded={expandedKey === key}
@@ -301,6 +302,7 @@ export function DiscoverPluginsPane({
                 );
                 return (
                   <PluginRowSlot
+                    iconUrl={plugin.iconUrl}
                     key={key}
                     initial={index < 8}
                     expanded={expandedKey === key}

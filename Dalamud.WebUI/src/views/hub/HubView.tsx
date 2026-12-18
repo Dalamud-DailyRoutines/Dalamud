@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { clearFailedAvatarCache } from '@/components/PluginAvatar';
+import { clearFailedAvatarCache, prefetchIcon } from '@/components/pluginIcons';
 import {
   SIDEBAR_BODY_GRID_CLASS,
   SIDEBAR_MAIN_CLASS,
@@ -27,7 +27,7 @@ import { AboutPane } from './AboutPane';
 import { ChangelogsPane } from './ChangelogsPane';
 import { DiscoverPluginsPane, useDiscoverOptions } from './DiscoverPluginsPane';
 import { HubScrollPositions } from './HubScrollArea';
-import { InstalledPluginsPane, type InstalledFilterKind } from './InstalledPluginsPane';
+import { InstalledPluginsPane, compareInstalledPlugins, type InstalledFilterKind } from './InstalledPluginsPane';
 import { ProfilesPane } from './ProfilesPane';
 import { SettingsPane, isSettingsTab, type SettingsSubTab } from './SettingsPane';
 import type {
@@ -75,6 +75,22 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
       setSearchText(nav.searchText);
     }
   }, [nav]);
+
+  // Warm just the first screen of the other plugin tab once this one has painted.
+  useEffect(() => {
+    if (!plugins || !isPluginList(section) || searchText) return;
+    let cancel: Array<(() => void) | undefined> = [];
+    const timer = window.setTimeout(() => {
+      const other = section === 'installed'
+        ? plugins.available.filter((p) => p.isSupported).sort((a, b) => a.name.localeCompare(b.name))
+        : [...plugins.installed].sort(compareInstalledPlugins);
+      cancel = other.slice(0, 6).map((plugin) => prefetchIcon(plugin.iconUrl));
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      for (const release of cancel) release?.();
+    };
+  }, [plugins, section, searchText]);
 
   const selectSection = (next: HubSection) => {
     const keepSearch = next === section || (isPluginList(section) && isPluginList(next));
