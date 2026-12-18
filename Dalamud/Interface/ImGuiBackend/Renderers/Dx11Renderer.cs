@@ -513,6 +513,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                                 var data            = (BlurCallbackData*)cmd.UserCallbackData;
                                 var blurStrength    = data->BlurStrength;
                                 var rounding        = data->Rounding;
+                                var corners         = data->Corners;
                                 var tintColor       = data->TintColor;
                                 var luminosityColor = data->LuminosityColor;
                                 var noiseOpacity    = data->NoiseOpacity;
@@ -698,7 +699,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
                                     cb[6]  = blurV4.Z / w;
                                     cb[7]  = blurV4.W / h;
                                     cb[8]  = rounding;
-                                    // cb[9..11] = _pad1 (zero from WRITE_DISCARD)
+                                    cb[9]  = corners;
                                     cb[12] = tintColor.X;
                                     cb[13] = tintColor.Y;
                                     cb[14] = tintColor.Z;

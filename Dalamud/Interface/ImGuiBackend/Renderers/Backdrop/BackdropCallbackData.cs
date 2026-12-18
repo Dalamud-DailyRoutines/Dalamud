@@ -22,6 +22,9 @@ internal struct BackdropCallbackData
     public BackdropEffectKind Kind;
     public int CustomEffectId;
     public float Rounding;
+
+    /// <summary>Mask of rounded corners in TL, TR, BL, BR order.</summary>
+    public int Corners;
     public float BlurStrength;
     public float Refraction;
     public float Chroma;

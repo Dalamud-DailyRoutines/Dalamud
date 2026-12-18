@@ -132,14 +132,24 @@ public static partial class ImGuiHelpers
         float rounding = 4f,
         Vector4 tintColor = default,
         Vector4 luminosityColor = default,
-        float noiseOpacity = 0.17f)
-    {
-        blurStrength = Math.Clamp(blurStrength, 0.05f, 8f);
-        rounding = Math.Max(0f, rounding);
+        float noiseOpacity = 0.17f) =>
+        AddBlurBehindCorners(drawList, min, max, blurStrength, rounding, tintColor, luminosityColor, noiseOpacity, 15);
 
+    internal static unsafe void AddBlurBehindCorners(
+        ImDrawListPtr drawList,
+        Vector2 min,
+        Vector2 max,
+        float blurStrength,
+        float rounding,
+        Vector4 tintColor,
+        Vector4 luminosityColor,
+        float noiseOpacity,
+        int corners)
+    {
         var data = BlurCallbackDataPool.Rent();
-        data->BlurStrength = blurStrength;
-        data->Rounding = rounding;
+        data->BlurStrength = Math.Clamp(blurStrength, 0.05f, 8f);
+        data->Rounding = Math.Max(0f, rounding);
+        data->Corners = corners;
         data->TintColor = tintColor;
         data->LuminosityColor = luminosityColor;
         data->NoiseOpacity = noiseOpacity;
@@ -202,6 +212,7 @@ public static partial class ImGuiHelpers
         var data = BlurCallbackDataPool.Rent();
         data->BlurStrength = blurStrength;
         data->Rounding = rounding;
+        data->Corners = 15;
         data->TintColor = tintColor;
         data->LuminosityColor = luminosityColor;
         data->NoiseOpacity = noiseOpacity;
@@ -241,7 +252,8 @@ public static partial class ImGuiHelpers
         float liquidWarp,
         float tintStrength,
         Vector4 tintColor,
-        Vector2 mousePos)
+        Vector2 mousePos,
+        int corners = 15)
     {
         if (max.X <= min.X || max.Y <= min.Y)
             return;
@@ -249,6 +261,7 @@ public static partial class ImGuiHelpers
         var data = CallbackDataPool<BackdropCallbackData>.Rent();
         data->Kind = kind;
         data->CustomEffectId = customEffectId;
+        data->Corners = corners;
         data->Rounding = Math.Max(0f, rounding);
         data->BlurStrength = Math.Clamp(blurStrength, 0.25f, 16f);
         data->Refraction = refraction;

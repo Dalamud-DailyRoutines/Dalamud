@@ -19,6 +19,9 @@ internal struct BlurCallbackData
     /// </summary>
     public float Rounding;
 
+    /// <summary>Mask of rounded corners in TL, TR, BL, BR order.</summary>
+    public int Corners;
+
     /// <summary>
     /// Tint color (RGB) and tint blend strength (A in [0, 1]).
     /// A = 0 means no tint is applied.

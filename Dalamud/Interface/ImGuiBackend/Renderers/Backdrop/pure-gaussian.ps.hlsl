@@ -10,7 +10,7 @@ cbuffer GaussianCB : register(b0)
     float g_rounding;
     float g_sigma;
     float g_applyMask;
-    float _pad0;
+    float g_corners;
 };
 
 Texture2D t_source : register(t0);
@@ -18,6 +18,8 @@ SamplerState s_clamp : register(s0);
 
 float roundedBoxSDF(float2 p, float2 halfSize, float radius)
 {
+    uint corner = (p.y < 0 ? 1u : 4u) * (p.x < 0 ? 1u : 2u);
+    radius = ((uint)g_corners & corner) ? min(radius, min(halfSize.x, halfSize.y)) : 0;
     float2 q = abs(p) - halfSize + radius;
     return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - radius;
 }
