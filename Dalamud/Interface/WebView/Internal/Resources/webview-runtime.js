@@ -575,7 +575,6 @@
   let regionsRaf = 0;
   let lastRegionSig = '';
   let activeAnimCount = 0;
-  let animRaf = 0;
   let animSafetyTimer = 0;
 
   const getEffectiveOpacity = (el) => {
@@ -692,7 +691,6 @@
   };
 
   const collectRegions = () => {
-    regionsRaf = 0;
     if (!document.documentElement) return;
 
     const backdrop = [];
@@ -797,22 +795,20 @@
 
   const scheduleRegions = () => {
     if (regionsRaf) return;
-    regionsRaf = requestAnimationFrame(collectRegions);
-  };
-
-  const animTick = () => {
-    animRaf = 0;
-    collectRegions();
-    if (activeAnimCount > 0) {
-      animRaf = requestAnimationFrame(animTick);
-    }
+    // Motion updates, DOM observers and CSS animations share one frame callback.
+    // Keep ticking even when the region signature has not changed yet.
+    regionsRaf = requestAnimationFrame(() => {
+      regionsRaf = 0;
+      if (activeAnimCount > 0) scheduleRegions();
+      collectRegions();
+    });
   };
 
   const startAnimTracking = () => {
     activeAnimCount++;
     if (animSafetyTimer) clearTimeout(animSafetyTimer);
     animSafetyTimer = setTimeout(() => { activeAnimCount = 0; }, 2500);
-    if (!animRaf) animRaf = requestAnimationFrame(animTick);
+    scheduleRegions();
   };
 
   const stopAnimTracking = () => {
