@@ -1,7 +1,7 @@
 import { Badge, Button, Input, Select, Surface, TogglePill, Tooltip, WindowShell, cn } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Bug, Check, Copy, FileText, FolderOpen, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { WindowResizeHandle } from '@/components/WindowResizeHandle';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
@@ -168,16 +168,19 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
     [filterInput, highlightInput, minLevel, showUncaught],
   );
 
+  // Live logs can replace the snapshot every 50 ms. Only editing a filter should restart its timer.
+  const commitFilter = useEffectEvent(() => {
+    if (!snapshot) return;
+    if (filterInput === snapshot.textFilter && highlightInput === snapshot.textHighlight) return;
+    syncedExternalFilterRef.current = filterInput;
+    syncedExternalHighlightRef.current = highlightInput;
+    pushFilterUpdate({ textFilter: filterInput, textHighlight: highlightInput });
+  });
+
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (!snapshot) return;
-      if (filterInput === snapshot.textFilter && highlightInput === snapshot.textHighlight) return;
-      syncedExternalFilterRef.current = filterInput;
-      syncedExternalHighlightRef.current = highlightInput;
-      pushFilterUpdate({ textFilter: filterInput, textHighlight: highlightInput });
-    }, 150);
+    const timer = window.setTimeout(commitFilter, 150);
     return () => window.clearTimeout(timer);
-  }, [filterInput, highlightInput, snapshot, pushFilterUpdate]);
+  }, [filterInput, highlightInput]);
 
   useEffect(() => {
     if (!snapshot || totalCount === 0) return;
@@ -375,11 +378,13 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       />
       <TogglePill
         size="sm"
+        aria-label={t.uncaught}
+        title={t.uncaught}
         active={showUncaught}
         onClick={() => pushFilterUpdate({ showUncaughtExceptions: !showUncaught })}
       >
         <Bug className="size-3.5" />
-        <span>{t.uncaught}</span>
+        <span className="lg:hidden xl:inline">{t.uncaught}</span>
       </TogglePill>
       <ConsoleOptionsPopover
         t={t}
@@ -419,7 +424,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
       title={t.title}
       gridCols={12}
       labels={messages.shell}
-      overflowBreakpoint="md"
+      overflowBreakpoint="lg"
       bodyClassName="webui-shell-body flex flex-col overflow-hidden"
       showFooter={false}
       headerActions={
@@ -444,7 +449,7 @@ export function ConsoleView({ messages }: { messages: UIMessages }) {
               ) : (
                 <Copy className="size-3.5" />
               )}
-              <span className="hidden sm:inline">
+              <span className="hidden xl:inline">
                 {selectedCount > 0 ? `${t.selectedCount} ${selectedCount}` : t.copyAll}
               </span>
             </Button>

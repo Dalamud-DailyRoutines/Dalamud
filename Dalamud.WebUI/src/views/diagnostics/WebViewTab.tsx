@@ -194,7 +194,7 @@ export function WebViewTab({
                   <TableCell className="text-right font-mono tabular-nums">
                     {row.capturedFrames.toLocaleString()}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums text-[color:var(--ui-accent)]">
+                  <TableCell className="text-right font-mono tabular-nums whitespace-nowrap text-[color:var(--ui-accent)]">
                     {row.lastCopyMs.toFixed(2)} ms
                   </TableCell>
                   <TableCell className="text-right">

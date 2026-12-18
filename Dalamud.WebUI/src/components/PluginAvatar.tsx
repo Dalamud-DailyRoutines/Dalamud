@@ -1,5 +1,6 @@
 import { cn } from '@dalamud-dr/ui';
-import { useEffect, useState } from 'react';
+import { useReducer } from 'react';
+import { markIconFailed, pluginIconUrl } from './pluginIcons';
 
 interface PluginAvatarProps {
   readonly name: string;
@@ -18,16 +19,6 @@ const AVATAR_PALETTES = [
   'from-fuchsia-500/24 to-purple-600/28 text-[color:var(--ui-text)] border-fuchsia-500/30',
   'from-lime-500/24 to-emerald-600/28 text-[color:var(--ui-text)] border-lime-500/30',
 ] as const;
-
-const FAILED_ICON_URLS = new Set<string>();
-
-export function clearFailedAvatarCache(): void {
-  FAILED_ICON_URLS.clear();
-}
-
-function isSafeIconUrl(url: string | undefined): url is string {
-  return Boolean(url && /^https?:\/\//i.test(url));
-}
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -58,18 +49,28 @@ function extractMonogram(name: string): string {
 }
 
 export function PluginAvatar({ name, iconUrl, size = 56, className }: PluginAvatarProps) {
-  const rawUrl = iconUrl?.trim();
-  const validUrl = isSafeIconUrl(rawUrl) && !FAILED_ICON_URLS.has(rawUrl) ? rawUrl : undefined;
-  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const validUrl = pluginIconUrl(iconUrl);
+  // A cached image may load before a passive effect runs. Let the browser paint it
+  // directly, and only use the monogram for missing or failed resources.
+  const [, showFallback] = useReducer((count: number) => count + 1, 0);
+  if (validUrl) {
+    return (
+      <img
+        key={validUrl}
+        src={validUrl}
+        alt={name}
+        style={{ width: size, height: size }}
+        fetchPriority="high"
+        referrerPolicy="no-referrer"
+        onError={() => {
+          markIconFailed(validUrl);
+          showFallback();
+        }}
+        className={cn('shrink-0 object-contain select-none', className)}
+      />
+    );
+  }
 
-  useEffect(() => {
-    setLoadedUrl(null);
-    setFailedUrl(null);
-  }, [validUrl]);
-
-  const showImg = Boolean(validUrl && failedUrl !== validUrl);
-  const imgReady = showImg && loadedUrl === validUrl;
   const palette = AVATAR_PALETTES[hashString(name) % AVATAR_PALETTES.length];
   const monogram = extractMonogram(name);
 
@@ -77,36 +78,13 @@ export function PluginAvatar({ name, iconUrl, size = 56, className }: PluginAvat
     <div
       style={{ width: size, height: size }}
       className={cn(
-        'relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg select-none',
-        imgReady ? 'bg-transparent' : cn('border bg-gradient-to-br', palette),
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-lg select-none',
+        'border bg-gradient-to-br',
+        palette,
         className,
       )}
     >
-      {!imgReady && (
-        <span className="font-mono text-sm font-bold tracking-tight">
-          {monogram}
-        </span>
-      )}
-      {showImg && (
-        <img
-          src={validUrl}
-          alt={name}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onLoad={() => setLoadedUrl(validUrl ?? null)}
-          onError={() => {
-            if (validUrl) {
-              FAILED_ICON_URLS.add(validUrl);
-              setFailedUrl(validUrl);
-            }
-          }}
-          className={cn(
-            'absolute inset-0 h-full w-full rounded-lg object-contain transition-opacity duration-150',
-            imgReady ? 'opacity-100' : 'opacity-0',
-          )}
-        />
-      )}
+      <span className="font-mono text-sm font-bold tracking-tight">{monogram}</span>
     </div>
   );
 }

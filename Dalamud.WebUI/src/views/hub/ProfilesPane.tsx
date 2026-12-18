@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Input,
-  ScrollArea,
   SegmentedControl,
   Select,
   Skeleton,
@@ -15,6 +14,7 @@ import { Check, ChevronDown, Copy, CopyPlus, Download, Plus, Trash2 } from 'luci
 import { useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
+import { HubScrollArea } from './HubScrollArea';
 import type { HubBusyState, InstalledPluginDto, ProfileDto } from './types';
 
 interface ProfilesPaneProps {
@@ -174,7 +174,7 @@ export function ProfilesPane({
         )}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1 space-y-2.5 p-4">
+      <HubScrollArea page="profiles" className="min-h-0 flex-1 space-y-2.5 p-4">
           {profiles.map((profile) => {
             const expanded = expandedGuid === profile.guid;
             const rowBusy = Boolean(
@@ -217,7 +217,7 @@ export function ProfilesPane({
               />
             );
           })}
-      </ScrollArea>
+      </HubScrollArea>
     </div>
   );
 }

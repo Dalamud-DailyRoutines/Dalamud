@@ -122,7 +122,11 @@ internal sealed class DalamudWebHubWindow : IDisposable
     }
 
     public void OpenInstaller(PluginInstallerOpenKind kind) =>
-        this.OpenNav(HubContracts.MapInstallerOpenKind(kind, this.currentNav.SearchText));
+        this.OpenNav(HubContracts.MapInstallerOpenKind(
+            kind,
+            this.currentNav.Section is HubContracts.SectionDiscover or HubContracts.SectionInstalled
+                ? this.currentNav.SearchText
+                : null));
 
     public void ToggleInstaller(PluginInstallerOpenKind kind)
     {
@@ -139,13 +143,14 @@ internal sealed class DalamudWebHubWindow : IDisposable
 
     public void OpenSettings(SettingsOpenKind? kind = null)
     {
+        var search = this.currentNav.Section == HubContracts.SectionSettings ? this.currentNav.SearchText : string.Empty;
         var nextNav = kind.HasValue ?
-                          HubContracts.MapSettingsOpenKind(kind.Value, this.currentNav.SearchText) :
+                          HubContracts.MapSettingsOpenKind(kind.Value, search) :
                           new HubContracts.HubNavState
                           (
                               HubContracts.SectionSettings,
                               "general",
-                              this.currentNav.SearchText
+                              search
                           );
         this.OpenNav(nextNav);
     }

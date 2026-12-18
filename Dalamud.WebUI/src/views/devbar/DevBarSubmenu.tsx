@@ -1,5 +1,6 @@
 import { Surface, cn, syncDalamudRegions } from '@dalamud-dr/ui';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
+import { MenuLayer } from '@/components/MenuLayer';
 import { MenuCheck } from './DevBarMenuContent';
 import { type FlyoutPos } from './DevBarTypes';
 
@@ -25,7 +26,7 @@ export function DevBarSubmenu({
   return (
     <AnimatePresence onExitComplete={() => syncDalamudRegions()}>
       {visible && pos && (
-        <motion.div
+        <MenuLayer
           key="logLevel-flyout"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -68,7 +69,7 @@ export function DevBarSubmenu({
               />
             ))}
           </Surface>
-        </motion.div>
+        </MenuLayer>
       )}
     </AnimatePresence>
   );

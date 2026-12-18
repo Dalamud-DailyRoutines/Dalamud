@@ -575,7 +575,6 @@
   let regionsRaf = 0;
   let lastRegionSig = '';
   let activeAnimCount = 0;
-  let animRaf = 0;
   let animSafetyTimer = 0;
 
   const getEffectiveOpacity = (el) => {
@@ -653,7 +652,9 @@
 
   const getClippedRect = (el) => {
     const raw = el.getBoundingClientRect();
-    if (!raw || raw.width < 1 || raw.height < 1) return null;
+    // Off-screen controls cannot participate in hit testing. Skip walking their clipping ancestors.
+    if (!raw || raw.width < 1 || raw.height < 1 ||
+        raw.bottom <= 0 || raw.right <= 0 || raw.top >= window.innerHeight || raw.left >= window.innerWidth) return null;
     let left = raw.left;
     let top = raw.top;
     let right = raw.right;
@@ -690,7 +691,6 @@
   };
 
   const collectRegions = () => {
-    regionsRaf = 0;
     if (!document.documentElement) return;
 
     const backdrop = [];
@@ -815,22 +815,20 @@
 
   const scheduleRegions = () => {
     if (regionsRaf) return;
-    regionsRaf = requestAnimationFrame(collectRegions);
-  };
-
-  const animTick = () => {
-    animRaf = 0;
-    collectRegions();
-    if (activeAnimCount > 0) {
-      animRaf = requestAnimationFrame(animTick);
-    }
+    // Motion updates, DOM observers and CSS animations share one frame callback.
+    // Keep ticking even when the region signature has not changed yet.
+    regionsRaf = requestAnimationFrame(() => {
+      regionsRaf = 0;
+      if (activeAnimCount > 0) scheduleRegions();
+      collectRegions();
+    });
   };
 
   const startAnimTracking = () => {
     activeAnimCount++;
     if (animSafetyTimer) clearTimeout(animSafetyTimer);
     animSafetyTimer = setTimeout(() => { activeAnimCount = 0; }, 2500);
-    if (!animRaf) animRaf = requestAnimationFrame(animTick);
+    scheduleRegions();
   };
 
   const stopAnimTracking = () => {

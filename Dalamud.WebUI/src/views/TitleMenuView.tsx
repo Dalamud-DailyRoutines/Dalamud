@@ -23,6 +23,9 @@ interface TitleMenuSnapshot {
 export function TitleMenuView({ messages }: { messages: UIMessages }) {
   const state = useDalamudChannel<TitleMenuSnapshot>('titlemenu.state');
   const [expanded, setExpanded] = useState(false);
+  // Hover previews the menu. The first click confirms that preview instead
+  // of immediately toggling it closed under the pointer.
+  const preview = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
   const t = messages.titlemenu;
 
@@ -38,7 +41,7 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
       setExpanded(false);
-    }, 150);
+    }, 70);
   };
 
   useEffect(() => {
@@ -49,6 +52,7 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         cancelPendingClose();
+        preview.current = false;
         setExpanded(false);
       }
     };
@@ -71,6 +75,7 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
         className="pointer-events-none flex w-[min(18rem,calc(100vw-1rem))] max-w-full flex-col items-stretch"
         onMouseEnter={() => {
           cancelPendingClose();
+          preview.current = !expanded;
           setExpanded(true);
         }}
       >
@@ -85,9 +90,11 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
           <button
             type="button"
             data-dalamud-interactive=""
-            onClick={() => {
+            aria-expanded={expanded}
+            onClick={(event) => {
               cancelPendingClose();
-              setExpanded((v) => !v);
+              if (!preview.current || event.detail === 0) setExpanded((v) => !v);
+              preview.current = false;
             }}
             className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg text-left"
           >
@@ -97,9 +104,9 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
                 <div className="flex items-center gap-2 text-sm font-bold text-[color:var(--ui-text)]">
                   <span className="shrink-0">{t.badgeTitle}</span>
                   {state ? (
-                    <Badge variant="outline" className="shrink-0 gap-0 text-xs">
-                      <span className="font-mono tabular-nums">{state.loadedPluginCount}</span>
-                      <span className="font-sans">{t.loadedLabel}</span>
+                    <Badge variant="outline" className="min-w-0 gap-0 text-xs" title={t.loadedLabel}>
+                      <span className="shrink-0 font-mono tabular-nums">{state.loadedPluginCount}</span>
+                      <span className="truncate font-sans">{t.loadedLabel}</span>
                     </Badge>
                   ) : (
                     <Skeleton className="h-4 w-16 rounded-full" />
@@ -127,9 +134,9 @@ export function TitleMenuView({ messages }: { messages: UIMessages }) {
           {expanded && (
             <motion.div
               data-dalamud-interactive=""
-              initial={{ opacity: 0, y: -4, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               transition={{ duration: 0.14 }}
               onUpdate={() => syncDalamudRegions()}
               onAnimationComplete={() => syncDalamudRegions()}

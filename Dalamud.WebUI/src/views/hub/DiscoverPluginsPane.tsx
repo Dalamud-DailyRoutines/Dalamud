@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Input,
-  ScrollArea,
   Skeleton,
   TogglePill,
   Tooltip,
@@ -14,9 +13,12 @@ import { PluginAvatar } from '@/components/PluginAvatar';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { formatDownloadCount } from '@/utils/format';
+import { HubScrollArea } from './HubScrollArea';
+import { PluginRowSlot } from './PluginRowSlot';
 import type { AvailablePluginDto, HubBusyState, HubPluginsSnapshot } from './types';
 
 interface DiscoverPluginsPaneProps {
+  options: ReturnType<typeof useDiscoverOptions>;
   messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
   searchText: string;
@@ -38,14 +40,7 @@ function formatUnixDate(ts: number): string {
   return `${y}-${m}-${day}`;
 }
 
-export function DiscoverPluginsPane({
-  messages,
-  snapshot,
-  searchText,
-  onSearchChange,
-  busyState,
-}: DiscoverPluginsPaneProps) {
-  const t = messages.hub.discover;
+export function useDiscoverOptions() {
   const [hideInstalled, setHideInstalled] = useState(false);
   const [showUnsupported, setShowUnsupported] = useState(false);
   const [groupByRepo, setGroupByRepo] = useState(false);
@@ -53,6 +48,36 @@ export function DiscoverPluginsPane({
   const [pageSize, setPageSize] = useState(PAGE_LIMIT);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+
+  return {
+    hideInstalled, setHideInstalled,
+    showUnsupported, setShowUnsupported,
+    groupByRepo, setGroupByRepo,
+    expandedKey, setExpandedKey,
+    pageSize, setPageSize,
+    collapsedGroups, setCollapsedGroups,
+    groupLimits, setGroupLimits,
+  };
+}
+
+export function DiscoverPluginsPane({
+  options,
+  messages,
+  snapshot,
+  searchText,
+  onSearchChange,
+  busyState,
+}: DiscoverPluginsPaneProps) {
+  const t = messages.hub.discover;
+  const {
+    hideInstalled, setHideInstalled,
+    showUnsupported, setShowUnsupported,
+    groupByRepo, setGroupByRepo,
+    expandedKey, setExpandedKey,
+    pageSize, setPageSize,
+    collapsedGroups, setCollapsedGroups,
+    groupLimits, setGroupLimits,
+  } = options;
 
   const available = snapshot?.available ?? [];
   const hasSearch = searchText.trim().length > 0;
@@ -158,7 +183,7 @@ export function DiscoverPluginsPane({
           </div>
         )}
 
-        <ScrollArea className="min-h-0 flex-1">
+        <HubScrollArea page={groupByRepo ? 'repos' : 'discover'} className="min-h-0 flex-1">
           {!snapshot || (filtered.length === 0 && showLoading) ? (
             <div className="divide-y divide-[color:var(--ui-border-subtle)]">
               {Array.from({ length: 5 }, (_, idx) => (
@@ -181,7 +206,7 @@ export function DiscoverPluginsPane({
             </div>
           ) : groupByRepo ? (
             <div className="divide-y divide-[color:var(--ui-border)]">
-              {groupedRepos.map((group) => {
+              {groupedRepos.map((group, groupIndex) => {
                 const collapsed = !hasSearch && Boolean(collapsedGroups[group.repoUrl]);
                 const limit = groupLimits[group.repoUrl] ?? GROUP_PAGE_LIMIT;
                 const groupItems = hasSearch ? group.items : group.items.slice(0, limit);
@@ -220,23 +245,30 @@ export function DiscoverPluginsPane({
 
                     {!collapsed && (
                       <div className="divide-y divide-[color:var(--ui-border-subtle)] border-t border-[color:var(--ui-border-subtle)]">
-                        {groupItems.map((plugin) => {
+                        {groupItems.map((plugin, index) => {
                           const key = `${plugin.repoUrl}::${plugin.internalName}`;
                           const rowBusy = Boolean(
                             busyState?.busy &&
                               (busyState.target === null || busyState.target === plugin.internalName),
                           );
                           return (
-                            <DiscoverPluginRow
+                            <PluginRowSlot
+                              iconUrl={plugin.iconUrl}
                               key={key}
-                              plugin={plugin}
-                              t={t}
-                              busy={rowBusy}
+                              initial={groupIndex === 0 && index < 8}
                               expanded={expandedKey === key}
-                              onToggleExpand={() =>
-                                setExpandedKey((cur) => (cur === key ? null : key))
-                              }
-                            />
+                              estimatedHeight={110}
+                            >
+                              <DiscoverPluginRow
+                                plugin={plugin}
+                                t={t}
+                                busy={rowBusy}
+                                expanded={expandedKey === key}
+                                onToggleExpand={() =>
+                                  setExpandedKey((cur) => (cur === key ? null : key))
+                                }
+                              />
+                            </PluginRowSlot>
                           );
                         })}
                         {!hasSearch && group.items.length > groupItems.length && (
@@ -263,20 +295,27 @@ export function DiscoverPluginsPane({
             </div>
           ) : (
             <div className="divide-y divide-[color:var(--ui-border-subtle)]">
-              {visible.map((plugin) => {
+              {visible.map((plugin, index) => {
                 const key = `${plugin.repoUrl}::${plugin.internalName}`;
                 const rowBusy = Boolean(
                   busyState?.busy && (busyState.target === null || busyState.target === plugin.internalName),
                 );
                 return (
-                  <DiscoverPluginRow
+                  <PluginRowSlot
+                    iconUrl={plugin.iconUrl}
                     key={key}
-                    plugin={plugin}
-                    t={t}
-                    busy={rowBusy}
+                    initial={index < 8}
                     expanded={expandedKey === key}
-                    onToggleExpand={() => setExpandedKey((cur) => (cur === key ? null : key))}
-                  />
+                    estimatedHeight={110}
+                  >
+                    <DiscoverPluginRow
+                      plugin={plugin}
+                      t={t}
+                      busy={rowBusy}
+                      expanded={expandedKey === key}
+                      onToggleExpand={() => setExpandedKey((cur) => (cur === key ? null : key))}
+                    />
+                  </PluginRowSlot>
                 );
               })}
               {filtered.length > visible.length && (
@@ -288,7 +327,7 @@ export function DiscoverPluginsPane({
               )}
             </div>
           )}
-        </ScrollArea>
+        </HubScrollArea>
       </div>
     </div>
   );

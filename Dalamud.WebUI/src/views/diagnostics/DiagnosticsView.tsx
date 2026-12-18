@@ -1,7 +1,6 @@
-import { SPRING_SNAPPY, Surface, WindowShell, cn, syncDalamudRegions } from '@dalamud-dr/ui';
+import { Surface, WindowShell, cn } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { Activity, Anchor, Clock, Flame, Gauge, Layers } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   SIDEBAR_BODY_GRID_CLASS,
@@ -122,10 +121,11 @@ export function DiagnosticsView({
               key={item.id}
               type="button"
               data-dalamud-interactive=""
+              aria-current={active ? 'page' : undefined}
               onClick={() => selectTab(item.id)}
               className={cn(
                 'relative flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl',
-                'px-3 py-2.5 text-left text-sm font-semibold transition-colors',
+                'px-3 py-2.5 text-left text-sm font-semibold active:bg-[color:var(--ui-accent-soft)]',
                 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--ui-accent)]',
                 active
                   ? 'text-white'
@@ -133,14 +133,7 @@ export function DiagnosticsView({
                       'hover:text-[color:var(--ui-text)]',
               )}
             >
-              {active && (
-                <motion.span
-                  layoutId="diag-nav-active-pill"
-                  transition={SPRING_SNAPPY}
-                  onAnimationComplete={syncDalamudRegions}
-                  className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
-                />
-              )}
+              {active && <span className={SIDEBAR_NAV_ACTIVE_PILL_CLASS} />}
               <Icon className="relative z-10 size-4 shrink-0" />
               <span className="relative z-10 truncate">{item.label}</span>
             </button>

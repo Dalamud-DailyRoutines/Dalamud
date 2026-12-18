@@ -1,5 +1,5 @@
 import { type SelectOption, Switch } from '@dalamud-dr/ui';
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { NumericSlider, type NumericSliderProps } from '@/components/NumericSlider';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
@@ -135,6 +135,19 @@ export function ToggleRow({
   onToggle: (next: boolean) => void;
   disabled?: boolean;
 }) {
+  // The host applies patches on the next framework tick. A second click before
+  // the snapshot arrives must toggle the displayed value, not send the first patch again.
+  const [pending, setPending] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (pending === null) return;
+    if (pending === value) {
+      setPending(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setPending(null), 1000);
+    return () => window.clearTimeout(timer);
+  }, [pending, value]);
+
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <div className="min-w-0 flex-1 space-y-1">
@@ -145,9 +158,12 @@ export function ToggleRow({
       </div>
       <Switch
         disabled={disabled}
-        checked={value}
+        checked={pending ?? value}
         aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
-        onCheckedChange={onToggle}
+        onCheckedChange={(next) => {
+          setPending(next);
+          onToggle(next);
+        }}
       />
     </div>
   );

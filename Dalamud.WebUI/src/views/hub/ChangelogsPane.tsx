@@ -1,6 +1,7 @@
-import { Input, ScrollArea, Skeleton } from '@dalamud-dr/ui';
+import { Input, Skeleton } from '@dalamud-dr/ui';
 import { useMemo, useState } from 'react';
 import { type UIMessages } from '@/i18n/messages';
+import { HubScrollArea } from './HubScrollArea';
 import type { HubPluginsSnapshot } from './types';
 
 interface ChangelogsPaneProps {
@@ -41,7 +42,7 @@ export function ChangelogsPane({ messages, snapshot }: ChangelogsPaneProps) {
           className="h-9 text-sm"
         />
       </div>
-      <ScrollArea className="min-h-0 flex-1">
+      <HubScrollArea page="changelogs" className="min-h-0 flex-1">
         {!snapshot ? (
           <div className="divide-y divide-[color:var(--ui-border-subtle)]">
             {Array.from({ length: 4 }, (_, idx) => (
@@ -91,7 +92,7 @@ export function ChangelogsPane({ messages, snapshot }: ChangelogsPaneProps) {
             })}
           </div>
         )}
-      </ScrollArea>
+      </HubScrollArea>
     </div>
   );
 }

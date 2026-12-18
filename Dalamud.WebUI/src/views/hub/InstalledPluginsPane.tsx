@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Input,
-  ScrollArea,
   SegmentedControl,
   Skeleton,
   Switch,
@@ -24,10 +23,12 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PluginAvatar } from '@/components/PluginAvatar';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
+import { HubScrollArea } from './HubScrollArea';
+import { PluginRowSlot } from './PluginRowSlot';
 import type { HubBusyState, HubPluginsSnapshot, InstalledPluginDto } from './types';
 
 export type InstalledFilterKind = 'all' | 'enabled' | 'disabled' | 'updatable' | 'dev' | 'favorites';
@@ -35,30 +36,34 @@ export type InstalledFilterKind = 'all' | 'enabled' | 'disabled' | 'updatable' |
 interface InstalledPluginsPaneProps {
   messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
-  initialSubTab: string;
+  expandedId: string | null;
+  setExpandedId: (id: string | null) => void;
+  filter: InstalledFilterKind;
+  setFilter: (filter: InstalledFilterKind) => void;
   searchText: string;
   onSearchChange: (text: string) => void;
   busyState: HubBusyState | undefined;
 }
 
+export function compareInstalledPlugins(a: InstalledPluginDto, b: InstalledPluginDto) {
+  if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+  if (a.hasUpdate !== b.hasUpdate) return a.hasUpdate ? -1 : 1;
+  return a.name.localeCompare(b.name);
+}
+
 export function InstalledPluginsPane({
   messages,
   snapshot,
-  initialSubTab,
+  expandedId,
+  setExpandedId,
+  filter,
+  setFilter,
   searchText,
   onSearchChange,
   busyState,
 }: InstalledPluginsPaneProps) {
   const t = messages.hub.installed;
-  const [filter, setFilter] = useState<InstalledFilterKind>(
-    initialSubTab === 'updatable' ? 'updatable' : 'all',
-  );
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmUninstallId, setConfirmUninstallId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFilter(initialSubTab === 'updatable' ? 'updatable' : 'all');
-  }, [initialSubTab]);
 
   const installed = snapshot?.installed ?? [];
   const updatableCount = snapshot?.updatableCount ?? 0;
@@ -82,11 +87,7 @@ export function InstalledPluginsPane({
           p.tags.some((tag) => tag.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => {
-        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-        if (a.hasUpdate !== b.hasUpdate) return a.hasUpdate ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
+      .sort(compareInstalledPlugins);
   }, [installed, filter, searchText]);
 
   const counts = useMemo(() => {
@@ -154,7 +155,7 @@ export function InstalledPluginsPane({
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <HubScrollArea page={`installed/${filter}`} className="min-h-0 flex-1">
         {!snapshot ? (
           <div className="divide-y divide-[color:var(--ui-border-subtle)]">
             {Array.from({ length: 5 }, (_, idx) => (
@@ -177,29 +178,36 @@ export function InstalledPluginsPane({
           </div>
         ) : (
           <div className="divide-y divide-[color:var(--ui-border-subtle)]">
-            {filtered.map((plugin) => {
+            {filtered.map((plugin, index) => {
               const rowBusy = Boolean(
                 busyState?.busy && (busyState.target === null || busyState.target === plugin.workingId),
               );
               return (
-                <InstalledPluginRow
+                <PluginRowSlot
+                  iconUrl={plugin.iconUrl}
                   key={plugin.workingId}
-                  plugin={plugin}
-                  t={t}
-                  busy={rowBusy}
+                  initial={index < 8}
                   expanded={expandedId === plugin.workingId}
-                  confirmingUninstall={confirmUninstallId === plugin.workingId}
-                  onToggleExpand={() => {
-                    setConfirmUninstallId(null);
-                    setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId));
-                  }}
-                  onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
-                />
+                  estimatedHeight={plugin.hasUpdate || plugin.hasMainUi || plugin.hasConfigUi ? 128 : 92}
+                >
+                  <InstalledPluginRow
+                    plugin={plugin}
+                    t={t}
+                    busy={rowBusy}
+                    expanded={expandedId === plugin.workingId}
+                    confirmingUninstall={confirmUninstallId === plugin.workingId}
+                    onToggleExpand={() => {
+                      setConfirmUninstallId(null);
+                      setExpandedId(expandedId === plugin.workingId ? null : plugin.workingId);
+                    }}
+                    onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
+                  />
+                </PluginRowSlot>
               );
             })}
           </div>
         )}
-      </ScrollArea>
+      </HubScrollArea>
     </div>
   );
 }

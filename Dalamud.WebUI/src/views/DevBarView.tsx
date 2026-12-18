@@ -1,8 +1,9 @@
 import { Badge, Button, ScrollArea, Skeleton, Surface, Tooltip, cn, syncDalamudRegions } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import { ChevronDown, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { MenuLayer } from '@/components/MenuLayer';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { DevBarMenuContent } from './devbar/DevBarMenuContent';
@@ -242,7 +243,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
 
       <AnimatePresence onExitComplete={() => syncDalamudRegions()}>
         {openMenu && state && (
-          <motion.div
+          <MenuLayer
             ref={dropdownRef}
             key={openMenu}
             initial={{ opacity: 0 }}
@@ -295,7 +296,7 @@ export function DevBarView({ messages }: { messages: UIMessages }) {
                 />
               </ScrollArea>
             </Surface>
-          </motion.div>
+          </MenuLayer>
         )}
       </AnimatePresence>
 

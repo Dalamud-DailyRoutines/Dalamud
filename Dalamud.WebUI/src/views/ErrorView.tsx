@@ -75,7 +75,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
         className="col-span-12 flex min-h-0 flex-col overflow-hidden rounded-none border-0 bg-[color:var(--ui-surface-gaussian)]"
       >
         {errors.length > 1 && (
-          <div className="shrink-0 border-b border-[color:var(--ui-border-subtle)] px-4 py-2.5">
+          <div className="shrink-0 border-b border-[color:var(--ui-border-subtle)] px-4 py-1 sm:py-2">
             {errors.length <= 4 ? (
               <SegmentedControl
                 size="sm"
@@ -86,7 +86,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
                   badge: err.count,
                 }))}
                 onValueChange={setSelectedKey}
-                className="max-w-full flex-wrap"
+                className="max-w-full overflow-x-auto"
               />
             ) : (
               <Select
@@ -115,12 +115,12 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
           </div>
         ) : (
           <>
-            <div className="shrink-0 border-b border-rose-500/30 bg-rose-500/8 px-4 py-3">
+            <div className="shrink-0 border-b border-rose-500/30 bg-rose-500/8 px-4 py-1.5 sm:py-3">
               <div className="flex flex-wrap items-start justify-between gap-2.5">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <AlertOctagon className="size-5 shrink-0 text-rose-600 dark:text-rose-400" />
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-sm font-bold text-rose-600 dark:text-rose-400">
+                    <div className="truncate text-sm font-bold text-rose-600 dark:text-rose-400" title={active.message}>
                       {active.message || t.subtitle}
                     </div>
                     <div className="truncate font-mono text-xs text-[color:var(--ui-text)]">
@@ -145,7 +145,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
               </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-1 sm:py-2">
               <div
                 className={
                   'mb-2 flex shrink-0 items-center justify-between text-xs ' +
@@ -168,7 +168,7 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
               <ScrollArea
                 className={
                   'min-h-0 flex-1 rounded-lg border border-[color:var(--ui-border)] ' +
-                  'bg-[color:var(--ui-surface-control)] p-3'
+                  'bg-[color:var(--ui-surface-control)] px-3 py-1 sm:py-2'
                 }
               >
                 <pre
@@ -183,38 +183,50 @@ export function ErrorView({ messages }: { messages: UIMessages }) {
               </ScrollArea>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[color:var(--ui-border-subtle)] px-4 py-2.5 pr-8">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[color:var(--ui-border-subtle)] px-3 py-1.5 pr-6">
               <div className="flex min-w-0 items-center gap-2">
                 <Button
                   variant="pillBlue"
                   size="sm"
+                  aria-label={t.retry}
+                  title={t.retry}
                   onClick={() => void invokeSafe('error.retry', { pluginKey: active.pluginKey })}
                 >
-                  <RotateCcw className="size-3.5" />
+                  <RotateCcw className="hidden size-3.5 md:block" />
                   <span>{t.retry}</span>
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
+                  aria-label={t.reload}
+                  title={t.reload}
                   onClick={() => void invokeSafe('error.reload', { pluginKey: active.pluginKey })}
                 >
-                  <RefreshCw className="size-3.5" />
+                  <RefreshCw className="hidden size-3.5 md:block" />
                   <span>{t.reload}</span>
                 </Button>
                 {active.canUnload && (
                   <Button
                     variant="destructive"
                     size="sm"
+                    aria-label={t.disable}
+                    title={t.disable}
                     onClick={() => void invokeSafe('error.unload', { pluginKey: active.pluginKey })}
                   >
-                    <PowerOff className="size-3.5" />
+                    <PowerOff className="hidden size-3.5 md:block" />
                     <span>{t.disable}</span>
                   </Button>
                 )}
               </div>
-              <Button variant="ghost" size="sm" onClick={() => void invokeSafe('error.openLog')}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={t.openLog}
+                title={t.openLog}
+                onClick={() => void invokeSafe('error.openLog')}
+              >
                 <Terminal className="size-3.5" />
-                <span>{t.openLog}</span>
+                <span className="hidden md:inline">{t.openLog}</span>
               </Button>
             </div>
           </>

@@ -1,6 +1,6 @@
-import { Input, ScrollArea, SegmentedControl, Skeleton } from '@dalamud-dr/ui';
-import { useEffect, useState } from 'react';
+import { Input, SegmentedControl, Skeleton } from '@dalamud-dr/ui';
 import { type UIMessages } from '@/i18n/messages';
+import { HubScrollArea } from './HubScrollArea';
 import type { HubSettingsSnapshot, InstalledPluginDto } from './types';
 import { DtrSettingsTab, hasDtrSearchMatch } from './settings/DtrSettingsTab';
 import { ExperimentalSettingsTab, hasExperimentalSearchMatch } from './settings/ExperimentalSettingsTab';
@@ -14,7 +14,8 @@ interface SettingsPaneProps {
   installed: readonly InstalledPluginDto[];
   messages: UIMessages;
   settings: HubSettingsSnapshot | undefined;
-  initialSubTab: string;
+  subTab: SettingsSubTab;
+  setSubTab: (tab: SettingsSubTab) => void;
   searchText: string;
   onSearchChange: (text: string) => void;
 }
@@ -27,27 +28,20 @@ const VALID_SUB_TABS: readonly SettingsSubTab[] = [
   'experimental',
 ];
 
+export function isSettingsTab(tab: string): tab is SettingsSubTab {
+  return VALID_SUB_TABS.includes(tab as SettingsSubTab);
+}
+
 export function SettingsPane({
   installed,
   messages,
   settings,
-  initialSubTab,
+  subTab,
+  setSubTab,
   searchText,
   onSearchChange,
 }: SettingsPaneProps) {
   const t = messages.hub.settings;
-  const [subTab, setSubTab] = useState<SettingsSubTab>(
-    VALID_SUB_TABS.includes(initialSubTab as SettingsSubTab)
-      ? (initialSubTab as SettingsSubTab)
-      : 'general',
-  );
-
-  useEffect(() => {
-    if (VALID_SUB_TABS.includes(initialSubTab as SettingsSubTab)) {
-      setSubTab(initialSubTab as SettingsSubTab);
-    }
-  }, [initialSubTab]);
-
   if (!settings) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -120,7 +114,7 @@ export function SettingsPane({
         )}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1 space-y-5 p-4 text-sm">
+      <HubScrollArea page={isSearching ? 'settings-search' : subTab} className="min-h-0 flex-1 space-y-5 p-4 text-sm">
           {!hasAnySearchMatch ? (
             <div className="flex h-40 items-center justify-center text-sm text-[color:var(--ui-text-muted)]">
               {t.noSearchResults}
@@ -170,7 +164,7 @@ export function SettingsPane({
               )}
             </>
           )}
-        </ScrollArea>
+        </HubScrollArea>
     </div>
   );
 }

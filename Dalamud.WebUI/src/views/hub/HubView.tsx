@@ -1,4 +1,4 @@
-import { Badge, Button, SPRING_SNAPPY, Surface, WindowShell, cn, syncDalamudRegions } from '@dalamud-dr/ui';
+import { Badge, Button, Surface, WindowShell, cn } from '@dalamud-dr/ui';
 import { useDalamudChannel } from '@dalamud-dr/webview/react';
 import {
   AlertTriangle,
@@ -11,9 +11,8 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { clearFailedAvatarCache } from '@/components/PluginAvatar';
+import { clearFailedAvatarCache, prefetchIcon } from '@/components/pluginIcons';
 import {
   SIDEBAR_BODY_GRID_CLASS,
   SIDEBAR_MAIN_CLASS,
@@ -26,10 +25,11 @@ import { invokeSafe } from '@/utils/bridge';
 import { decodeJsonStream } from '@/utils/stream';
 import { AboutPane } from './AboutPane';
 import { ChangelogsPane } from './ChangelogsPane';
-import { DiscoverPluginsPane } from './DiscoverPluginsPane';
-import { InstalledPluginsPane } from './InstalledPluginsPane';
+import { DiscoverPluginsPane, useDiscoverOptions } from './DiscoverPluginsPane';
+import { HubScrollPositions } from './HubScrollArea';
+import { InstalledPluginsPane, compareInstalledPlugins, type InstalledFilterKind } from './InstalledPluginsPane';
 import { ProfilesPane } from './ProfilesPane';
-import { SettingsPane } from './SettingsPane';
+import { SettingsPane, isSettingsTab, type SettingsSubTab } from './SettingsPane';
 import type {
   HubAboutSnapshot,
   HubBusyState,
@@ -38,6 +38,8 @@ import type {
   HubSection,
   HubSettingsSnapshot,
 } from './types';
+
+const isPluginList = (section: HubSection) => section === 'installed' || section === 'discover';
 
 interface HubViewProps {
   messages: UIMessages;
@@ -55,21 +57,47 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
   const busy = useDalamudChannel<HubBusyState>('hub.busy');
 
   const [section, setSection] = useState<HubSection>(initialRouteSection ?? 'installed');
-  const [subTab, setSubTab] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<InstalledFilterKind>('all');
+  const [settingsTab, setSettingsTab] = useState<SettingsSubTab>('general');
+  const [positions] = useState(() => new Map<string, number>());
+  const discoverOptions = useDiscoverOptions();
   const [searchText, setSearchText] = useState('');
 
   useEffect(() => {
     if (!nav) return;
     setSection(nav.section);
-    setSubTab(nav.subTab);
+    if (nav.section === 'settings' && isSettingsTab(nav.subTab)) setSettingsTab(nav.subTab);
+    if (nav.section === 'installed' && (nav.subTab === 'updatable' || nav.subTab === 'all')) {
+      setFilter(nav.subTab);
+    }
     if (nav.searchText !== undefined) {
       setSearchText(nav.searchText);
     }
   }, [nav]);
 
+  // Warm just the first screen of the other plugin tab once this one has painted.
+  useEffect(() => {
+    if (!plugins || !isPluginList(section) || searchText) return;
+    let cancel: Array<(() => void) | undefined> = [];
+    const timer = window.setTimeout(() => {
+      const other = section === 'installed'
+        ? plugins.available.filter((p) => p.isSupported).sort((a, b) => a.name.localeCompare(b.name))
+        : [...plugins.installed].sort(compareInstalledPlugins);
+      cancel = other.slice(0, 6).map((plugin) => prefetchIcon(plugin.iconUrl));
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      for (const release of cancel) release?.();
+    };
+  }, [plugins, section, searchText]);
+
   const selectSection = (next: HubSection) => {
+    const keepSearch = next === section || (isPluginList(section) && isPluginList(next));
+    const query = keepSearch ? searchText : '';
     setSection(next);
-    void invokeSafe('hub.nav.set', { section: next, subTab: '', searchText });
+    setSearchText(query);
+    void invokeSafe('hub.nav.set', { section: next, subTab: '', searchText: query });
   };
 
   const t = messages.hub;
@@ -146,26 +174,21 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
               key={item.id}
               type="button"
               data-dalamud-interactive=""
+              title={item.label}
+              aria-current={active ? 'page' : undefined}
               onClick={() => selectSection(item.id)}
               className={cn(
                 'relative flex shrink-0 cursor-pointer items-center justify-between gap-2',
-                'rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors',
+                'rounded-xl px-1.5 py-2.5 text-sm font-semibold active:bg-[color:var(--ui-accent-soft)] xl:px-3',
                 active
                   ? 'text-white'
                   : 'text-[color:var(--ui-text-muted)] hover:bg-[color:var(--ui-surface-card-hover)] ' +
                       'hover:text-[color:var(--ui-text)]',
               )}
             >
-              {active && (
-                <motion.span
-                  layoutId="hub-nav-active-pill"
-                  transition={SPRING_SNAPPY}
-                  onAnimationComplete={syncDalamudRegions}
-                  className={SIDEBAR_NAV_ACTIVE_PILL_CLASS}
-                />
-              )}
+              {active && <span className={SIDEBAR_NAV_ACTIVE_PILL_CLASS} />}
               <span className="relative z-10 flex items-center gap-2.5 truncate">
-                <Icon className="size-4 shrink-0" />
+                <Icon className="hidden size-4 shrink-0 xl:block" />
                 <span className="truncate">{item.label}</span>
               </span>
               {item.badge !== undefined && item.badge > 0 && (
@@ -215,49 +238,56 @@ export function HubView({ messages, initialRouteSection }: HubViewProps) {
             )}
           </div>
         )}
-        {section === 'installed' && (
-          <InstalledPluginsPane
-            messages={messages}
-            snapshot={plugins}
-            initialSubTab={subTab}
-            searchText={searchText}
-            onSearchChange={setSearchText}
-            busyState={busy}
-          />
-        )}
-        {section === 'discover' && (
-          <DiscoverPluginsPane
-            messages={messages}
-            snapshot={plugins}
-            searchText={searchText}
-            onSearchChange={setSearchText}
-            busyState={busy}
-          />
-        )}
-        {section === 'profiles' && (
-          <ProfilesPane
-            messages={messages}
-            snapshotReady={Boolean(plugins && settings)}
-            profilesEnabled={settings?.plugins.profilesEnabled ?? false}
-            profiles={plugins?.profiles ?? []}
-            installedPlugins={plugins?.installed ?? []}
-            busyState={busy}
-          />
-        )}
-        {section === 'changelogs' && (
-          <ChangelogsPane messages={messages} snapshot={plugins} />
-        )}
-        {section === 'settings' && (
-          <SettingsPane
-            installed={plugins?.installed ?? []}
-            messages={messages}
-            settings={settings}
-            initialSubTab={subTab}
-            searchText={searchText}
-            onSearchChange={setSearchText}
-          />
-        )}
-        {section === 'about' && <AboutPane messages={messages} about={about} />}
+        <HubScrollPositions.Provider value={positions}>
+          {section === 'installed' && (
+            <InstalledPluginsPane
+              messages={messages}
+              snapshot={plugins}
+              expandedId={expandedId}
+              setExpandedId={setExpandedId}
+              filter={filter}
+              setFilter={setFilter}
+              searchText={searchText}
+              onSearchChange={setSearchText}
+              busyState={busy}
+            />
+          )}
+          {section === 'discover' && (
+            <DiscoverPluginsPane
+              options={discoverOptions}
+              messages={messages}
+              snapshot={plugins}
+              searchText={searchText}
+              onSearchChange={setSearchText}
+              busyState={busy}
+            />
+          )}
+          {section === 'profiles' && (
+            <ProfilesPane
+              messages={messages}
+              snapshotReady={Boolean(plugins && settings)}
+              profilesEnabled={settings?.plugins.profilesEnabled ?? false}
+              profiles={plugins?.profiles ?? []}
+              installedPlugins={plugins?.installed ?? []}
+              busyState={busy}
+            />
+          )}
+          {section === 'changelogs' && (
+            <ChangelogsPane messages={messages} snapshot={plugins} />
+          )}
+          {section === 'settings' && (
+            <SettingsPane
+              installed={plugins?.installed ?? []}
+              messages={messages}
+              settings={settings}
+              subTab={settingsTab}
+              setSubTab={setSettingsTab}
+              searchText={searchText}
+              onSearchChange={setSearchText}
+            />
+          )}
+          {section === 'about' && <AboutPane messages={messages} about={about} />}
+        </HubScrollPositions.Provider>
       </Surface>
       <WindowResizeHandle hint={messages.shell.resizeHint} />
     </WindowShell>
