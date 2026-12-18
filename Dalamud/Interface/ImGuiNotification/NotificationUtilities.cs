@@ -1,7 +1,6 @@
 using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
 using Dalamud.Interface.Internal.Windows;
@@ -39,38 +38,45 @@ public static class NotificationUtilities
     /// <param name="fontHandle">The font handle to use.</param>
     /// <param name="color">The foreground color.</param>
     /// <returns><c>true</c> if anything has been drawn.</returns>
-    internal static unsafe bool DrawIconFrom(
-        Vector2 minCoord,
-        Vector2 maxCoord,
-        char c,
+    internal static unsafe bool DrawIconFrom
+    (
+        Vector2     minCoord,
+        Vector2     maxCoord,
+        char        c,
         IFontHandle fontHandle,
-        Vector4 color)
+        Vector4     color
+    )
     {
         if (c is '\0' or char.MaxValue)
             return false;
 
         var smallerDim = Math.Max(maxCoord.Y - minCoord.Y, maxCoord.X - minCoord.X);
+
         using (fontHandle.Push())
         {
-            var font = ImGui.GetFont();
+            var font     = ImGui.GetFont();
             var glyphPtr = (ImGuiHelpers.ImFontGlyphReal*)font.FindGlyphNoFallback(c);
             if (glyphPtr is null)
                 return false;
 
-            ref readonly var glyph = ref *glyphPtr;
-            var size = glyph.XY1 - glyph.XY0;
-            var smallerSizeDim = Math.Min(size.X, size.Y);
-            var scale = smallerSizeDim > smallerDim ? smallerDim / smallerSizeDim : 1f;
+            ref readonly var glyph          = ref *glyphPtr;
+            var              size           = glyph.XY1 - glyph.XY0;
+            var              smallerSizeDim = Math.Min(size.X, size.Y);
+            var scale = smallerSizeDim > smallerDim ?
+                            smallerDim / smallerSizeDim :
+                            1f;
             size *= scale;
             var pos = ((minCoord + maxCoord) - size) / 2;
             pos += ImGui.GetWindowPos();
-            ImGui.GetWindowDrawList().AddImage(
+            ImGui.GetWindowDrawList().AddImage
+            (
                 font.ContainerAtlas.Textures[glyph.TextureIndex].TexID,
                 pos,
                 pos + size,
                 glyph.UV0,
                 glyph.UV1,
-                ImGui.GetColorU32(color with { W = color.W * ImGui.GetStyle().Alpha }));
+                ImGui.GetColorU32(color with { W = color.W * ImGui.GetStyle().Alpha })
+            );
         }
 
         return true;
@@ -98,10 +104,11 @@ public static class NotificationUtilities
     {
         if (texture is null)
             return false;
+
         try
         {
             var handle = texture.Handle;
-            var size = texture.Size;
+            var size   = texture.Size;
             if (size.X > maxCoord.X - minCoord.X)
                 size *= (maxCoord.X - minCoord.X) / size.X;
             if (size.Y > maxCoord.Y - minCoord.Y)
@@ -127,11 +134,14 @@ public static class NotificationUtilities
         if (plugin is null)
             return false;
 
-        if (!Service<PluginImageCache>.Get().TryGetIcon(
+        if (!Service<PluginImageCache>.Get().TryGetIcon
+            (
                 plugin,
                 plugin.Manifest,
-                plugin.IsThirdParty,
-                out var texture, out _) || texture is null)
+                out var texture,
+                out _
+            ) ||
+            texture is null)
         {
             texture = dam.GetDalamudTextureWrap(DalamudAsset.DefaultIcon);
         }
@@ -144,7 +154,7 @@ public static class NotificationUtilities
     /// <param name="maxCoord">The coordinates of the bottom right of the icon area.</param>
     internal static void DrawIconFromDalamudLogo(Vector2 minCoord, Vector2 maxCoord)
     {
-        var dam = Service<DalamudAssetManager>.Get();
+        var dam     = Service<DalamudAssetManager>.Get();
         var texture = dam.GetDalamudTextureWrap(DalamudAsset.LogoSmall);
         DrawIconFrom(minCoord, maxCoord, texture);
     }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Dalamud.Interface.WebView.Protocol;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 using static TerraFX.Interop.DirectX.D3D_DRIVER_TYPE;
@@ -24,14 +25,23 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
     private const int ShrinkThreshold = 512;
     private const int MaxDimension    = 4096;
 
-    private readonly Lock                                 gpuLock  = new();
-    private readonly Dictionary<string, SurfaceSwapChain> surfaces = new(StringComparer.Ordinal);
+    private readonly Lock                      gpuLock = new();
+    private readonly HashSet<SurfaceSwapChain> surfaces = new();
+    private readonly AutoResetEvent            completion = new(false);
+    private readonly Thread                    presenter;
 
-    private ComPtr<ID3D11Device>        device;
-    private ComPtr<ID3D11Device1>       device1;
-    private ComPtr<ID3D11DeviceContext> context;
-    private ComPtr<ID3D11Query>         copyFenceQuery;
-    private bool                        disposed;
+    private ComPtr<ID3D11Device>         device;
+    private ComPtr<ID3D11Device1>        device1;
+    private ComPtr<ID3D11DeviceContext>  context;
+    private ComPtr<ID3D11DeviceContext4> context4;
+    private ComPtr<ID3D11Fence>          copyFence;
+    private ulong                        copyFenceValue;
+    private bool                         disposed;
+
+    private int    copyWaitCount;
+    private int    lateCopies;
+    private double copyWaitMaxMs;
+    private long   copyWaitWindowStart = Stopwatch.GetTimestamp();
 
     /// <summary>
     /// Initializes the D3D11 hardware device and immediate context.
@@ -62,333 +72,259 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         );
         Marshal.ThrowExceptionForHR(hr);
 
-        var iidDev1 = typeof(ID3D11Device1).GUID;
-        var hr1     = this.device.Get()->QueryInterface(&iidDev1, (void**)this.device1.GetAddressOf());
-        var qDesc = new D3D11_QUERY_DESC
-        {
-            Query     = D3D11_QUERY.D3D11_QUERY_EVENT,
-            MiscFlags = 0
-        };
-        var qHr = this.device.Get()->CreateQuery(&qDesc, this.copyFenceQuery.GetAddressOf());
-        Program.Log
-        (
-            $"d3d11.init ok level={chosenLevel} device1Hr=0x{hr1.Value:X8} " +
-            $"hasDevice1={this.device1.Get() != null} queryHr=0x{qHr.Value:X8}"
-        );
+        var iidDev1  = typeof(ID3D11Device1).GUID;
+        var hr1      = this.device.Get()->QueryInterface(&iidDev1, (void**)this.device1.GetAddressOf());
+        var hasFence = this.TryCreateCopyFence();
+        Program.Log($"d3d11.init ok level={chosenLevel} device1Hr=0x{hr1.Value:X8} hasDevice1={this.device1.Get() != null} fence={hasFence}");
+        this.presenter = new Thread(this.PresentCompletedFrames) { IsBackground = true, Name = "WebView GPU completion" };
+        this.presenter.Start();
     }
 
-    /// <summary>
-    /// Ensures a double-buffered shared texture pair exists for the requested surface dimensions.
-    /// </summary>
-    public bool EnsureSurfaceSlots
-    (
-        string   surfaceId,
-        int      width,
-        int      height,
-        out nint handle0,
-        out nint handle1,
-        out bool handlesChanged
-    )
+    // Both CEF inputs are borrowed only for this callback. Submit and flush the copy here.
+    // The presenter only observes our own fence/query and the destination textures.
+    public void SubmitFrame(SurfaceSwapChain chain, nint source, int width, int height, bool accelerated)
     {
-        handle0        = 0;
-        handle1        = 0;
-        handlesChanged = false;
-        if (this.disposed || width <= 0 || height <= 0)
-            return false;
+        if (source == 0 || width <= 0 || height <= 0)
+            return;
 
+        var start = Stopwatch.GetTimestamp();
         lock (this.gpuLock)
         {
-            if (this.disposed || this.device.Get() == null)
-                return false;
+            if (this.disposed || chain.Closed)
+                return;
 
-            if (!this.surfaces.TryGetValue(surfaceId, out var chain))
+            if (chain.Pending)
             {
-                chain                    = new SurfaceSwapChain();
-                this.surfaces[surfaceId] = chain;
+                // Never overwrite an unpublished slot. CEF may not paint a static page again.
+                chain.Repaint = true;
+                return;
             }
 
-            if (chain.AllocWidth >= width && chain.AllocHeight >= height && chain.Handle0 != 0 && chain.Handle1 != 0)
-            {
-                handle0 = chain.Handle0;
-                handle1 = chain.Handle1;
-                return true;
-            }
-
-            var neededW = AlignBucket(width);
-            var neededH = AlignBucket(height);
-            chain.Release();
-            if (!this.CreateSharedTexturePair(neededW, neededH, chain))
-                return false;
-
-            handle0        = chain.Handle0;
-            handle1        = chain.Handle1;
-            handlesChanged = true;
-            return true;
-        }
-    }
-
-    /// <summary>
-    /// Performs a GPU-to-GPU sub-rect copy from CEF's accelerated handle into the next swap slot.
-    /// </summary>
-    public bool CopyAcceleratedFrame
-    (
-        string     surfaceId,
-        nint       cefSharedHandle,
-        int        width,
-        int        height,
-        out int    slotIndex,
-        out nint   handle0,
-        out nint   handle1,
-        out int    allocW,
-        out int    allocH,
-        out int    validW,
-        out int    validH,
-        out bool   handlesChanged,
-        out double copyMs
-    )
-    {
-        slotIndex      = 0;
-        handle0        = 0;
-        handle1        = 0;
-        allocW         = 0;
-        allocH         = 0;
-        validW         = 0;
-        validH         = 0;
-        handlesChanged = false;
-        copyMs         = 0.0;
-
-        if (this.disposed || cefSharedHandle == 0 || width <= 0 || height <= 0)
-            return false;
-
-        var startTs = Stopwatch.GetTimestamp();
-
-        lock (this.gpuLock)
-        {
-            if (this.disposed || this.device.Get() == null || this.context.Get() == null)
-                return false;
-
+            this.surfaces.Add(chain);
             using var srcTex = default(ComPtr<ID3D11Texture2D>);
-            if (!this.TryOpenCefSharedTexture(cefSharedHandle, srcTex.GetAddressOf()))
-                return false;
-
-            D3D11_TEXTURE2D_DESC srcDesc;
-            srcTex.Get()->GetDesc(&srcDesc);
-            var texW = Math.Clamp((int)srcDesc.Width,  1, MaxDimension);
-            var texH = Math.Clamp((int)srcDesc.Height, 1, MaxDimension);
-
-            if (!this.EnsureSurfaceSlotsLocked(surfaceId, texW, texH, out var chain, out handlesChanged))
-                return false;
-
-            var slot = chain.NextSlot;
-            var dstTex = slot == 1 ?
-                             chain.Tex1.Get() :
-                             chain.Tex0.Get();
-            if (dstTex == null)
-                return false;
-
-            var srcBox = new D3D11_BOX
+            var rowPitch = (uint)width * 4;
+            if (accelerated)
             {
-                left   = 0,
-                top    = 0,
-                front  = 0,
-                right  = (uint)texW,
-                bottom = (uint)texH,
-                back   = 1
-            };
-            this.context.Get()->CopySubresourceRegion
-            (
-                (ID3D11Resource*)dstTex,
-                0,
-                0,
-                0,
-                0,
-                (ID3D11Resource*)srcTex.Get(),
-                0,
-                &srcBox
-            );
-            if (!this.WaitForCopyCompletion())
-                return false;
+                if (!this.TryOpenCefSharedTexture(source, srcTex.GetAddressOf()))
+                    return;
 
-            chain.NextSlot = slot == 0 ?
-                                 1 :
-                                 0;
-            slotIndex = slot;
-            handle0   = chain.Handle0;
-            handle1   = chain.Handle1;
-            allocW    = chain.AllocWidth;
-            allocH    = chain.AllocHeight;
-            validW    = texW;
-            validH    = texH;
-            copyMs    = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-            return true;
-        }
-    }
+                D3D11_TEXTURE2D_DESC desc;
+                srcTex.Get()->GetDesc(&desc);
+                width = (int)desc.Width;
+                height = (int)desc.Height;
+            }
 
-    /// <summary>
-    /// Fallback software buffer upload via UpdateSubresource when OnAcceleratedPaint is unavailable.
-    /// </summary>
-    public bool UploadSoftwareFrame
-    (
-        string     surfaceId,
-        nint       bgraPtr,
-        int        width,
-        int        height,
-        out int    slotIndex,
-        out nint   handle0,
-        out nint   handle1,
-        out int    allocW,
-        out int    allocH,
-        out bool   handlesChanged,
-        out double copyMs
-    )
-    {
-        slotIndex      = 0;
-        handle0        = 0;
-        handle1        = 0;
-        allocW         = 0;
-        allocH         = 0;
-        handlesChanged = false;
-        copyMs         = 0.0;
+            width = Math.Clamp(width, 1, MaxDimension);
+            height = Math.Clamp(height, 1, MaxDimension);
+            if (!this.EnsureSurfaceSlotsLocked(chain, width, height))
+                return;
 
-        if (this.disposed || bgraPtr == 0 || width <= 0 || height <= 0)
-            return false;
+            var dst = chain.NextSlot == 0 ? chain.Tex0.Get() : chain.Tex1.Get();
+            var box = new D3D11_BOX { right = (uint)width, bottom = (uint)height, back = 1 };
+            var ctx = this.context.Get();
+            if (accelerated)
+                ctx->CopySubresourceRegion((ID3D11Resource*)dst, 0, 0, 0, 0, (ID3D11Resource*)srcTex.Get(), 0, &box);
+            else
+                ctx->UpdateSubresource((ID3D11Resource*)dst, 0, &box, (void*)source, rowPitch, 0);
 
-        var clampedW = Math.Clamp(width,  1, MaxDimension);
-        var clampedH = Math.Clamp(height, 1, MaxDimension);
-        var startTs  = Stopwatch.GetTimestamp();
-
-        lock (this.gpuLock)
-        {
-            if (this.disposed || this.device.Get() == null || this.context.Get() == null)
-                return false;
-
-            if (!this.EnsureSurfaceSlotsLocked(surfaceId, clampedW, clampedH, out var chain, out handlesChanged))
-                return false;
-
-            var slot = chain.NextSlot;
-            var dstTex = slot == 1 ?
-                             chain.Tex1.Get() :
-                             chain.Tex0.Get();
-            if (dstTex == null)
-                return false;
-
-            var dstBox = new D3D11_BOX
+            chain.Width = width;
+            chain.Height = height;
+            chain.Accelerated = accelerated;
+            chain.Start = start;
+            chain.FenceValue = 0;
+            if (this.copyFence.Get() != null && this.context4.Get()->Signal(this.copyFence.Get(), ++this.copyFenceValue).SUCCEEDED)
             {
-                left   = 0,
-                top    = 0,
-                front  = 0,
-                right  = (uint)clampedW,
-                bottom = (uint)clampedH,
-                back   = 1
-            };
-            this.context.Get()->UpdateSubresource
-            (
-                (ID3D11Resource*)dstTex,
-                0,
-                &dstBox,
-                (void*)bgraPtr,
-                (uint)(width * 4),
-                0
-            );
-            if (!this.WaitForCopyCompletion())
-                return false;
+                chain.FenceValue = this.copyFenceValue;
+            }
+            else
+            {
+                // A query belongs to exactly one outstanding copy, including on pre-fence devices.
+                if (chain.Query.Get() == null)
+                {
+                    var desc = new D3D11_QUERY_DESC { Query = D3D11_QUERY.D3D11_QUERY_EVENT };
+                    if (this.device.Get()->CreateQuery(&desc, chain.Query.GetAddressOf()).FAILED)
+                    {
+                        ctx->Flush();
+                        Program.Log("d3d11.createQuery failed");
+                        return;
+                    }
+                }
 
-            chain.NextSlot = slot == 0 ?
-                                 1 :
-                                 0;
-            slotIndex = slot;
-            handle0   = chain.Handle0;
-            handle1   = chain.Handle1;
-            allocW    = chain.AllocWidth;
-            allocH    = chain.AllocHeight;
-            copyMs    = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-            return true;
+                ctx->End((ID3D11Asynchronous*)chain.Query.Get());
+            }
+
+            ctx->Flush();
+            chain.Pending = true;
+            // This event belongs to the presenter for its entire lifetime. Only poll if registration is unavailable.
+            var handle = (HANDLE)this.completion.SafeWaitHandle.DangerousGetHandle();
+            chain.Poll = chain.FenceValue == 0 || this.copyFence.Get()->SetEventOnCompletion(chain.FenceValue, handle).FAILED;
+            if (chain.Poll)
+                this.completion.Set();
         }
     }
 
-    /// <summary>
-    /// Releases the shared swap textures associated with a closed surface.
-    /// </summary>
-    public void ReleaseSurface(string surfaceId)
-    {
-        lock (this.gpuLock)
-        {
-            if (this.surfaces.Remove(surfaceId, out var chain))
-                chain.Release();
-        }
-    }
-
-    /// <inheritdoc/>
-    public void Dispose()
+    public void ReleaseSurface(SurfaceSwapChain chain)
     {
         lock (this.gpuLock)
         {
             if (this.disposed)
                 return;
 
+            this.surfaces.Remove(chain);
+            chain.Closed = true;
+            chain.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (this.gpuLock)
+        {
+            if (this.disposed)
+                return;
             this.disposed = true;
-            foreach (var chain in this.surfaces.Values)
-                chain.Release();
-
-            this.surfaces.Clear();
-            this.copyFenceQuery.Reset();
-            this.context.Reset();
-            this.device1.Reset();
-            this.device.Reset();
         }
+
+        this.completion.Set();
+        this.presenter.Join();
+        foreach (var chain in this.surfaces)
+            chain.Release();
+        this.surfaces.Clear();
+        this.copyFence.Reset();
+        this.context4.Reset();
+        this.context.Reset();
+        this.device1.Reset();
+        this.device.Reset();
+        this.completion.Dispose();
     }
 
-    private bool WaitForCopyCompletion()
+    private bool TryCreateCopyFence()
     {
-        var query = this.copyFenceQuery.Get();
+        // ID3D11Fence (Windows 10 1703+): lets the wait block on an event that fires exactly when the copy is done,
+        // instead of spinning on GetData (which burns a core and, in background processes, oversleeps to the 15.6 ms tick).
+        using var device5 = default(ComPtr<ID3D11Device5>);
+        var       iidDev5 = typeof(ID3D11Device5).GUID;
+        var       iidCtx4 = typeof(ID3D11DeviceContext4).GUID;
+        var       iidFnc  = typeof(ID3D11Fence).GUID;
 
-        if (query == null)
+        if (this.device.Get()->QueryInterface(&iidDev5, (void**)device5.GetAddressOf()).FAILED ||
+            this.context.Get()->QueryInterface(&iidCtx4, (void**)this.context4.GetAddressOf()).FAILED ||
+            device5.Get()->CreateFence(0, D3D11_FENCE_FLAG.D3D11_FENCE_FLAG_NONE, &iidFnc, (void**)this.copyFence.GetAddressOf()).FAILED)
         {
-            this.context.Get()->Flush();
-            return true;
+            this.context4.Reset();
+            this.copyFence.Reset();
+            return false;
         }
 
-        this.context.Get()->End((ID3D11Asynchronous*)query);
-        this.context.Get()->Flush();
+        return true;
+    }
 
-        uint done      = 0;
-        var  waitStart = Stopwatch.GetTimestamp();
-
-        while (Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds < 8.0)
+    private void PresentCompletedFrames()
+    {
+        var delay = Timeout.Infinite;
+        while (true)
         {
-            var hr = this.context.Get()->GetData((ID3D11Asynchronous*)query, &done, sizeof(uint), 0);
-
-            switch (hr.Value)
+            this.completion.WaitOne(delay);
+            delay = Timeout.Infinite;
+            lock (this.gpuLock)
             {
-                case 0 when done != 0:
-                    return true;
-                case < 0:
-                    return false;
+                if (this.disposed)
+                    return;
+
+                // Multiple fence signals can coalesce into one wake-up.
+                foreach (var chain in this.surfaces)
+                {
+                    if (!chain.Pending)
+                        continue;
+
+                    var status = this.GetCopyStatus(chain);
+                    if (status == CopyStatus.Pending)
+                    {
+                        if (chain.Poll)
+                            delay = 1;
+                        continue;
+                    }
+
+                    chain.Pending = false;
+                    var repaint = chain.Repaint;
+                    chain.Repaint = false;
+                    if (status == CopyStatus.Failed)
+                    {
+                        Program.Log($"surface[{chain.Id}] GPU completion failed");
+                        continue;
+                    }
+
+                    var ms = Stopwatch.GetElapsedTime(chain.Start).TotalMilliseconds;
+                    this.RecordCopyWait(ms);
+                    var frame = new WebViewIPC.FramePresentedEvent(
+                        chain.Id, chain.Handle0, chain.Handle1, chain.AllocWidth, chain.AllocHeight,
+                        chain.NextSlot, chain.Width, chain.Height, Math.Round(ms, 3), chain.Accelerated);
+                    chain.NextSlot ^= 1;
+                    try
+                    {
+                        chain.Present(frame, repaint);
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Log($"surface[{chain.Id}] present error: {ex.Message}");
+                    }
+                }
             }
-
-            Thread.SpinWait(64);
         }
-
-        return false;
     }
 
-    private bool EnsureSurfaceSlotsLocked
-    (
-        string               surfaceId,
-        int                  reqW,
-        int                  reqH,
-        out SurfaceSwapChain chain,
-        out bool             handlesChanged
-    )
+    private enum CopyStatus
     {
-        handlesChanged = false;
+        Pending,
+        Ready,
+        Failed,
+    }
 
-        if (!this.surfaces.TryGetValue(surfaceId, out chain!))
+    private CopyStatus GetCopyStatus(SurfaceSwapChain chain)
+    {
+        if (chain.FenceValue != 0)
         {
-            chain                    = new SurfaceSwapChain();
-            this.surfaces[surfaceId] = chain;
+            var completed = this.copyFence.Get()->GetCompletedValue();
+            if (completed == ulong.MaxValue)
+                return CopyStatus.Failed;
+            return completed >= chain.FenceValue ? CopyStatus.Ready : CopyStatus.Pending;
         }
 
+        uint done = 0;
+        // Allow GetData to flush. Some drivers otherwise stop advancing the query on a static page.
+        var hr = this.context.Get()->GetData((ID3D11Asynchronous*)chain.Query.Get(), &done, sizeof(uint), 0);
+        if (hr.FAILED)
+            return CopyStatus.Failed;
+        return hr.Value == 0 && done != 0 ? CopyStatus.Ready : CopyStatus.Pending;
+    }
+
+    private void RecordCopyWait(double ms)
+    {
+        this.copyWaitCount++;
+        if (ms > 16)
+            this.lateCopies++;
+        if (ms > this.copyWaitMaxMs)
+            this.copyWaitMaxMs = ms;
+
+        if (Stopwatch.GetElapsedTime(this.copyWaitWindowStart).TotalSeconds < 5)
+            return;
+
+        if (this.lateCopies > 0)
+        {
+            Program.Log
+            (
+                $"d3d11.copyWait {this.lateCopies}/{this.copyWaitCount} completed after 16 ms, max {this.copyWaitMaxMs:F1} ms"
+            );
+        }
+
+        this.copyWaitCount       = 0;
+        this.lateCopies          = 0;
+        this.copyWaitMaxMs       = 0;
+        this.copyWaitWindowStart = Stopwatch.GetTimestamp();
+    }
+
+    private bool EnsureSurfaceSlotsLocked(SurfaceSwapChain chain, int reqW, int reqH)
+    {
         var neededW = AlignBucket(reqW);
         var neededH = AlignBucket(reqH);
 
@@ -403,11 +339,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         }
 
         chain.Release();
-        if (!this.CreateSharedTexturePair(neededW, neededH, chain))
-            return false;
-
-        handlesChanged = true;
-        return true;
+        return this.CreateSharedTexturePair(neededW, neededH, chain);
     }
 
     private static int AlignBucket(int v) =>
@@ -496,8 +428,21 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
         return true;
     }
 
-    private sealed class SurfaceSwapChain
+    // One instance per browser lifetime, even when a reopened window reuses its IPC id.
+    internal sealed class SurfaceSwapChain(string id, Action<WebViewIPC.FramePresentedEvent, bool> present)
     {
+        public readonly string Id = id;
+        public readonly Action<WebViewIPC.FramePresentedEvent, bool> Present = present;
+        public ComPtr<ID3D11Query> Query;
+        public ulong FenceValue;
+        public long Start;
+        public int Width;
+        public int Height;
+        public bool Accelerated;
+        public bool Closed;
+        public bool Pending;
+        public bool Poll;
+        public bool Repaint;
         public ComPtr<ID3D11Texture2D> Tex0;
         public ComPtr<ID3D11Texture2D> Tex1;
         public nint                    Handle0;
@@ -508,6 +453,7 @@ internal sealed unsafe class CEFDX11SharedBuffer : IDisposable
 
         public void Release()
         {
+            this.Query.Reset();
             this.Tex0.Reset();
             this.Tex1.Reset();
             this.Handle0     = 0;

@@ -14,7 +14,7 @@ internal sealed partial class WebViewInGameWindow
     private sealed class InnerImGuiWebWindow : Window, IDevToolsHostWindow
     {
         private readonly WebViewInGameWindow     owner;
-        private readonly bool[]                  buttonDown        = new bool[3];
+        private WebViewPointerState pointer;
         private readonly Dictionary<int, float>  backdropHoverLerp = new();
         private          ImRaii.StyleDisposable? preDrawStyle;
         private          ImRaii.ColorDisposable? preDrawColors;
@@ -52,6 +52,7 @@ internal sealed partial class WebViewInGameWindow
         private          bool                    clearSizeNextPostDraw;
         private          bool                    captureActive;
         private          bool                    canvasDrawn;
+        private          int                     hiddenFlag;
 
         public InnerImGuiWebWindow(WebViewInGameWindow owner, WebWindowOptions options)
             : base
@@ -87,6 +88,12 @@ internal sealed partial class WebViewInGameWindow
         }
 
         public bool AllowDrawForUiState { get; set; } = true;
+
+        public bool IsHidden
+        {
+            get => Volatile.Read(ref this.hiddenFlag) != 0;
+            set => Volatile.Write(ref this.hiddenFlag, value ? 1 : 0);
+        }
 
         public bool HasWebFocus { get; private set; }
 
@@ -139,7 +146,30 @@ internal sealed partial class WebViewInGameWindow
                 this.Flags &= ~passthroughFlags;
         }
 
-        public void ResetFocus() => this.HasWebFocus = false;
+        public void ResetFocus()
+        {
+            this.HasWebFocus = false;
+            this.mouseCapturedByWeb = false;
+            if (this.pointer.HasCapture)
+            {
+                for (var button = 0; button < 3; button++)
+                {
+                    if (this.pointer.Release(button))
+                        this.owner.Surface.ForwardPointerButton(button, false, this.lastLocalMousePos);
+                }
+            }
+
+            this.LeaveCanvas();
+        }
+
+        private void LeaveCanvas()
+        {
+            if (this.lastLocalMousePos.X < 0f)
+                return;
+
+            this.lastLocalMousePos = new Vector2(-1f, -1f);
+            this.owner.Surface.ForwardPointerMove(this.lastLocalMousePos);
+        }
 
         public void StartFramelessDrag() => Volatile.Write(ref this.pendingDragStart, 1);
 
@@ -169,7 +199,7 @@ internal sealed partial class WebViewInGameWindow
 
         public override bool DrawConditions()
         {
-            if (!this.AllowDrawForUiState)
+            if (this.IsHidden || !this.AllowDrawForUiState)
             {
                 this.owner.ClearWebFocusAndIME();
                 return false;
@@ -250,7 +280,8 @@ internal sealed partial class WebViewInGameWindow
 
             if (!anyMouseDown)
             {
-                this.mouseCapturedByWeb     = false;
+                // Keep the release frame routed to the owner of the press.
+                this.mouseCapturedByWeb     = this.pointer.HasCapture;
                 this.externalDragInProgress = false;
             }
             else if (!this.anyMouseDownLastFrame)
@@ -401,6 +432,16 @@ internal sealed partial class WebViewInGameWindow
             this.preDrawStyle = style;
         }
 
+        public bool HitsInteractiveRegion(Vector2 position)
+        {
+            if (!this.canvasDrawn || this.IsExternalViewport || this.externalDragInProgress || !this.InhibitAtkCollision)
+                return false;
+
+            var local = position - this.lastCanvasScreenPos;
+            return local.X >= 0 && local.Y >= 0 && local.X < this.lastCanvasSize.X && local.Y < this.lastCanvasSize.Y &&
+                   ContainsHitRect(Volatile.Read(ref this.owner.interactiveRegions), local);
+        }
+
         private static bool ContainsHitRect(WebHitRect[]? rects, Vector2 pos)
         {
             if (rects is null || rects.Length == 0)
@@ -423,8 +464,10 @@ internal sealed partial class WebViewInGameWindow
             this.preDrawColors = null;
 
             // A collapsed window skips Draw but still runs PostDraw after WindowHost updates focus.
-            if (this.HasWebFocus && (!this.canvasDrawn || !this.IsFocused))
+            if ((this.HasWebFocus || this.pointer.HasCapture) && (!this.canvasDrawn || !this.IsFocused))
                 this.owner.ClearWebFocusAndIME();
+            else if (!this.canvasDrawn)
+                this.LeaveCanvas();
 
             if (this.clearPosNextPostDraw)
             {
@@ -554,27 +597,40 @@ internal sealed partial class WebViewInGameWindow
             this.canvasDrawn = true;
             var hovered = ImGui.IsItemHovered();
 
-            if (ImGui.IsItemActivated() || (hovered && (ImGui.IsMouseClicked(ImGuiMouseButton.Left) || ImGui.IsMouseClicked(ImGuiMouseButton.Right))))
+            var blocked = (this.owner.IsClickthrough && this.owner.windowHost?.ClickthroughBypassActive != true)
+                          || this.dynamicPassthroughActive || this.externalDragInProgress;
+            hovered &= !blocked;
+            var io = ImGui.GetIO();
+            ImGuiMouseButton? clickedButton =
+                ImGui.IsMouseClicked(ImGuiMouseButton.Left) ? ImGuiMouseButton.Left :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Right) ? ImGuiMouseButton.Right :
+                ImGui.IsMouseClicked(ImGuiMouseButton.Middle) ? ImGuiMouseButton.Middle : null;
+
+            // A same-frame entry and click can still see last frame's NoInputs.
+            if (clickedButton is { } button && !hovered && !blocked && this.mouseCapturedByWeb &&
+                this.owner.HitsTopmostOverlay(io.MousePos) && !ImGui.IsAnyItemActive() &&
+                !ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) &&
+                !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
             {
+                // InvisibleButton missed the press. Claim it using ImGui's button
+                // index (CEF orders the right and middle buttons differently).
+                var context = ImGui.GetCurrentContext();
+                ImGui.SetWindowFocus();
+                ImGuiP.SetActiveID(context.LastItemData.ID, ImGuiP.GetCurrentWindow());
+                context.ActiveIdMouseButton = (int)button;
+                io.MouseDownOwned[(int)button] = true;
+                io.MouseDownOwnedUnlessPopupClose[(int)button] = true;
+
+                // The Win32 backend clears held buttons before NewFrame if capture is false.
+                io.WantCaptureMouse = true;
+                hovered = true;
+            }
+
+            if (hovered && (ImGui.IsItemActivated() || clickedButton.HasValue))
                 this.HasWebFocus = true;
-            }
 
-            var clickthroughBlocked = this.owner.IsClickthrough && this.owner.windowHost?.ClickthroughBypassActive != true;
-
-            if (clickthroughBlocked || this.dynamicPassthroughActive)
-            {
-                if (this.lastLocalMousePos.X >= 0f)
-                {
-                    this.lastLocalMousePos = new Vector2(-1f, -1f);
-                    this.owner.Surface.ForwardPointerMove(this.lastLocalMousePos);
-                }
-
-                return;
-            }
-
-            var io            = ImGui.GetIO();
-            var localPos      = io.MousePos - cursorStart;
-            var anyButtonDown = this.buttonDown[0] || this.buttonDown[1] || this.buttonDown[2];
+            var localPos = io.MousePos - cursorStart;
+            var anyButtonDown = this.pointer.HasCapture;
             var clampedPos = new Vector2
             (
                 Math.Clamp(localPos.X, 0f, Math.Max(0, targetW - 1)),
@@ -590,6 +646,9 @@ internal sealed partial class WebViewInGameWindow
             this.ForwardButtonState(0, ImGuiMouseButton.Left,   hovered, clampedPos);
             this.ForwardButtonState(1, ImGuiMouseButton.Middle, hovered, clampedPos);
             this.ForwardButtonState(2, ImGuiMouseButton.Right,  hovered, clampedPos);
+
+            if (!hovered && !this.pointer.HasCapture)
+                this.LeaveCanvas();
 
             if (hovered && (MathF.Abs(io.MouseWheel) > float.Epsilon || MathF.Abs(io.MouseWheelH) > float.Epsilon))
             {
@@ -652,7 +711,7 @@ internal sealed partial class WebViewInGameWindow
                     if (r.Strength <= 0.01f)
                         continue;
 
-                    ImGuiHelpers.AddBlurBehind
+                    ImGuiHelpers.AddBlurBehindCorners
                     (
                         drawList,
                         min,
@@ -661,7 +720,8 @@ internal sealed partial class WebViewInGameWindow
                         r.Rounding,
                         default,
                         default,
-                        r.Noise
+                        r.Noise,
+                        r.Corners
                     );
                     continue;
                 }
@@ -706,7 +766,8 @@ internal sealed partial class WebViewInGameWindow
                     r.LiquidWarp,
                     r.TintStrength,
                     r.TintColor,
-                    mousePos
+                    mousePos,
+                    r.Corners
                 );
             }
         }
@@ -722,16 +783,14 @@ internal sealed partial class WebViewInGameWindow
 
         private void ForwardButtonState(int buttonIndex, ImGuiMouseButton imButton, bool hovered, Vector2 localPos)
         {
-            if (hovered && ImGui.IsMouseClicked(imButton))
+            if (this.pointer.Press(buttonIndex, hovered && ImGui.IsMouseClicked(imButton)))
             {
                 if (buttonIndex == 0)
                     this.lastClickLocalPos = localPos;
-                this.buttonDown[buttonIndex] = true;
                 this.owner.Surface.ForwardPointerButton(buttonIndex, true, localPos);
             }
-            else if (this.buttonDown[buttonIndex] && ImGui.IsMouseReleased(imButton))
+            else if (!ImGui.IsMouseDown(imButton) && this.pointer.Release(buttonIndex))
             {
-                this.buttonDown[buttonIndex] = false;
                 this.owner.Surface.ForwardPointerButton(buttonIndex, false, localPos);
             }
         }

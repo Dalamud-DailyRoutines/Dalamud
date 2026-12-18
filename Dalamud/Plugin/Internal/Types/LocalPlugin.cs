@@ -103,13 +103,13 @@ internal class LocalPlugin : IAsyncDisposable
             needsSaveDueToLegacyFiles = true;
         }
 
-        // 迁移旧的 `预装库`，保留一段时间待大部分用户迁移完成可删除
-        if (this.manifest.InstalledFromUrl is PluginRepository.MainRepoUrlSoil or PluginRepository.MainRepoUrlGoatCorp)
+#pragma warning disable CS0618
+        if (this.manifest.InstalledFromUrl == SpecialPluginSource.MainRepo)
         {
-            this.manifest.InstalledFromUrl = SpecialPluginSource.MainRepo;
-
-            needsSaveDueToLegacyFiles = true;
+            this.manifest.InstalledFromUrl = Service<DalamudConfiguration>.Get().MigratedFromMainRepoUrl;
+            needsSaveDueToLegacyFiles      = true;
         }
+#pragma warning restore CS0618
 
         var pluginManager = Service<PluginManager>.Get();
         this.IsBanned  = pluginManager.IsManifestBanned(this.manifest); // && !this.IsDev;
@@ -211,11 +211,6 @@ internal class LocalPlugin : IAsyncDisposable
     /// 获取一个值，表示此插件是否为开发插件。
     /// </summary>
     public bool IsDev => this is LocalDevPlugin;
-
-    /// <summary>
-    /// 获取一个值，表示此清单是否与从第三方仓库安装的插件相关联。
-    /// </summary>
-    public bool IsThirdParty => this.manifest.IsThirdParty;
 
     /// <summary>
     /// Gets a value indicating whether this plugin should be allowed to load automatically, for example when
@@ -575,12 +570,7 @@ internal class LocalPlugin : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
 
-        var startInfo = Service<Dalamud>.Get().StartInfo;
-        var manager   = Service<PluginManager>.Get();
-
-        if (startInfo.NoLoadThirdPartyPlugins && this.manifest.IsThirdParty)
-            return false;
-
+        var manager = Service<PluginManager>.Get();
         return !manager.SafeMode;
     }
 
@@ -592,8 +582,10 @@ internal class LocalPlugin : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
 
+        // Only publish the new state once startup cleanup can read it from disk.
+        var updated = this.manifest with { ScheduledForDeletion = status };
+        updated.Save(this.manifestFile, "计划删除");
         this.manifest.ScheduledForDeletion = status;
-        this.SaveManifest("计划删除");
     }
 
     /// <summary>
@@ -608,15 +600,7 @@ internal class LocalPlugin : IAsyncDisposable
             return null;
 
         var repos = Service<PluginManager>.Get().Repos;
-        return repos.FirstOrDefault
-        (x =>
-            {
-                if (!x.IsThirdParty && !this.manifest.IsThirdParty)
-                    return true;
-
-                return x.PluginMasterUrl == this.manifest.InstalledFromUrl;
-            }
-        );
+        return repos.FirstOrDefault(x => string.Equals(x.PluginMasterUrl, this.manifest.InstalledFromUrl, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

@@ -6,8 +6,6 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
-
-using Dalamud.Configuration.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Networking.Http;
 using Dalamud.Plugin.Internal.Types.Manifest;
@@ -21,19 +19,19 @@ namespace Dalamud.Plugin.Internal.Types;
 /// </summary>
 internal class PluginRepository
 {
-    public const string MainRepoUrlGoatCorp = "https://kamori.goats.dev/Plugin/PluginMaster";
-    public const string MainRepoUrlSoil     = "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json";
+    public const string DEFAULT_SOIL_REPO_URL = "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json";
 
-    // 非法主库地址
-    private static readonly List<string> InvalidMainRepos =
+    // 非法旧主库地址
+    internal static readonly IReadOnlyList<string> InvalidLegacyMainRepos =
     [
-        "https://aonyx.ffxiv.wang/Plugin/PluginMaster",
+        "https://aonyx.ffxiv.wang/Plugin/PluginMaster"
     ];
-    
-    // 预置第三方库
-    public static readonly HashSet<string> PresetRepos =
+
+    // 预置插件仓库
+    public static readonly IReadOnlyList<string> PresetRepos =
     [
-        with(StringComparer.OrdinalIgnoreCase),
+        // Daily Routines (原国服主库)
+        DEFAULT_SOIL_REPO_URL,
         // AtmoOmen
         "https://plugins.atmoomen.top/pluginmaster.json",
         // Nyy
@@ -54,11 +52,11 @@ internal class PluginRepository
         // Nukoooo
         "https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"
     ];
-    
-    private const int HttpRequestTimeoutSeconds = 20;
 
-    private static readonly ModuleLog Log = ModuleLog.Create<PluginRepository>();
-    private readonly HttpClient httpClient;
+    private const int HTTP_REQUEST_TIMEOUT_SECONDS = 20;
+
+    private static readonly ModuleLog  Log = ModuleLog.Create<PluginRepository>();
+    private readonly        HttpClient httpClient;
 
     /// <summary>
     ///     创建插件仓库实例
@@ -68,11 +66,14 @@ internal class PluginRepository
     /// <param name="isEnabled">仓库是否启用</param>
     public PluginRepository(HappyHttpClient happyHttpClient, string pluginMasterUrl, bool isEnabled)
     {
-        this.httpClient = new(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            ConnectCallback        = happyHttpClient.SharedHappyEyeballsCallback.ConnectCallback
-        })
+        this.httpClient = new
+        (
+            new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                ConnectCallback        = happyHttpClient.SharedHappyEyeballsCallback.ConnectCallback
+            }
+        )
         {
             Timeout = TimeSpan.FromSeconds(20),
             DefaultRequestHeaders =
@@ -87,13 +88,12 @@ internal class PluginRepository
                 },
                 UserAgent =
                 {
-                    new ProductInfoHeaderValue("Dalamud", Versioning.GetAssemblyVersion()),
-                },
-            },
+                    new ProductInfoHeaderValue("Dalamud", Versioning.GetAssemblyVersion())
+                }
+            }
         };
 
         PluginMasterUrl = pluginMasterUrl;
-        IsThirdParty    = pluginMasterUrl != Service<DalamudConfiguration>.Get().MainRepoUrl;
         IsEnabled       = isEnabled;
     }
 
@@ -101,11 +101,6 @@ internal class PluginRepository
     ///     插件主文件地址
     /// </summary>
     public string PluginMasterUrl { get; }
-
-    /// <summary>
-    ///     是否为第三方仓库
-    /// </summary>
-    public bool IsThirdParty { get; }
 
     /// <summary>
     ///     仓库是否启用
@@ -128,24 +123,6 @@ internal class PluginRepository
     public DateTimeOffset? LastSuccessfulRefresh { get; private set; }
 
     /// <summary>
-    ///     创建主仓库实例
-    /// </summary>
-    /// <param name="happyHttpClient">HTTP客户端实例</param>
-    /// <returns>主仓库实例</returns>
-    public static PluginRepository CreateMainRepo(HappyHttpClient happyHttpClient)
-    {
-        // 摊手.jpg
-        var dalamudConfig = Service<DalamudConfiguration>.Get();
-        if (InvalidMainRepos.Any(x => dalamudConfig.MainRepoUrl.Contains(x, StringComparison.OrdinalIgnoreCase)))
-        {
-            dalamudConfig.MainRepoUrl = MainRepoUrlSoil;
-            dalamudConfig.QueueSave();
-        }
-
-        return new(happyHttpClient, dalamudConfig.MainRepoUrl, true);
-    }
-
-    /// <summary>
     ///     异步重新加载插件列表
     /// </summary>
     /// <returns>The new state.</returns>
@@ -159,11 +136,10 @@ internal class PluginRepository
 
             response.EnsureSuccessStatusCode();
 
-            var data = await response.Content.ReadAsStringAsync();
+            var data         = await response.Content.ReadAsStringAsync();
             var pluginMaster = JsonConvert.DeserializeObject<List<RemotePluginManifest>>(data) ?? throw new Exception("插件列表反序列化失败，结果为空");
             pluginMaster.Sort((pm1, pm2) => string.Compare(pm1.Name, pm2.Name, StringComparison.Ordinal));
 
-            // Set the source for each remote manifest. Allows for checking if is 3rd party.
             foreach (var manifest in pluginMaster)
             {
                 manifest.SourceRepo = this;
@@ -171,18 +147,9 @@ internal class PluginRepository
 
             var validManifests = pluginMaster.Where(this.IsValidManifest).ToList().AsReadOnly();
 
-            // API9 HACK: Force IsHide to false, we should remove that
-            if (!this.IsThirdParty)
-            {
-                foreach (var manifest in validManifests)
-                {
-                    manifest.IsHide = false;
-                }
-            }
-
-            this.PluginMaster = validManifests;
+            this.PluginMaster          = validManifests;
             this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
-            this.State = PluginRepositoryState.Success;
+            this.State                 = PluginRepositoryState.Success;
         }
         catch (Exception ex)
         {
@@ -208,15 +175,7 @@ internal class PluginRepository
         // ReSharper disable once ConditionIsAlwaysTrueOrFalse
         if (manifest.AssemblyVersion == null)
         {
-            Log.Error("仓库 {RepoLink} 中的插件 {PluginName} 缺少有效的版本", PluginMasterUrl, manifest.InternalName);
-            return false;
-        }
-
-        // ReSharper disable once ConditionIsAlwaysTrueOrFalse
-        if (manifest.AssemblyVersion == null)
-        {
-            Log.Error("仓库 {RepoLink} 中的插件 {PluginName} 缺少有效的程序集版本", PluginMasterUrl,
-                      manifest.InternalName);
+            Log.Error("仓库 {RepoLink} 中的插件 {PluginName} 缺少有效的程序集版本", PluginMasterUrl, manifest.InternalName);
             return false;
         }
 
@@ -224,15 +183,18 @@ internal class PluginRepository
             manifest.TestingAssemblyVersion > manifest.AssemblyVersion &&
             manifest.TestingDalamudApiLevel == null)
         {
-            Log.Warning(
+            Log.Warning
+            (
                 "仓库 {RepoLink} 中的插件 {PluginName} 有测试版本可用，但未指定测试API版本，需要提供 'TestingDalamudApiLevel' 属性",
-                PluginMasterUrl, manifest.InternalName);
+                PluginMasterUrl,
+                manifest.InternalName
+            );
         }
 
         return true;
     }
 
-    private async Task<HttpResponseMessage> GetPluginMaster(string url, int timeout = HttpRequestTimeoutSeconds)
+    private async Task<HttpResponseMessage> GetPluginMaster(string url, int timeout = HTTP_REQUEST_TIMEOUT_SECONDS)
     {
         _ = Service<HappyHttpClient>.Get().SharedHttpClient;
 

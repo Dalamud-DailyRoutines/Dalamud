@@ -1,10 +1,9 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
-using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
-using Dalamud.Interface.WebView;
+using Dalamud.Configuration.Internal;
 using Dalamud.Interface.WebView.Internal;
 using Dalamud.Interface.WebView.Protocol;
 using Xunit;
@@ -14,25 +13,21 @@ namespace Dalamud.Test;
 public class WebViewTests
 {
     [Theory]
-    [InlineData(0x00200001, 0x0020)]                 // D down
+    [InlineData(0x00200001,                 0x0020)] // D down
     [InlineData(unchecked((int)0xC0200001), 0x0020)] // D up
-    [InlineData(0x40200001, 0x0020)]                 // D auto-repeat
-    [InlineData(0x014B0001, 0xE04B)]                 // ArrowLeft (extended)
-    [InlineData(0x004B0001, 0x004B)]                 // Numpad4 shares the scan code, not extended
-    [InlineData(0x011D0001, 0xE01D)]                 // right Ctrl (extended)
-    [InlineData(0x00360001, 0x0036)]                 // right Shift
-    public void KeyTranslation_NativeKeyCodeIsScanCodeWithExtendedPrefix(int lParam, int expected)
-    {
+    [InlineData(0x40200001,                 0x0020)] // D auto-repeat
+    [InlineData(0x014B0001,                 0xE04B)] // ArrowLeft (extended)
+    [InlineData(0x004B0001,                 0x004B)] // Numpad4 shares the scan code, not extended
+    [InlineData(0x011D0001,                 0xE01D)] // right Ctrl (extended)
+    [InlineData(0x00360001,                 0x0036)] // right Shift
+    public void KeyTranslation_NativeKeyCodeIsScanCodeWithExtendedPrefix(int lParam, int expected) =>
         Assert.Equal(expected, WebViewKeyTranslation.ToNativeKeyCode(lParam));
-    }
 
     [Theory]
     [InlineData(0x00200001, false)]
     [InlineData(0x40200001, true)]
-    public void KeyTranslation_AutoRepeatComesFromPreviousKeyState(int lParam, bool expected)
-    {
+    public void KeyTranslation_AutoRepeatComesFromPreviousKeyState(int lParam, bool expected) =>
         Assert.Equal(expected, WebViewKeyTranslation.IsAutoRepeat(lParam));
-    }
 
     [Fact]
     public void StreamStore_ResizeEmitsRetiredKeysAndPreservesLatestPayload()
@@ -71,7 +66,14 @@ public class WebViewTests
     {
         using var    store      = new WebViewStreamStore();
         const string logicalKey = "wconcurrent_chan";
-        var          sizes      = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
+
+        await RunConcurrentWriteReadAsync(store, logicalKey);
+        _ = store.ReleasePrefix("wconcurrent_");
+    }
+
+    private static async Task RunConcurrentWriteReadAsync(WebViewStreamStore store, string logicalKey)
+    {
+        var sizes = new[] { 32 * 1024, 96 * 1024, 160 * 1024 };
 
         using var cts     = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var       token   = cts.Token;
@@ -110,28 +112,11 @@ public class WebViewTests
             }
             catch (FileNotFoundException)
             {
-                // Writer replaced generation concurrently.
+                // writer replaced generation concurrently
             }
         }
 
         await writer;
-        _ = store.ReleasePrefix("wconcurrent_");
-    }
-
-    [Fact]
-    public void WindowSizesAndOptionsDefaults_MatchContract()
-    {
-        Assert.Equal(new Vector2(480f, 400f), WebWindowSizes.Sm);
-        Assert.Equal(new Vector2(640f, 460f), WebWindowSizes.Md);
-        Assert.Equal(new Vector2(840f, 520f), WebWindowSizes.Lg);
-
-        var opts = new WebWindowOptions("Settings", WebWindowSizes.Md);
-        Assert.True(opts.RememberLayout);
-        Assert.True(opts.AllowBackgroundBlur);
-        Assert.True(opts.AllowResize);
-        Assert.True(opts.ShowTitleBar);
-        Assert.True(opts.ShowBorder);
-        Assert.False(opts.TransparentBackground);
     }
 
     [Fact]
@@ -187,43 +172,43 @@ public class WebViewTests
             var hostDir         = Path.Combine(loaderDir, "cefhost");
             var configDir       = Path.Combine(tempRoot,  "config");
             var cefRoot         = Path.Combine(configDir, "webRuntimes", "cef");
-            var versionedCefDir = Path.Combine(cefRoot,   "158.0.7");
-            var explicitCefDir  = Path.Combine(tempRoot,  "explicit-cef");
+            var versionedCEFDir = Path.Combine(cefRoot,   "158.0.7");
+            var explicitCEFDir  = Path.Combine(tempRoot,  "explicit-cef");
 
             Directory.CreateDirectory(hostDir);
-            Directory.CreateDirectory(versionedCefDir);
-            Directory.CreateDirectory(explicitCefDir);
+            Directory.CreateDirectory(versionedCEFDir);
+            Directory.CreateDirectory(explicitCEFDir);
 
             var wrapperExe = Path.Combine(hostDir, "Dalamud.CEFHost.exe");
             File.WriteAllText(wrapperExe,                                   string.Empty);
             File.WriteAllText(Path.Combine(hostDir, "cef-runtime.version"), "158.0.7\n");
 
-            // Missing libcef.dll yields null runtime dir even when wrapper exists.
+            // missing libcef.dll yields null runtime dir even when wrapper exists
             var (h0, c0) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h0);
             Assert.Null(c0);
 
-            // Unversioned cefRoot must not be matched when cef-runtime.version is declared.
-            File.WriteAllText(Path.Combine(cefRoot, "libcef.dll"), string.Empty);
+            // unversioned cefRoot must not match when cef-runtime.version is declared
+            CreateFakeCEFRuntime(cefRoot);
             var (h1, c1) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h1);
             Assert.Null(c1);
 
-            // Exact versioned directory from cefhost/cef-runtime.version resolves.
-            File.WriteAllText(Path.Combine(versionedCefDir, "libcef.dll"), string.Empty);
+            // exact versioned directory from cefhost/cef-runtime.version resolves
+            CreateFakeCEFRuntime(versionedCEFDir);
             var (h2, c2) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe,      h2);
-            Assert.Equal(versionedCefDir, c2);
+            Assert.Equal(versionedCEFDir, c2);
 
-            // Explicit DALAMUD_CEF_DIR takes precedence over default webRuntimes directory.
-            File.WriteAllText(Path.Combine(explicitCefDir, "libcef.dll"), string.Empty);
-            var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCefDir);
+            // explicit DALAMUD_CEF_DIR overrides default webRuntimes directory
+            CreateFakeCEFRuntime(explicitCEFDir);
+            var (h3, c3) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir);
             Assert.Equal(wrapperExe,     h3);
-            Assert.Equal(explicitCefDir, c3);
+            Assert.Equal(explicitCEFDir, c3);
 
-            // Local debugging fallback: libcef.dll placed next to Dalamud.CEFHost.exe works when versioned dir is absent.
-            File.Delete(Path.Combine(versionedCefDir, "libcef.dll"));
-            File.WriteAllText(Path.Combine(hostDir,   "libcef.dll"), string.Empty);
+            // fallback: runtime files next to Dalamud.CEFHost.exe work without versioned dir
+            DeleteFakeCEFRuntime(versionedCEFDir);
+            CreateFakeCEFRuntime(hostDir);
             var (h4, c4) = WebViewCEFClient.ResolveRuntimePaths(configDir, loaderDir, explicitCEFDir: string.Empty);
             Assert.Equal(wrapperExe, h4);
             Assert.Equal(hostDir,    c4);
@@ -247,7 +232,7 @@ public class WebViewTests
         var focusDelta = tracker.Update(isOpen: true, isVisible: true, isFocused: true);
         Assert.Equal(new WebViewLifecycleDelta(false, false, true), focusDelta);
 
-        // UI hide (e.g. Scroll Lock or cutscene): remains open, loses visibility and focus.
+        // ui hide (scroll lock or cutscene): keeps window open, clears visibility and focus
         var hideDelta = tracker.Update(isOpen: true, isVisible: false, isFocused: false);
         Assert.Equal(new WebViewLifecycleDelta(false, true, true), hideDelta);
 
@@ -256,6 +241,109 @@ public class WebViewTests
 
         var closeDelta = tracker.Update(isOpen: false, isVisible: false, isFocused: false);
         Assert.Equal(new WebViewLifecycleDelta(true, true, false), closeDelta);
+    }
+
+    [Fact]
+    public void GCPolicy_ReclaimsOnlyClosedNonDormantSurfacesAfterGrace()
+    {
+        Assert.Equal
+        (
+            WebViewLifecycleStateKind.Visible,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: false, isDormant: false)
+        );
+        Assert.Equal
+        (
+            WebViewLifecycleStateKind.Hidden,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: true, isHidden: true, isDormant: false)
+        );
+        Assert.Equal
+        (
+            WebViewLifecycleStateKind.Closing,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: false)
+        );
+        Assert.Equal
+        (
+            WebViewLifecycleStateKind.Dormant,
+            WebViewGCPolicy.ClassifyWindowState(isOpen: false, isHidden: false, isDormant: true)
+        );
+
+        // open window (even hidden warm standby) is never reclaimed
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(true,  false, closedSinceMs: 1_000, nowMs: 100_000));
+        // already dormant window does not trigger duplicate reclaim
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, true,  closedSinceMs: 1_000, nowMs: 100_000));
+        // unset closed stamp waits
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 0,     nowMs: 100_000));
+
+        // closed 10s ago stays within 30s grace period with 20s remaining
+        Assert.False(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 20_000));
+        Assert.Equal(20_000, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 20_000));
+
+        // closed >= 30s triggers reclamation
+        Assert.True(WebViewGCPolicy.ShouldReclaimSurface(false, false, closedSinceMs: 10_000, nowMs: 40_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingSurfaceGraceMs(false, false, 10_000, 40_000));
+    }
+
+    [Fact]
+    public void GCPolicy_StopsIdleHostAfterZeroSurfacesGrace()
+    {
+        // active surfaces keep host alive
+        Assert.False
+        (
+            WebViewGCPolicy.ShouldStopIdleHost
+            (
+                isHostRunning: true,
+                activeSurfaceCount: 1,
+                zeroSurfacesSinceMs: 1_000,
+                nowMs: 100_000
+            )
+        );
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 1, 1_000, 100_000));
+
+        // zero surfaces waits 30s before stopping host
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 20_000));
+        Assert.Equal(15_000, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 20_000));
+
+        Assert.True(WebViewGCPolicy.ShouldStopIdleHost(true, 0, zeroSurfacesSinceMs: 5_000, nowMs: 35_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(true, 0, 5_000, 35_000));
+
+        // stopped host returns false and 0ms remaining
+        Assert.False(WebViewGCPolicy.ShouldStopIdleHost(false, 0, zeroSurfacesSinceMs: 5_000, nowMs: 50_000));
+        Assert.Equal(0, WebViewGCPolicy.RemainingHostGraceMs(false, 0, 5_000, 50_000));
+    }
+
+    [Fact]
+    public void DalamudConfiguration_IgnoresRemovedWebUIProperties()
+    {
+        const string json = """
+            {
+              "$type": "Dalamud.Configuration.Internal.DalamudConfiguration, Dalamud",
+              "DoPluginTest": true,
+              "UseLegacyUI": true,
+              "WebUITheme": {
+                "$type": "Dalamud.Interface.Style.RemovedThemeConfig, Dalamud",
+                "PresetId": "default",
+                "Accent": "#4f8cff"
+              }
+            }
+            """;
+
+        var config = DalamudConfiguration.Deserialize(json);
+        Assert.NotNull(config);
+        Assert.True(config.DoPluginTest);
+    }
+
+    private static void CreateFakeCEFRuntime(string directory)
+    {
+        File.WriteAllText(Path.Combine(directory, "libcef.dll"),    string.Empty);
+        File.WriteAllText(Path.Combine(directory, "icudtl.dat"),    string.Empty);
+        File.WriteAllText(Path.Combine(directory, "resources.pak"), string.Empty);
+    }
+
+    private static void DeleteFakeCEFRuntime(string directory)
+    {
+        File.Delete(Path.Combine(directory, "libcef.dll"));
+        File.Delete(Path.Combine(directory, "icudtl.dat"));
+        File.Delete(Path.Combine(directory, "resources.pak"));
     }
 
     private static byte[] CreatePattern(int length, byte marker)

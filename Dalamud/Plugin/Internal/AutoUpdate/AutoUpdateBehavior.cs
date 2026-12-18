@@ -16,12 +16,13 @@ internal enum AutoUpdateBehavior
     OnlyNotify,
 
     /// <summary>
-    /// Only plugins from the main repository should be updated.
+    /// Legacy option kept only for deserializing old configurations.
     /// </summary>
+    [Obsolete("主库概念已移除，反序列化后自动迁移为 UpdateAll。")]
     UpdateMainRepo,
 
     /// <summary>
     /// All plugins should be updated.
     /// </summary>
-    UpdateAll,
+    UpdateAll
 }

@@ -194,15 +194,12 @@ internal partial class PluginInstallerWindow
 
     private void DrawPluginFilterPopup()
     {
-        var configuration = Service<DalamudConfiguration>.Get();
-
         var filtersChanged                = false;
         var isInstalledDevPluginsCategory = this.IsInstalledDevPluginsCategory();
         var installedFilterDisabled       = this.categoryManager.CurrentGroupKind == PluginCategoryManager.GroupKind.Installed || isInstalledDevPluginsCategory;
 
 
         var includeInstalled   = installedFilterDisabled       || this.showInstalledPlugins;
-        var includeThirdParty  = isInstalledDevPluginsCategory || this.showThirdPartyPlugins;
         var includeUnsupported = isInstalledDevPluginsCategory || this.showUnsupportedPlugins;
 
         using (ImRaii.Disabled(installedFilterDisabled))
@@ -211,18 +208,6 @@ internal partial class PluginInstallerWindow
             {
                 this.showInstalledPlugins = includeInstalled;
                 filtersChanged            = true;
-            }
-        }
-
-        if (configuration.ThirdRepoList.Any(repo => repo.IsEnabled))
-        {
-            using (ImRaii.Disabled(isInstalledDevPluginsCategory))
-            {
-                if (ImGui.Checkbox("包含第三方插件###XlPluginInstaller_FilterThirdParty", ref includeThirdParty) && !isInstalledDevPluginsCategory)
-                {
-                    this.showThirdPartyPlugins = includeThirdParty;
-                    filtersChanged             = true;
-                }
             }
         }
 
@@ -242,7 +227,6 @@ internal partial class PluginInstallerWindow
             if (ImGui.Button("重置筛选"))
             {
                 this.showInstalledPlugins   = true;
-                this.showThirdPartyPlugins  = true;
                 this.showUnsupportedPlugins = false;
                 filtersChanged              = true;
             }

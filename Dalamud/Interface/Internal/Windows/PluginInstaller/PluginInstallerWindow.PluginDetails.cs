@@ -80,13 +80,9 @@ internal partial class PluginInstallerWindow
             label += " （不兼容）";
         }
 
-        var isThirdParty = manifest.SourceRepo.IsThirdParty;
-
         ImGui.PushID($"available{index}{manifest.InternalName}");
 
         var flags = PluginHeaderFlags.None;
-        if (isThirdParty)
-            flags |= PluginHeaderFlags.IsThirdParty;
         if (!wasSeen)
             flags |= PluginHeaderFlags.IsNew;
         if (isOutdated)
@@ -106,9 +102,7 @@ internal partial class PluginInstallerWindow
             ImGui.Indent();
 
             // Installable from (点击复制)
-            var repoText = manifest.SourceRepo.IsThirdParty ?
-                               $"来源：{manifest.SourceRepo.PluginMasterUrl}" :
-                               $"来源：官方插件库（{manifest.SourceRepo.PluginMasterUrl}）";
+            var repoText = $"来源：{manifest.SourceRepo.PluginMasterUrl}";
             ImGui.TextColored(ImGuiColors.DalamudGrey3, repoText);
             if (ImGui.IsItemHovered())
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -168,7 +162,7 @@ internal partial class PluginInstallerWindow
                 ImGuiHelpers.ScaledDummy(3);
             }
 
-            if (!manifest.SourceRepo.IsThirdParty && manifest.AcceptsFeedback && !isOutdated)
+            if (manifest.AcceptsFeedback && !isOutdated)
             {
                 ImGui.SameLine();
                 this.DrawSendFeedbackButton(manifest, false, true);
@@ -176,7 +170,7 @@ internal partial class PluginInstallerWindow
 
             ImGuiHelpers.ScaledDummy(5);
 
-            if (this.DrawPluginImages(null, manifest, isThirdParty, index))
+            if (this.DrawPluginImages(null, manifest, index))
                 ImGuiHelpers.ScaledDummy(5);
 
             ImGui.Unindent();
@@ -342,8 +336,6 @@ internal partial class PluginInstallerWindow
         }
 
         var flags = PluginHeaderFlags.None;
-        if (plugin.IsThirdParty)
-            flags |= PluginHeaderFlags.IsThirdParty;
         if (trouble)
             flags |= PluginHeaderFlags.HasTrouble;
         if (availablePluginUpdate != null)
@@ -375,15 +367,13 @@ internal partial class PluginInstallerWindow
             ImGui.SameLine();
             ImGui.TextColored(ImGuiColors.DalamudGrey3, downloadText);
 
-            var isThirdParty = plugin.IsThirdParty;
-
             // Installed from
             if (plugin.IsDev)
             {
                 var fileText = $"来源：{plugin.DllFile.FullName}";
                 ImGui.TextColored(ImGuiColors.DalamudGrey3, fileText);
             }
-            else if (plugin.IsThirdParty)
+            else
             {
                 var repoText = $"来源：{manifest.InstalledFromUrl}";
                 ImGui.TextColored(ImGuiColors.DalamudGrey3, repoText);
@@ -396,11 +386,6 @@ internal partial class PluginInstallerWindow
                     Service<NotificationManager>.Get().AddNotification
                         ("复制了仓库链接到剪贴板。", "已复制", NotificationType.Success);
                 }
-            }
-            else
-            {
-                var repoText = $"来源：官方插件库（{manifest.InstalledFromUrl}）";
-                ImGui.TextColored(ImGuiColors.DalamudGrey3, repoText);
             }
 
             // Description
@@ -467,7 +452,7 @@ internal partial class PluginInstallerWindow
 
             ImGuiHelpers.ScaledDummy(5);
 
-            if (this.DrawPluginImages(plugin, manifest, isThirdParty, index))
+            if (this.DrawPluginImages(plugin, manifest, index))
                 ImGuiHelpers.ScaledDummy(5);
 
             ImGui.Unindent();
@@ -580,11 +565,10 @@ internal partial class PluginInstallerWindow
     (
         LocalPlugin?    plugin,
         IPluginManifest manifest,
-        bool            isThirdParty,
         int             index
     )
     {
-        var hasImages = this.imageCache.TryGetImages(plugin, manifest, isThirdParty, out var imageTextures);
+        var hasImages = this.imageCache.TryGetImages(plugin, manifest, out var imageTextures);
         if (!hasImages || imageTextures.All(x => x == null))
             return false;
 

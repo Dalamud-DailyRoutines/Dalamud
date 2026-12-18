@@ -4,7 +4,6 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Threading.Tasks;
-
 using Dalamud.Configuration;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text.Sanitizer;
@@ -57,11 +56,8 @@ public interface IDalamudPluginInterface : IServiceProvider
     bool IsAutoUpdateComplete { get; }
 
     /// <summary>
-    /// Gets the repository from which this plugin was installed.
-    ///
-    /// If a plugin was installed from the official/main repository, this will return the value of
-    /// <see cref="SpecialPluginSource.MainRepo"/>. Developer plugins will return the value of
-    /// <see cref="SpecialPluginSource.DevPlugin"/>.
+    /// Gets the repository URL from which this plugin was installed.
+    /// Developer plugins will return the value of <see cref="SpecialPluginSource.DevPlugin"/>.
     /// </summary>
     string SourceRepository { get; }
 

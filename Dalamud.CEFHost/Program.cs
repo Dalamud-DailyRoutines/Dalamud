@@ -24,7 +24,7 @@ internal static partial class Program
         }
     }
 
-    private static Task<int> Main(string[] args)
+    private static int Main(string[] args)
     {
         string? pipeName           = null;
         string? cachePath          = null;
@@ -72,7 +72,7 @@ internal static partial class Program
             $"cache={cachePath} cefDir={cefDir}"
         );
         if (string.IsNullOrWhiteSpace(pipeName))
-            return Task.FromResult(2);
+            return 2;
 
         var resolvedCefDir = string.IsNullOrWhiteSpace(cefDir) ?
                                  AppContext.BaseDirectory :
@@ -81,7 +81,7 @@ internal static partial class Program
         if (!File.Exists(Path.Combine(resolvedCefDir, "libcef.dll")))
         {
             Log($"libcef.dll missing in cefDir={resolvedCefDir}");
-            return Task.FromResult(3);
+            return 3;
         }
 
         var sameDir = string.Equals
@@ -99,18 +99,76 @@ internal static partial class Program
                 Log($"SetDllDirectory failed err={Marshal.GetLastWin32Error()} dir={resolvedCefDir}");
         }
 
-        return CEFHostRunner.RunAsync
-        (
-            pipeName,
-            resolvedCefDir,
-            sameDir,
-            cachePath,
-            parentPid,
-            requestedDebugPort
+        return RunWithPreciseTimers
+        (() => CEFHostRunner.Run
+            (
+                pipeName,
+                resolvedCefDir,
+                sameDir,
+                cachePath,
+                parentPid,
+                requestedDebugPort
+            )
         );
     }
 
-    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    /// <summary>
+    /// The copy wait in <see cref="CEFDX11SharedBuffer"/> has a deadline. CEFHost is windowless and, while the game is in
+    /// the background, Windows ignores its timer-resolution requests, so every timed wait is rounded up to the 15.6 ms
+    /// tick and a 16 ms deadline can block CEF's UI thread for ~31 ms. Opt out of that (as Chromium's own GPU process does)
+    /// and ask for 1 ms timers.
+    /// </summary>
+    private static int RunWithPreciseTimers(Func<int> run)
+    {
+        var periodSet = RequestPreciseTimers();
+
+        try
+        {
+            return run();
+        }
+        finally
+        {
+            if (periodSet)
+                _ = TimeEndPeriod(1);
+        }
+    }
+
+    private static bool RequestPreciseTimers()
+    {
+        var info = new ProcessPowerThrottlingState
+        {
+            Version     = 1, // PROCESS_POWER_THROTTLING_CURRENT_VERSION
+            ControlMask = 4, // PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+            StateMask   = 0  // ...turned off: honour timeBeginPeriod
+        };
+        var ok = SetProcessInformation(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, ref info, Marshal.SizeOf<ProcessPowerThrottlingState>());
+        var rc = TimeBeginPeriod(1);
+        Log($"timers: honourTimerResolution={ok} timeBeginPeriod(1)={rc}");
+        return rc == 0; // TIMERR_NOERROR
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessPowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessInformation(nint process, int infoClass, ref ProcessPowerThrottlingState info, int size);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetCurrentProcess();
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+    private static partial uint TimeBeginPeriod(uint period);
+
+    [LibraryImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+    private static partial uint TimeEndPeriod(uint period);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "SetDllDirectoryW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetDllDirectory(string lpPathName);
 }

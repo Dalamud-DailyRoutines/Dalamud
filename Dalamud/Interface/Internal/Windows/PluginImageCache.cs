@@ -5,7 +5,6 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Interface.Textures.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Networking.Http;
@@ -13,7 +12,6 @@ using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
-
 using Serilog;
 
 namespace Dalamud.Interface.Internal.Windows;
@@ -44,7 +42,7 @@ internal class PluginImageCache : IInternalDisposableService
     /// </summary>
     public const int PluginIconHeight = 512;
 
-    private const string MainRepoDip17ImageUrl = "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/{0}/{1}/images/{2}";
+    private const string DIP17_IMAGE_URL = "https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/{0}/{1}/images/{2}";
 
     [ServiceManager.ServiceDependency]
     private readonly HappyHttpClient happyHttpClient = Service<HappyHttpClient>.Get();
@@ -53,21 +51,27 @@ internal class PluginImageCache : IInternalDisposableService
     private readonly DalamudAssetManager dalamudAssetManager = Service<DalamudAssetManager>.Get();
 
     private readonly BlockingCollection<Tuple<ulong, Func<Task>>> downloadQueue = [];
-    private readonly BlockingCollection<Func<Task>> loadQueue = [];
-    private readonly CancellationTokenSource cancelToken = new();
-    private readonly Task downloadTask;
-    private readonly Task loadTask;
+    private readonly BlockingCollection<Func<Task>>               loadQueue     = [];
+    private readonly CancellationTokenSource                      cancelToken   = new();
+    private readonly Task                                         downloadTask;
+    private readonly Task                                         loadTask;
 
-    private readonly ConcurrentDictionary<string, LoadedIcon?> pluginIconMap = new();
+    private readonly ConcurrentDictionary<string, LoadedIcon?>             pluginIconMap   = new();
     private readonly ConcurrentDictionary<string, IDalamudTextureWrap?[]?> pluginImagesMap = new();
 
     [ServiceManager.ServiceConstructor]
     private PluginImageCache()
     {
-        this.downloadTask = Task.Factory.StartNew(
-            () => this.DownloadTask(8), TaskCreationOptions.LongRunning);
-        this.loadTask = Task.Factory.StartNew(
-            () => this.LoadTask(Environment.ProcessorCount), TaskCreationOptions.LongRunning);
+        this.downloadTask = Task.Factory.StartNew
+        (
+            () => this.DownloadTask(8),
+            TaskCreationOptions.LongRunning
+        );
+        this.loadTask = Task.Factory.StartNew
+        (
+            () => this.LoadTask(Environment.ProcessorCount),
+            TaskCreationOptions.LongRunning
+        );
     }
 
     /// <summary>
@@ -184,11 +188,10 @@ internal class PluginImageCache : IInternalDisposableService
     /// </summary>
     /// <param name="plugin">The installed plugin, if available.</param>
     /// <param name="manifest">The plugin manifest.</param>
-    /// <param name="isThirdParty">If the plugin was third party sourced.</param>
     /// <param name="iconTexture">Cached image textures, or an empty array.</param>
     /// <param name="loadedSince">The time the icon was successfully downloaded.</param>
     /// <returns>True if an entry exists, may be null if currently downloading.</returns>
-    public bool TryGetIcon(LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, out IDalamudTextureWrap? iconTexture, out DateTime? loadedSince)
+    public bool TryGetIcon(LocalPlugin? plugin, IPluginManifest manifest, out IDalamudTextureWrap? iconTexture, out DateTime? loadedSince)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
@@ -200,6 +203,7 @@ internal class PluginImageCache : IInternalDisposableService
         if (!this.pluginIconMap.TryAdd(key, null))
         {
             var loaded = this.pluginIconMap[key];
+
             if (loaded != null)
             {
                 iconTexture = loaded.Texture;
@@ -210,20 +214,22 @@ internal class PluginImageCache : IInternalDisposableService
         }
 
         var requestedFrame = Service<DalamudInterface>.GetNullable()?.FrameCount ?? 0;
-        Task.Run(async () =>
-        {
-            try
+        Task.Run
+        (async () =>
             {
-                var texture = await this.DownloadPluginIconAsync(plugin, manifest, isThirdParty, requestedFrame);
-                if (texture != null)
-                    this.pluginIconMap[key] = new LoadedIcon(texture, DateTime.Now);
+                try
+                {
+                    var texture = await this.DownloadPluginIconAsync(plugin, manifest, requestedFrame);
+                    if (texture != null)
+                        this.pluginIconMap[key] = new LoadedIcon(texture, DateTime.Now);
+                }
+                catch (Exception)
+                {
+                    // Log.Error(ex, $"An unexpected error occurred with the icon for {manifest.InternalName}");
+                    Log.Verbose($"An unexpected error occurred with the icon for {manifest.InternalName}");
+                }
             }
-            catch (Exception)
-            {
-                // Log.Error(ex, $"An unexpected error occurred with the icon for {manifest.InternalName}");
-                Log.Verbose($"An unexpected error occurred with the icon for {manifest.InternalName}");
-            }
-        });
+        );
 
         return false;
     }
@@ -234,10 +240,9 @@ internal class PluginImageCache : IInternalDisposableService
     /// </summary>
     /// <param name="plugin">The installed plugin, if available.</param>
     /// <param name="manifest">The plugin manifest.</param>
-    /// <param name="isThirdParty">If the plugin was third party sourced.</param>
     /// <param name="imageTextures">Cached image textures, or an empty array.</param>
     /// <returns>True if the image array exists, may be empty if currently downloading.</returns>
-    public bool TryGetImages(LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, out IDalamudTextureWrap?[] imageTextures)
+    public bool TryGetImages(LocalPlugin? plugin, IPluginManifest manifest, out IDalamudTextureWrap?[] imageTextures)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
@@ -250,33 +255,37 @@ internal class PluginImageCache : IInternalDisposableService
 
         var target = new IDalamudTextureWrap?[5];
         this.pluginImagesMap[manifest.InternalName] = target;
-        imageTextures = target;
+        imageTextures                               = target;
 
         var requestedFrame = Service<DalamudInterface>.GetNullable()?.FrameCount ?? 0;
-        Task.Run(async () =>
-        {
-            try
+        Task.Run
+        (async () =>
             {
-                await this.DownloadPluginImagesAsync(target, plugin, manifest, isThirdParty, requestedFrame);
+                try
+                {
+                    await this.DownloadPluginImagesAsync(target, plugin, manifest, requestedFrame);
+                }
+                catch (Exception)
+                {
+                    // Log.Error(ex, $"An unexpected error occurred with the images for {manifest.InternalName}");
+                    Log.Verbose($"An unexpected error occurred with the images for {manifest.InternalName}");
+                }
             }
-            catch (Exception)
-            {
-                // Log.Error(ex, $"An unexpected error occurred with the images for {manifest.InternalName}");
-                Log.Verbose($"An unexpected error occurred with the images for {manifest.InternalName}");
-            }
-        });
+        );
 
         return false;
     }
 
-    private async Task<IDalamudTextureWrap?> TryLoadImage(
-        byte[]? bytes,
-        string name,
-        string? loc,
+    private async Task<IDalamudTextureWrap?> TryLoadImage
+    (
+        byte[]?         bytes,
+        string          name,
+        string?         loc,
         IPluginManifest manifest,
-        int maxWidth,
-        int maxHeight,
-        bool requireSquare)
+        int             maxWidth,
+        int             maxHeight,
+        bool            requireSquare
+    )
     {
         if (bytes == null)
             return null;
@@ -284,12 +293,15 @@ internal class PluginImageCache : IInternalDisposableService
         var textureManager = await Service<TextureManager>.GetAsync();
 
         IDalamudTextureWrap? image;
+
         // FIXME(goat): This is a hack around this call failing randomly in certain situations. Might be related to not being called on the main thread.
         try
         {
-            image = await textureManager.CreateFromImageAsync(
+            image = await textureManager.CreateFromImageAsync
+                    (
                         bytes,
-                        $"{nameof(PluginImageCache)}({name} for {manifest.InternalName} at {loc})");
+                        $"{nameof(PluginImageCache)}({name} for {manifest.InternalName} at {loc})"
+                    );
         }
         catch (Exception ex)
         {
@@ -299,7 +311,10 @@ internal class PluginImageCache : IInternalDisposableService
 
         if (image.Width > maxWidth || image.Height > maxHeight)
         {
-            Log.Error($"Plugin {name} for {manifest.InternalName} at {loc} was larger than the maximum allowed resolution ({image.Width}x{image.Height} > {maxWidth}x{maxHeight}).");
+            Log.Error
+            (
+                $"Plugin {name} for {manifest.InternalName} at {loc} was larger than the maximum allowed resolution ({image.Width}x{image.Height} > {maxWidth}x{maxHeight})."
+            );
             image.Dispose();
             return null;
         }
@@ -317,47 +332,58 @@ internal class PluginImageCache : IInternalDisposableService
     private Task<T> RunInDownloadQueue<T>(Func<Task<T>> func, ulong requestedFrame)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.downloadQueue.Add(Tuple.Create(requestedFrame, async () =>
-        {
-            try
-            {
-                tcs.SetResult(await func());
-            }
-            catch (Exception e)
-            {
-                tcs.SetException(e);
-            }
-        }));
+        this.downloadQueue.Add
+        (
+            Tuple.Create
+            (
+                requestedFrame,
+                async () =>
+                {
+                    try
+                    {
+                        tcs.SetResult(await func());
+                    }
+                    catch (Exception e)
+                    {
+                        tcs.SetException(e);
+                    }
+                }
+            )
+        );
         return tcs.Task;
     }
 
     private Task<T> RunInLoadQueue<T>(Func<Task<T>> func)
     {
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        this.loadQueue.Add(async () =>
-        {
-            try
+        this.loadQueue.Add
+        (async () =>
             {
-                tcs.SetResult(await func());
+                try
+                {
+                    tcs.SetResult(await func());
+                }
+                catch (Exception e)
+                {
+                    tcs.SetException(e);
+                }
             }
-            catch (Exception e)
-            {
-                tcs.SetException(e);
-            }
-        });
+        );
         return tcs.Task;
     }
 
     private async Task DownloadTask(int concurrency)
     {
-        var token = this.cancelToken.Token;
+        var token        = this.cancelToken.Token;
         var runningTasks = new List<Task>();
         var pendingFuncs = new List<Tuple<ulong, Func<Task>>>();
+
         while (true)
         {
             try
             {
                 token.ThrowIfCancellationRequested();
+
                 if (pendingFuncs.Count == 0)
                 {
                     if (!this.downloadQueue.TryTake(out var taskTuple, -1, token))
@@ -374,9 +400,11 @@ internal class PluginImageCache : IInternalDisposableService
                 pendingFuncs = pendingFuncs.OrderBy(x => x.Item1).ToList();
 
                 var item1 = pendingFuncs.Last().Item1;
+
                 while (pendingFuncs.Count != 0 && pendingFuncs.Last().Item1 == item1)
                 {
                     token.ThrowIfCancellationRequested();
+
                     while (runningTasks.Count >= concurrency)
                     {
                         await Task.WhenAny(runningTasks);
@@ -411,13 +439,15 @@ internal class PluginImageCache : IInternalDisposableService
 
     private async Task LoadTask(int concurrency)
     {
-        var token = this.cancelToken.Token;
+        var token        = this.cancelToken.Token;
         var runningTasks = new List<Task>();
+
         while (true)
         {
             try
             {
                 token.ThrowIfCancellationRequested();
+
                 while (runningTasks.Count >= concurrency)
                 {
                     await Task.WhenAny(runningTasks);
@@ -443,40 +473,43 @@ internal class PluginImageCache : IInternalDisposableService
         Log.Debug("Plugin image loader has shutdown");
     }
 
-    private async Task<IDalamudTextureWrap?> DownloadPluginIconAsync(LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, ulong requestedFrame)
+    private async Task<IDalamudTextureWrap?> DownloadPluginIconAsync(LocalPlugin? plugin, IPluginManifest manifest, ulong requestedFrame)
     {
         if (plugin is { IsDev: true })
         {
             var file = this.GetPluginIconFileInfo(plugin);
+
             if (file != null)
             {
                 Log.Verbose($"Fetching icon for {manifest.InternalName} from {file.FullName}");
 
-                var fileBytes = await this.RunInDownloadQueue(
+                var fileBytes = await this.RunInDownloadQueue
+                                (
                                     () => File.ReadAllBytesAsync(file.FullName),
-                                    requestedFrame);
-                var fileIcon = await this.RunInLoadQueue(
-                                   () => this.TryLoadImage(
-                                       fileBytes,
-                                       "icon",
-                                       file.FullName,
-                                       manifest,
-                                       PluginIconWidth,
-                                       PluginIconHeight,
-                                       true));
+                                    requestedFrame
+                                );
+                var fileIcon = await this.RunInLoadQueue
+                               (() => this.TryLoadImage
+                                (
+                                    fileBytes,
+                                    "icon",
+                                    file.FullName,
+                                    manifest,
+                                    PluginIconWidth,
+                                    PluginIconHeight,
+                                    true
+                                )
+                               );
+
                 if (fileIcon != null)
                 {
                     Log.Verbose($"Plugin icon for {manifest.InternalName} loaded from disk");
                     return fileIcon;
                 }
             }
-
-            // Dev plugins are likely going to look like a main repo plugin, the InstalledFrom field is going to be null.
-            // So instead, set the value manually so we download from the urls specified.
-            isThirdParty = true;
         }
 
-        var url = this.GetPluginIconUrl(manifest, isThirdParty);
+        var url = GetPluginIconUrl(manifest);
 
         if (url.IsNullOrEmpty())
         {
@@ -487,7 +520,8 @@ internal class PluginImageCache : IInternalDisposableService
         Log.Verbose($"Downloading icon for {manifest.InternalName} from {url}");
 
         // ReSharper disable once RedundantTypeArgumentsOfMethod
-        var bytes = await this.RunInDownloadQueue<byte[]?>(
+        var bytes = await this.RunInDownloadQueue<byte[]?>
+                    (
                         async () =>
                         {
                             var data = await this.happyHttpClient.SharedHttpClient.GetAsync(url);
@@ -497,19 +531,19 @@ internal class PluginImageCache : IInternalDisposableService
                             data.EnsureSuccessStatusCode();
                             return await data.Content.ReadAsByteArrayAsync();
                         },
-                        requestedFrame);
+                        requestedFrame
+                    );
 
         if (bytes == null)
             return null;
 
-        var icon = await this.RunInLoadQueue(
-                       () => this.TryLoadImage(bytes, "icon", url, manifest, PluginIconWidth, PluginIconHeight, true));
+        var icon = await this.RunInLoadQueue(() => this.TryLoadImage(bytes, "icon", url, manifest, PluginIconWidth, PluginIconHeight, true));
         if (icon != null)
             Log.Verbose($"Plugin icon for {manifest.InternalName} loaded");
         return icon;
     }
 
-    private async Task DownloadPluginImagesAsync(IDalamudTextureWrap?[] pluginImages, LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, ulong requestedFrame)
+    private async Task DownloadPluginImagesAsync(IDalamudTextureWrap?[] pluginImages, LocalPlugin? plugin, IPluginManifest manifest, ulong requestedFrame)
     {
         if (plugin is { IsDev: true })
         {
@@ -518,30 +552,41 @@ internal class PluginImageCache : IInternalDisposableService
                             .Where(x => x is { Exists: true })
                             .Select(x => (FileInfo)x!)
                             .ToList();
+
             for (var i = 0; i < files.Count && i < pluginImages.Length; i++)
             {
                 var file = files[i];
-                var i2 = i;
-                fileTasks.Add(Task.Run(async () =>
-                {
-                    var bytes = await this.RunInDownloadQueue(
-                                    () => File.ReadAllBytesAsync(file.FullName),
-                                    requestedFrame);
-                    var image = await this.RunInLoadQueue(
-                                    () => this.TryLoadImage(
-                                        bytes,
-                                        $"image{i2 + 1}",
-                                        file.FullName,
-                                        manifest,
-                                        PluginImageWidth,
-                                        PluginImageHeight,
-                                        false));
-                    if (image == null)
-                        return;
+                var i2   = i;
+                fileTasks.Add
+                (
+                    Task.Run
+                    (async () =>
+                        {
+                            var bytes = await this.RunInDownloadQueue
+                                        (
+                                            () => File.ReadAllBytesAsync(file.FullName),
+                                            requestedFrame
+                                        );
+                            var image = await this.RunInLoadQueue
+                                        (() => this.TryLoadImage
+                                         (
+                                             bytes,
+                                             $"image{i2 + 1}",
+                                             file.FullName,
+                                             manifest,
+                                             PluginImageWidth,
+                                             PluginImageHeight,
+                                             false
+                                         )
+                                        );
+                            if (image == null)
+                                return;
 
-                    Log.Verbose($"Plugin image{i2 + 1} for {manifest.InternalName} loaded from disk");
-                    pluginImages[i2] = image;
-                }));
+                            Log.Verbose($"Plugin image{i2 + 1} for {manifest.InternalName} loaded from disk");
+                            pluginImages[i2] = image;
+                        }
+                    )
+                );
             }
 
             try
@@ -555,14 +600,11 @@ internal class PluginImageCache : IInternalDisposableService
 
             if (pluginImages.Any(x => x != null))
                 return;
-
-            // Dev plugins are likely going to look like a main repo plugin, the InstalledFrom field is going to be null.
-            // So instead, set the value manually so we download from the urls specified.
-            isThirdParty = true;
         }
 
-        var urls = this.GetPluginImageUrls(manifest, isThirdParty);
+        var urls = GetPluginImageUrls(manifest);
         urls = urls?.Where(x => !string.IsNullOrEmpty(x)).ToList();
+
         if (urls?.Any() != true)
         {
             Log.Verbose($"Images for {manifest.InternalName} are not available");
@@ -570,44 +612,54 @@ internal class PluginImageCache : IInternalDisposableService
         }
 
         var tasks = new List<Task>();
+
         for (var i = 0; i < urls.Count && i < pluginImages.Length; i++)
         {
-            var i2 = i;
+            var i2  = i;
             var url = urls[i];
-            tasks.Add(Task.Run(async () =>
-            {
-                Log.Verbose($"Downloading image{i2 + 1} for {manifest.InternalName} from {url}");
-                // ReSharper disable once RedundantTypeArgumentsOfMethod
-                var bytes = await this.RunInDownloadQueue<byte[]?>(
-                                async () =>
-                                {
-                                    var httpClient = this.happyHttpClient.SharedHttpClient;
-                                    var data = await httpClient.GetAsync(url);
-                                    if (data.StatusCode == HttpStatusCode.NotFound)
-                                        return null;
+            tasks.Add
+            (
+                Task.Run
+                (async () =>
+                    {
+                        Log.Verbose($"Downloading image{i2 + 1} for {manifest.InternalName} from {url}");
+                        // ReSharper disable once RedundantTypeArgumentsOfMethod
+                        var bytes = await this.RunInDownloadQueue<byte[]?>
+                                    (
+                                        async () =>
+                                        {
+                                            var httpClient = this.happyHttpClient.SharedHttpClient;
+                                            var data       = await httpClient.GetAsync(url);
+                                            if (data.StatusCode == HttpStatusCode.NotFound)
+                                                return null;
 
-                                    data.EnsureSuccessStatusCode();
-                                    return await data.Content.ReadAsByteArrayAsync();
-                                },
-                                requestedFrame);
+                                            data.EnsureSuccessStatusCode();
+                                            return await data.Content.ReadAsByteArrayAsync();
+                                        },
+                                        requestedFrame
+                                    );
 
-                if (bytes == null)
-                    return;
+                        if (bytes == null)
+                            return;
 
-                var image = await this.TryLoadImage(
-                                bytes,
-                                $"image{i2 + 1}",
-                                "queue",
-                                manifest,
-                                PluginImageWidth,
-                                PluginImageHeight,
-                                false);
-                if (image == null)
-                    return;
+                        var image = await this.TryLoadImage
+                                    (
+                                        bytes,
+                                        $"image{i2 + 1}",
+                                        "queue",
+                                        manifest,
+                                        PluginImageWidth,
+                                        PluginImageHeight,
+                                        false
+                                    );
+                        if (image == null)
+                            return;
 
-                Log.Verbose($"Image{i2 + 1} for {manifest.InternalName} loaded");
-                pluginImages[i2] = image;
-            }));
+                        Log.Verbose($"Image{i2 + 1} for {manifest.InternalName} loaded");
+                        pluginImages[i2] = image;
+                    }
+                )
+            );
         }
 
         try
@@ -620,35 +672,35 @@ internal class PluginImageCache : IInternalDisposableService
         }
     }
 
-    private string? GetPluginIconUrl(IPluginManifest manifest, bool isThirdParty)
+    private static string? GetPluginIconUrl(IPluginManifest manifest)
     {
-        if (isThirdParty)
+        if (!manifest.IconUrl.IsNullOrEmpty())
             return manifest.IconUrl;
 
-        if (manifest.Dip17Channel.IsNullOrEmpty())
-            return null;
-
-        return MainRepoDip17ImageUrl.Format(manifest.Dip17Channel!, manifest.InternalName, "icon.png");
+        return manifest.Dip17Channel.IsNullOrEmpty() ?
+                   null :
+                   DIP17_IMAGE_URL.Format(manifest.Dip17Channel!, manifest.InternalName, "icon.png");
     }
 
-    private List<string?>? GetPluginImageUrls(IPluginManifest manifest, bool isThirdParty)
+    private static List<string?>? GetPluginImageUrls(IPluginManifest manifest)
     {
-        if (isThirdParty)
+        if (manifest.ImageUrls is { Count: > 0 })
         {
-            if (manifest.ImageUrls?.Count > 5)
+            if (manifest.ImageUrls.Count > 5)
             {
                 Log.Warning($"Plugin {manifest.InternalName} has too many images");
-                return manifest.ImageUrls.Take(5).ToList();
+                return [.. manifest.ImageUrls.Take(5)];
             }
 
             return manifest.ImageUrls;
         }
 
-        var output = new List<string>();
+        if (manifest.Dip17Channel.IsNullOrEmpty())
+            return null;
+
+        var output = new List<string?>();
         for (var i = 1; i <= 5; i++)
-        {
-            output.Add(MainRepoDip17ImageUrl.Format(manifest.Dip17Channel!, manifest.InternalName, $"image{i}.png"));
-        }
+            output.Add(DIP17_IMAGE_URL.Format(manifest.Dip17Channel!, manifest.InternalName, $"image{i}.png"));
 
         return output;
     }
@@ -677,6 +729,7 @@ internal class PluginImageCache : IInternalDisposableService
         for (var i = 1; i <= 5; i++)
         {
             var devUrl = new FileInfo(Path.Combine(pluginDir.FullName, "images", $"image{i}.png"));
+
             if (devUrl.Exists)
             {
                 output.Add(devUrl);
@@ -694,5 +747,9 @@ internal class PluginImageCache : IInternalDisposableService
     /// </summary>
     /// <param name="Texture">The texture of the icon.</param>
     /// <param name="LoadedSince">The time the icon was loaded at.</param>
-    private record LoadedIcon(IDalamudTextureWrap Texture, DateTime LoadedSince);
+    private record LoadedIcon
+    (
+        IDalamudTextureWrap Texture,
+        DateTime            LoadedSince
+    );
 }

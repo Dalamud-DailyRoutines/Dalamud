@@ -19,16 +19,18 @@ internal static class CEFHostRunner
         new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<int, string>                                                     BrowserIdToSurfaceId    = new();
     private static readonly ConcurrentDictionary<long, TaskCompletionSource<WebViewIPC.ResourceResponseCommand?>> PendingResourceRequests = new();
-    private static readonly Channel<string> OutboundChannel = Channel.CreateUnbounded<string>
+    private static readonly Channel<string> OutboundChannel = Channel.CreateBounded<string>
     (
-        new UnboundedChannelOptions { SingleReader = true }
+        new BoundedChannelOptions(512) { SingleReader = true }
     );
+
+    private static readonly CancellationTokenSource OutboundFailed = new();
 
     private static long                              nextResourceReqId;
     private static DalamudLocalSchemeHandlerFactory? localSchemeHandler;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static async Task<int> RunAsync
+    public static int Run
     (
         string  pipeName,
         string  cefDir,
@@ -44,15 +46,13 @@ internal static class CEFHostRunner
             return 3;
         }
 
-        using var cts = new CancellationTokenSource();
-        if (parentPid > 0)
-            StartParentWatchdog(parentPid, cts);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(OutboundFailed.Token);
 
         var subprocessPath = Path.Combine(AppContext.BaseDirectory, "CefSharp.BrowserSubprocess.exe");
         Program.RemoteDebuggingPort = requestedDebugPort > 0 ?
                                           FindFreeLoopbackPort(requestedDebugPort) :
                                           0;
-        var settings = new CefSettings
+        using var settings = new CefSettings
         {
             WindowlessRenderingEnabled = true,
             MultiThreadedMessageLoop   = true,
@@ -62,6 +62,12 @@ internal static class CEFHostRunner
 
         // CefSharp.OffScreen adds --mute-audio by default, which silences WebAudio and media elements in every window.
         settings.EnableAudio();
+
+        // A software OnPaint avoids both Chromium GPU scheduling and the extra
+        // cross-device copy fence when the foreground game saturates the GPU.
+        var useSharedTextures = Environment.GetEnvironmentVariable("DALAMUD_CEF_GPU") == "1";
+        if (!useSharedTextures)
+            settings.CefCommandLineArgs["disable-gpu"] = "1";
 
         if (!sameDir)
         {
@@ -87,24 +93,35 @@ internal static class CEFHostRunner
             return 3;
         }
 
-        Log("cef.init ok");
-        localSchemeHandler = new DalamudLocalSchemeHandlerFactory
-        (
-            parentPid,
-            TryResolveSurfaceId,
-            RequestResourceFromHostAsync
-        );
-        Cef.GetGlobalRequestContext()?.RegisterSchemeHandlerFactory
-        (
-            "https",
-            "dalamud.local",
-            localSchemeHandler
-        );
-
+        // CEF owns its own message loop. Keep the initializing thread here until IPC drains.
+        CEFDX11SharedBuffer? sharedBuffer = null;
+        var watchdog = Task.CompletedTask;
         try
         {
-            using var sharedBuffer = new CEFDX11SharedBuffer();
-            await RunPipeLoopAsync(pipeName, sharedBuffer, cts).ConfigureAwait(false);
+            if (parentPid > 0)
+                watchdog = WatchParentAsync(parentPid, cts);
+
+            Log("cef.init ok");
+            localSchemeHandler = new DalamudLocalSchemeHandlerFactory
+            (
+                parentPid,
+                TryResolveSurfaceId,
+                RequestResourceFromHostAsync
+            );
+            Cef.GetGlobalRequestContext()?.RegisterSchemeHandlerFactory
+            (
+                "https",
+                "dalamud.local",
+                localSchemeHandler
+            );
+
+            if (useSharedTextures)
+                sharedBuffer = new CEFDX11SharedBuffer();
+            RunPipeLoopAsync(pipeName, sharedBuffer, cts).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // Parent exited during connection.
         }
         catch (Exception ex)
         {
@@ -113,20 +130,43 @@ internal static class CEFHostRunner
         }
         finally
         {
-            foreach (var pending in PendingResourceRequests.Values)
-                pending.TrySetResult(null);
+            try
+            {
+                cts.Cancel();
+                watchdog.GetAwaiter().GetResult();
+                foreach (var pending in PendingResourceRequests.Values)
+                    pending.TrySetResult(null);
 
-            PendingResourceRequests.Clear();
+                PendingResourceRequests.Clear();
+                foreach (var surface in Surfaces.Values)
+                {
+                    try
+                    {
+                        surface.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log($"surface cleanup failed: {ex}");
+                    }
+                }
 
-            foreach (var surface in Surfaces.Values)
-                surface.Dispose();
-
-            Surfaces.Clear();
-            BrowserIdToSurfaceId.Clear();
-            localSchemeHandler?.Dispose();
-            localSchemeHandler = null;
-            Cef.Shutdown();
-            Log("cef.shutdown complete");
+                Surfaces.Clear();
+                BrowserIdToSurfaceId.Clear();
+                localSchemeHandler?.Dispose();
+                localSchemeHandler = null;
+            }
+            finally
+            {
+                try
+                {
+                    sharedBuffer?.Dispose();
+                }
+                finally
+                {
+                    Cef.Shutdown();
+                    Log("cef.shutdown complete");
+                }
+            }
         }
 
         return 0;
@@ -146,7 +186,7 @@ internal static class CEFHostRunner
     private static async Task RunPipeLoopAsync
     (
         string                  pipeName,
-        CEFDX11SharedBuffer     sharedBuffer,
+        CEFDX11SharedBuffer?    sharedBuffer,
         CancellationTokenSource cts
     )
     {
@@ -186,6 +226,11 @@ internal static class CEFHostRunner
                 catch (Exception ex)
                 {
                     Log($"pipe.writer error: {ex.Message}");
+                }
+                finally
+                {
+                    // A lost writer also invalidates the command stream.
+                    await cts.CancelAsync().ConfigureAwait(false);
                 }
             },
             writerCts
@@ -235,7 +280,7 @@ internal static class CEFHostRunner
         }
     }
 
-    private static void DispatchCommand(string jsonLine, CEFDX11SharedBuffer sharedBuffer)
+    private static void DispatchCommand(string jsonLine, CEFDX11SharedBuffer? sharedBuffer)
     {
         try
         {
@@ -366,10 +411,11 @@ internal static class CEFHostRunner
     {
         try
         {
-            OutboundChannel.Writer.TryWrite
-            (
-                JsonSerializer.Serialize(hostEvent, WebViewIPCJsonContext.Default.HostEvent)
-            );
+            // Never block a CEF callback or silently lose a ready/resource event.
+            // Closing the session lets the client recreate pages with its usual backoff.
+            var json = JsonSerializer.Serialize(hostEvent, WebViewIPCJsonContext.Default.HostEvent);
+            if (!OutboundChannel.Writer.TryWrite(json))
+                _ = OutboundFailed.CancelAsync();
         }
         catch (Exception ex)
         {
@@ -404,27 +450,24 @@ internal static class CEFHostRunner
         }
     }
 
-    private static void StartParentWatchdog(int parentPid, CancellationTokenSource cts) =>
-        _ = Task.Run
-        (async () =>
-            {
-                try
-                {
-                    using var parent = Process.GetProcessById(parentPid);
-                    await parent.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-                }
-                catch (ArgumentException)
-                {
-                    // ignored
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
+    private static async Task WatchParentAsync(int parentPid, CancellationTokenSource cts)
+    {
+        try
+        {
+            using var parent = Process.GetProcessById(parentPid);
+            await parent.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log($"parent unavailable: {ex.Message}");
+        }
 
-                cts.Cancel();
-            }
-        );
+        cts.Cancel();
+    }
 
     private static int FindFreeLoopbackPort(int preferredPort)
     {

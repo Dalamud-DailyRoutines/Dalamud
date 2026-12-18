@@ -37,10 +37,10 @@ internal class SettingsTabPlugin : SettingsTab
 
     private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
 
-    private List<ThirdPartyRepoSettings> thirdRepoList = [];
-    private bool                         thirdRepoListChanged;
-    private string                       thirdRepoTempUrl  = string.Empty;
-    private string                       thirdRepoAddError = string.Empty;
+    private List<PluginRepoSettings> repoList = [];
+    private bool                     repoListChanged;
+    private string                   repoTempUrl  = string.Empty;
+    private string                   repoAddError = string.Empty;
 
     private List<DevPluginLocationSettings> devPluginLocations = [];
     private bool                            devPluginLocationsChanged;
@@ -58,14 +58,14 @@ internal class SettingsTabPlugin : SettingsTab
 
     public override void OnClose()
     {
-        thirdRepoList      = [.. Service<DalamudConfiguration>.Get().ThirdRepoList.Select(x => x.Clone())];
+        repoList           = [.. Service<DalamudConfiguration>.Get().RepoList.Select(x => x.Clone())];
         devPluginLocations = [.. Service<DalamudConfiguration>.Get().DevPluginLoadLocations.Select(x => x.Clone())];
     }
 
     public override void Load()
     {
-        thirdRepoList        = [.. Service<DalamudConfiguration>.Get().ThirdRepoList.Select(x => x.Clone())];
-        thirdRepoListChanged = false;
+        repoList        = [.. Service<DalamudConfiguration>.Get().RepoList.Select(x => x.Clone())];
+        repoListChanged = false;
 
         devPluginLocations        = [.. Service<DalamudConfiguration>.Get().DevPluginLoadLocations.Select(x => x.Clone())];
         devPluginLocationsChanged = false;
@@ -80,12 +80,12 @@ internal class SettingsTabPlugin : SettingsTab
 
     public override void Save()
     {
-        Config.ThirdRepoList = [.. thirdRepoList.Select(x => x.Clone())];
+        Config.RepoList = [.. repoList.Select(x => x.Clone())];
 
-        if (thirdRepoListChanged)
+        if (repoListChanged)
         {
-            _                    = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
-            thirdRepoListChanged = false;
+            _               = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
+            repoListChanged = false;
         }
 
         Config.DevPluginLoadLocations = [.. devPluginLocations.Select(x => x.Clone())];
@@ -122,10 +122,10 @@ internal class SettingsTabPlugin : SettingsTab
                 DrawAutoUpdateTabItem();
         }
 
-        using (var thirdRepoItem = ImRaii.TabItem("第三方插件##Dalamud.Settings.Tabs.Plugin.Tab.ThirdRepo"))
+        using (var repoItem = ImRaii.TabItem("插件仓库##Dalamud.Settings.Tabs.Plugin.Tab.Repo"))
         {
-            if (thirdRepoItem)
-                DrawThirdRepoTabItem();
+            if (repoItem)
+                DrawRepoTabItem();
         }
 
         using (var localPluginItem = ImRaii.TabItem("本地插件##Dalamud.Settings.Tabs.Plugin.Tab.LocalPlugin"))
@@ -135,8 +135,9 @@ internal class SettingsTabPlugin : SettingsTab
         }
     }
 
-    private static bool ValidThirdPartyRepoUrl(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var uriResult) && (uriResult.Scheme == Uri.UriSchemeHttps || uriResult.Scheme == Uri.UriSchemeHttp);
+    private static bool ValidRepoUrl(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uriResult) &&
+           (uriResult.Scheme == Uri.UriSchemeHttps || uriResult.Scheme == Uri.UriSchemeHttp);
 
     private static bool ValidDevPluginPath(string path)
         => Path.IsPathRooted(path) && Path.GetExtension(path) == ".dll";
@@ -172,56 +173,7 @@ internal class SettingsTabPlugin : SettingsTab
 
     private void DrawGeneralTabItem()
     {
-        var mainRepoUrl          = Config.MainRepoUrl;
         var useSoilPluginManager = Config.UseSoilPluginManager;
-
-        ImGui.Text("默认主库");
-
-        if (ImGui.RadioButton("国服 (Daily Routines)", mainRepoUrl == PluginRepository.MainRepoUrlSoil))
-        {
-            Config.MainRepoUrl = PluginRepository.MainRepoUrlSoil;
-            Config.QueueSave();
-
-            _ = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
-        }
-
-        ImGui.SameLine();
-
-        if (ImGui.RadioButton("国际服 (goatcorp)", mainRepoUrl == PluginRepository.MainRepoUrlGoatCorp))
-        {
-            Config.MainRepoUrl = PluginRepository.MainRepoUrlGoatCorp;
-            Config.QueueSave();
-
-            _ = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
-        }
-
-        ImGuiHelpers.ScaledDummy(15f);
-
-        ImGui.Text("自定义主库链接");
-
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "修改主库链接, 如果不清楚什么是主库，那就不应该修改下面内容");
-
-        ImGuiHelpers.ScaledDummy(15f);
-
-        ImGui.SetNextItemWidth(-1f);
-        ImGui.InputText("###CustomMainRepo", ref mainRepoUrl, 1024);
-
-        if (ImGui.IsItemDeactivatedAfterEdit())
-        {
-            if (string.IsNullOrWhiteSpace(mainRepoUrl))
-                mainRepoUrl = PluginRepository.MainRepoUrlSoil;
-
-            Config.MainRepoUrl = mainRepoUrl;
-            Config.QueueSave();
-
-            _ = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
-        }
-
-        ImGuiHelpers.ScaledDummy(15f);
-
-        ImGui.Separator();
-
-        ImGuiHelpers.ScaledDummy(15f);
 
         ImGui.Text("插件库排序方式");
 
@@ -303,13 +255,13 @@ internal class SettingsTabPlugin : SettingsTab
         ImGuiHelpers.ScaledDummy(15f);
     }
 
-    private void DrawThirdRepoTabItem()
+    private void DrawRepoTabItem()
     {
-        using var id = ImRaii.PushId("thirdRepo"u8);
+        using var id = ImRaii.PushId("pluginRepo"u8);
 
-        ImGui.Text("第三方插件仓库");
+        ImGui.Text("插件仓库");
 
-        if (thirdRepoListChanged)
+        if (repoListChanged)
         {
             ImGui.SameLine();
             ImGui.TextColored(ImGuiColors.HealerGreen, "[已修改]");
@@ -318,16 +270,16 @@ internal class SettingsTabPlugin : SettingsTab
         ImGui.TextColoredWrapped
         (
             ImGuiColors.DalamudGrey,
-            "添加第三方插件仓库，可能导致数据丢失、游戏崩溃等，请自行承担使用风险。"
+            "管理所有插件仓库链接，可自由添加、启用、禁用或删除任意仓库。"
         );
 
         ImGuiHelpers.ScaledDummy(15f);
 
-        ThirdPartyRepoSettings repoToRemove = null;
+        PluginRepoSettings? repoToRemove = null;
 
         using (var table = ImRaii.Table
                (
-                   "ThirdRepoTable",
+                   "PluginRepoTable",
                    4,
                    ImGuiTableFlags.Borders   |
                    ImGuiTableFlags.RowBg     |
@@ -346,10 +298,10 @@ internal class SettingsTabPlugin : SettingsTab
 
                 var repoNumber = 1;
 
-                foreach (var thirdRepoSetting in thirdRepoList)
+                foreach (var repoSetting in repoList)
                 {
                     ImGui.TableNextRow();
-                    using var repoId = ImRaii.PushId(thirdRepoSetting.Url);
+                    using var repoId = ImRaii.PushId(repoSetting.Url);
 
                     ImGui.TableNextColumn();
                     var repoNumberStr = repoNumber.ToString();
@@ -359,47 +311,51 @@ internal class SettingsTabPlugin : SettingsTab
 
                     ImGui.TableNextColumn();
                     ImGui.SetNextItemWidth(-1);
-                    var url = thirdRepoSetting.Url;
+                    var url = repoSetting.Url;
 
-                    if (ImGui.InputText("##thirdRepoInput", ref url, 65535, ImGuiInputTextFlags.EnterReturnsTrue))
+                    if (ImGui.InputText("##repoInput", ref url, 65535, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
-                        var contains = thirdRepoList.Select(repo => repo.Url).Contains(url);
+                        url = url.Trim();
+                        var contains = repoList.Any
+                        (repo => !ReferenceEquals(repo, repoSetting) &&
+                                 string.Equals(repo.Url, url, StringComparison.OrdinalIgnoreCase)
+                        );
 
-                        if (thirdRepoSetting.Url == url)
+                        if (string.Equals(repoSetting.Url, url, StringComparison.Ordinal))
                         {
                             // 无变化
                         }
                         else if (contains)
                         {
-                            thirdRepoAddError = "[仓库已经存在]";
-                            Task.Delay(5000).ContinueWith(_ => thirdRepoAddError = string.Empty);
+                            repoAddError = "[仓库已经存在]";
+                            Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
                         }
-                        else if (!ValidThirdPartyRepoUrl(url))
+                        else if (!ValidRepoUrl(url))
                         {
-                            thirdRepoAddError = "[仓库链接无效]";
-                            Task.Delay(5000).ContinueWith(_ => thirdRepoAddError = string.Empty);
+                            repoAddError = "[仓库链接无效]";
+                            Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
                         }
                         else
                         {
-                            thirdRepoSetting.Url = url;
-                            thirdRepoListChanged = true;
+                            repoSetting.Url = url;
+                            repoListChanged = true;
                         }
                     }
 
                     ImGui.TableNextColumn();
-                    var isEnabled = thirdRepoSetting.IsEnabled;
+                    var isEnabled = repoSetting.IsEnabled;
                     var checkPosX = ImGui.GetCursorPosX() + ((ImGui.GetContentRegionAvail().X - (24 * ImGuiHelpers.GlobalScale)) / 2);
                     ImGui.SetCursorPosX(checkPosX);
 
-                    if (ImGui.Checkbox("##thirdRepoCheck", ref isEnabled))
+                    if (ImGui.Checkbox("##repoCheck", ref isEnabled))
                     {
-                        thirdRepoSetting.IsEnabled = isEnabled;
-                        thirdRepoListChanged       = true;
+                        repoSetting.IsEnabled = isEnabled;
+                        repoListChanged       = true;
                     }
 
                     ImGui.TableNextColumn();
                     if (ImGuiComponents.IconButton(FontAwesomeIcon.Trash))
-                        repoToRemove = thirdRepoSetting;
+                        repoToRemove = repoSetting;
 
                     repoNumber++;
                 }
@@ -410,38 +366,39 @@ internal class SettingsTabPlugin : SettingsTab
 
                 ImGui.TableNextColumn();
                 ImGui.SetNextItemWidth(-1);
-                ImGui.InputText("##thirdRepoUrlInput", ref thirdRepoTempUrl, 300);
+                ImGui.InputText("##repoUrlInput", ref repoTempUrl, 300);
 
                 ImGui.TableNextColumn();
 
                 ImGui.TableNextColumn();
 
-                if (!string.IsNullOrEmpty(thirdRepoTempUrl) && ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
+                if (!string.IsNullOrEmpty(repoTempUrl) &&
+                    ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
                 {
-                    thirdRepoTempUrl = thirdRepoTempUrl.TrimEnd();
+                    repoTempUrl = repoTempUrl.Trim();
 
-                    if (thirdRepoList.Any(r => string.Equals(r.Url, thirdRepoTempUrl, StringComparison.InvariantCultureIgnoreCase)))
+                    if (repoList.Any(r => string.Equals(r.Url, repoTempUrl, StringComparison.OrdinalIgnoreCase)))
                     {
-                        thirdRepoAddError = "[仓库已经存在]";
-                        Task.Delay(5000).ContinueWith(_ => thirdRepoAddError = string.Empty);
+                        repoAddError = "[仓库已经存在]";
+                        Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
                     }
-                    else if (!ValidThirdPartyRepoUrl(thirdRepoTempUrl))
+                    else if (!ValidRepoUrl(repoTempUrl))
                     {
-                        thirdRepoAddError = "[仓库链接无效]";
-                        Task.Delay(5000).ContinueWith(_ => thirdRepoAddError = string.Empty);
+                        repoAddError = "[仓库链接无效]";
+                        Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
                     }
                     else
                     {
-                        thirdRepoList.Add
+                        repoList.Add
                         (
-                            new ThirdPartyRepoSettings
+                            new PluginRepoSettings
                             {
-                                Url       = thirdRepoTempUrl,
+                                Url       = repoTempUrl,
                                 IsEnabled = true
                             }
                         );
-                        thirdRepoListChanged = true;
-                        thirdRepoTempUrl     = string.Empty;
+                        repoListChanged = true;
+                        repoTempUrl     = string.Empty;
                     }
                 }
             }
@@ -449,12 +406,12 @@ internal class SettingsTabPlugin : SettingsTab
 
         if (repoToRemove != null)
         {
-            thirdRepoList.Remove(repoToRemove);
-            thirdRepoListChanged = true;
+            repoList.Remove(repoToRemove);
+            repoListChanged = true;
         }
 
-        if (!string.IsNullOrEmpty(thirdRepoAddError))
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, thirdRepoAddError);
+        if (!string.IsNullOrEmpty(repoAddError))
+            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, repoAddError);
 
         ImGuiHelpers.ScaledDummy(15f);
 
@@ -462,18 +419,34 @@ internal class SettingsTabPlugin : SettingsTab
 
         ImGuiHelpers.ScaledDummy(15f);
 
-        var addPresetRepos = Config.AddPresetThirdRepos;
-
-        if (ImGui.Checkbox("添加预置第三方插件仓库", ref addPresetRepos))
+        if (ImGui.Button("补充预置插件仓库"))
         {
-            Config.AddPresetThirdRepos = addPresetRepos;
-            Config.QueueSave();
+            var addedAny = false;
+
+            foreach (var presetUrl in PluginRepository.PresetRepos)
+            {
+                if (repoList.Any(r => string.Equals(r.Url, presetUrl, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                repoList.Add
+                (
+                    new PluginRepoSettings
+                    {
+                        Url       = presetUrl,
+                        IsEnabled = true
+                    }
+                );
+                addedAny = true;
+            }
+
+            if (addedAny)
+                repoListChanged = true;
         }
 
         ImGui.TextColoredWrapped
         (
             ImGuiColors.DalamudGrey,
-            "添加一批来自 Dalamud (Soil) 相关开发人员维护的第三方插件仓库。"
+            "将缺失的预置插件仓库重新添加到上方列表中，保存后生效。"
         );
 
         ImGuiHelpers.ScaledDummy(15f);
@@ -641,19 +614,8 @@ internal class SettingsTabPlugin : SettingsTab
         var behaviorInt = (int)behavior;
         ImGui.RadioButton("不自动检查更新",  ref behaviorInt, (int)AutoUpdateBehavior.None);
         ImGui.RadioButton("仅通知新更新",   ref behaviorInt, (int)AutoUpdateBehavior.OnlyNotify);
-        ImGui.RadioButton("自动更新主库插件", ref behaviorInt, (int)AutoUpdateBehavior.UpdateMainRepo);
         ImGui.RadioButton("自动更新所有插件", ref behaviorInt, (int)AutoUpdateBehavior.UpdateAll);
         behavior = (AutoUpdateBehavior)behaviorInt;
-
-        if (behavior == AutoUpdateBehavior.UpdateAll)
-        {
-            ImGui.TextColoredWrapped
-            (
-                ImGuiColors.DalamudOrange,
-                "警告: 此选项将更新所有插件, 包括非主库来源的插件\n" +
-                "这些更新未经 Dalamud 团队审核, 可能包含恶意代码"
-            );
-        }
 
         ImGuiHelpers.ScaledDummy(8);
 
@@ -702,7 +664,7 @@ internal class SettingsTabPlugin : SettingsTab
                 if (pmPlugin != null)
                 {
                     var cursorBeforeIcon = ImGui.GetCursorPos();
-                    pic.TryGetIcon(pmPlugin, pmPlugin.Manifest, pmPlugin.IsThirdParty, out var icon, out _);
+                    pic.TryGetIcon(pmPlugin, pmPlugin.Manifest, out var icon, out _);
                     icon ??= pic.DefaultIcon;
 
                     ImGui.Image(icon.Handle, new Vector2(pluginLineHeight));

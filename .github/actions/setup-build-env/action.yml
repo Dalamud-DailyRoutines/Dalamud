@@ -1,0 +1,42 @@
+name: Setup Build Environment
+description: Set up .NET 10 SDK, NuGet cache, and verified CMake for Windows builds.
+runs:
+  using: composite
+  steps:
+    - name: Setup .NET 10 SDK
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: "10.0.100"
+
+    - name: Cache NuGet packages
+      uses: actions/cache@v5
+      with:
+        path: ~/.nuget/packages
+        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
+        restore-keys: |
+          ${{ runner.os }}-nuget-
+
+    - name: Install CMake
+      shell: pwsh
+      env:
+        CMAKE_VERSION: "4.2.0"
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $name = "cmake-$env:CMAKE_VERSION-windows-x86_64"
+        $url = "https://cmake.org/files/v$($env:CMAKE_VERSION -replace '\.\d+$', '')"
+        $zipPath = "$env:RUNNER_TEMP\cmake.zip"
+        $shaPath = "$env:RUNNER_TEMP\cmake.sha256"
+
+        Invoke-WebRequest "$url/$name.zip" -OutFile $zipPath -MaximumRetryCount 3 -RetryIntervalSec 5
+        Invoke-WebRequest "$url/cmake-$env:CMAKE_VERSION-SHA-256.txt" -OutFile $shaPath `
+          -MaximumRetryCount 3 -RetryIntervalSec 5
+
+        $match = Select-String -Path $shaPath -Pattern "  $name\.zip$" | Select-Object -First 1
+        if (-not $match) { throw "CMake checksum entry not found for $name.zip" }
+
+        $expected = $match.Line.Split(' ')[0]
+        $actual = (Get-FileHash $zipPath -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "CMake checksum mismatch: $actual != $expected" }
+
+        Expand-Archive $zipPath $env:RUNNER_TEMP
+        "$env:RUNNER_TEMP\$name\bin" >> $env:GITHUB_PATH

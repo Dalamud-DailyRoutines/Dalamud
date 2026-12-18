@@ -10,6 +10,8 @@
 
   let windowState = Object.freeze({
     isOpen: true,
+    isHidden: false,
+    isDormant: false,
     isVisible: true,
     isTopMost: false,
     isPinned: false,
@@ -38,7 +40,7 @@
   const streamBuffers = Object.create(null);
   const streamListeners = new Map();
   const streamPending = new Set();
-  const streamInFlight = new Set();
+  const streamInFlight = new Map();
   let streamRaf = 0;
 
   let themeState = Object.freeze({
@@ -56,7 +58,8 @@
     windowRounding: 8,
     frameRounding: 4,
     scale: 1,
-    fontSize: 13
+    fontSize: 13,
+    blurScale: 1
   });
   const themeListeners = new Set();
   const eventListeners = new Map();
@@ -108,36 +111,104 @@
     } catch (_) {}
   };
 
+  const THEME_STYLE_ID = 'dalamud-global-theme';
+
   const applyThemeCss = (t) => {
     const root = document.documentElement;
-    if (!root || !t) return;
-    const s = root.style;
-    const map = {
-      '--dalamud-color-scheme': t.colorScheme,
-      '--dalamud-window-bg': t.windowBg,
-      '--dalamud-child-bg': t.childBg,
-      '--dalamud-text': t.text,
-      '--dalamud-text-muted': t.textMuted,
-      '--dalamud-border': t.border,
-      '--dalamud-accent': t.accent,
-      '--dalamud-accent-hover': t.accentHover,
-      '--dalamud-accent-active': t.accentActive,
-      '--dalamud-header': t.header,
-      '--dalamud-frame-bg': t.frameBg,
-      '--dalamud-window-rounding': (Number(t.windowRounding) || 0) + 'px',
-      '--dalamud-frame-rounding': (Number(t.frameRounding) || 0) + 'px',
-      '--dalamud-scale': String(Number(t.scale) || 1),
-      '--dalamud-font-size': (Number(t.fontSize) || 13) + 'px'
+    if (!root) return;
+
+    const existing = document.getElementById(THEME_STYLE_ID);
+    if (!t) {
+      if (existing) existing.remove();
+      delete root.dataset.dalamudTheme;
+      return;
+    }
+
+    const safeCssVal = (val) => {
+      if (val === undefined || val === null) return '';
+      const s = String(val).trim();
+      if (!s || /[{};\r\n<>]|\/\*|\*\/|url\(|expression\(/i.test(s)) return '';
+      return s;
     };
-    Object.keys(map).forEach((k) => {
-      if (map[k] !== undefined && map[k] !== null) s.setProperty(k, String(map[k]));
-    });
-    if (t.colorScheme) root.dataset.dalamudTheme = String(t.colorScheme);
+    const pickNum = (val, fallback) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
+    const rawScheme = safeCssVal(t.colorScheme);
+    const colorScheme = rawScheme === 'light' ? 'light' : 'dark';
+    root.dataset.dalamudTheme = colorScheme;
+
+    const winRounding = Math.max(0, pickNum(t.windowRounding, 0));
+    const frmRounding = Math.max(0, pickNum(t.frameRounding, 0));
+    const shellRadius = Math.max(0, pickNum(t.radiusShell != null ? t.radiusShell : t.windowRounding, 14));
+    const ctrlRadius = Math.max(0, pickNum(t.radiusControl != null ? t.radiusControl : t.frameRounding, 8));
+    const scaleVal = pickNum(t.scale, 1);
+    const fontSizeVal = pickNum(t.fontSize, 13);
+    const blurScaleVal = Math.max(0, pickNum(t.blurScale, 1));
+
+    const decls = [
+      ['--dalamud-color-scheme', colorScheme],
+      ['--dalamud-window-bg', safeCssVal(t.windowBg)],
+      ['--dalamud-child-bg', safeCssVal(t.childBg)],
+      ['--dalamud-text', safeCssVal(t.text)],
+      ['--dalamud-text-muted', safeCssVal(t.textMuted)],
+      ['--dalamud-border', safeCssVal(t.border)],
+      ['--dalamud-accent', safeCssVal(t.accent)],
+      ['--dalamud-accent-hover', safeCssVal(t.accentHover)],
+      ['--dalamud-accent-active', safeCssVal(t.accentActive)],
+      ['--dalamud-header', safeCssVal(t.header)],
+      ['--dalamud-frame-bg', safeCssVal(t.frameBg)],
+      ['--dalamud-window-rounding', winRounding + 'px'],
+      ['--dalamud-frame-rounding', frmRounding + 'px'],
+      ['--dalamud-scale', String(scaleVal > 0 ? scaleVal : 1)],
+      ['--dalamud-font-size', (fontSizeVal > 0 ? fontSizeVal : 13) + 'px'],
+      ['--ui-accent', safeCssVal(t.accent)],
+      ['--ui-accent-hover', safeCssVal(t.accentHover)],
+      ['--ui-accent-soft', safeCssVal(t.accentSoft)],
+      ['--ui-accent-glow', safeCssVal(t.accentGlow)],
+      ['--ui-surface-acrylic', safeCssVal(t.surfaceAcrylic || t.windowBg)],
+      ['--ui-surface-gaussian', safeCssVal(t.surfaceGaussian || t.childBg)],
+      ['--ui-surface-glass', safeCssVal(t.surfaceGlass)],
+      ['--ui-surface-control', safeCssVal(t.surfaceControl || t.frameBg)],
+      ['--ui-text', safeCssVal(t.text)],
+      ['--ui-text-muted', safeCssVal(t.textMuted)],
+      ['--ui-border', safeCssVal(t.border)],
+      ['--ui-radius-shell', shellRadius + 'px'],
+      ['--ui-radius-control', ctrlRadius + 'px'],
+      ['--ui-blur-scale', String(blurScaleVal)],
+      ['--font-sans', safeCssVal(t.fontFamily)],
+      ['--dalamud-font-family', safeCssVal(t.fontFamily)]
+    ];
+
+    const body = decls
+      .filter((pair) => pair[1] !== '')
+      .map((pair) => '  ' + pair[0] + ': ' + pair[1] + ';')
+      .join('\n');
+    const cssText = ':where(:root[data-dalamud-theme]:not([data-dalamud-theme-scope="isolated"])) {\n' + body + '\n}';
+
+    let styleEl = existing;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = THEME_STYLE_ID;
+      const mount = document.head || root;
+      mount.insertBefore(styleEl, mount.firstChild);
+    }
+    if (styleEl.textContent !== cssText) {
+      styleEl.textContent = cssText;
+    }
   };
 
   const notifyThemeListeners = (nextTheme) => {
-    themeState = Object.freeze(Object.assign({}, nextTheme));
+    const prevBlur = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+    const prevScale = themeState && themeState.scale != null ? Number(themeState.scale) : 1;
+    themeState = nextTheme ? Object.freeze(Object.assign({}, nextTheme)) : null;
     applyThemeCss(themeState);
+    const nextBlur = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+    const nextScale = themeState && themeState.scale != null ? Number(themeState.scale) : 1;
+    if (nextBlur !== prevBlur || nextScale !== prevScale) {
+      scheduleRegions();
+    }
     themeListeners.forEach((fn) => {
       try { fn(themeState); } catch (_) {}
     });
@@ -146,37 +217,59 @@
     } catch (_) {}
   };
 
-  const fetchStreamChannel = (channel) => {
+  const cancelStreamFetch = (channel) => {
+    streamPending.delete(channel);
+    if (!streamPending.size && streamRaf) {
+      cancelAnimationFrame(streamRaf);
+      streamRaf = 0;
+    }
     const meta = streamMeta[channel];
-    if (!meta || !meta.url || streamInFlight.has(channel)) return;
-    streamInFlight.add(channel);
-    const sep = meta.url.indexOf('?') >= 0 ? '&' : '?';
-    fetch(meta.url + sep + 'seq=' + encodeURIComponent(String(meta.seq || 0)), { cache: 'no-store' })
-      .then((res) => {
-        if (!res.ok) return null;
-        const headerSeq = Number(res.headers && res.headers.get('X-Dalamud-Seq')) || 0;
-        return res.arrayBuffer().then((buf) => ({ buf, seq: headerSeq || meta.seq || 0 }));
-      })
-      .then((item) => {
-        if (!item || !item.buf) return;
-        const entry = Object.freeze({ seq: item.seq, length: item.buf.byteLength, buffer: item.buf });
-        streamBuffers[channel] = entry;
-        const set = streamListeners.get(channel);
-        if (set) {
-          set.forEach((fn) => {
-            try { fn(entry, channel); } catch (_) {}
-          });
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
+    if (meta) {
+      clearTimeout(meta.timer);
+      meta.timer = 0;
+      meta.failures = 0;
+    }
+    streamInFlight.get(channel)?.abort();
+    streamInFlight.delete(channel);
+  };
+
+  const fetchStreamChannel = async (channel) => {
+    const meta = streamMeta[channel];
+    if (!meta?.url || !streamListeners.has(channel) || streamInFlight.has(channel) ||
+        meta.timer || meta.failures > 3 || streamBuffers[channel]?.seq >= meta.seq) return;
+    const request = new AbortController();
+    streamInFlight.set(channel, request);
+    try {
+      const sep = meta.url.includes('?') ? '&' : '?';
+      const res = await fetch(meta.url + sep + 'seq=' + encodeURIComponent(String(meta.seq)),
+        { cache: 'no-store', signal: request.signal });
+      if (!res.ok) return;
+      const seq = Number(res.headers?.get('X-Dalamud-Seq')) || meta.seq;
+      const buffer = await res.arrayBuffer();
+      if (request.signal.aborted || seq < meta.seq || streamBuffers[channel]?.seq >= seq) return;
+      const entry = Object.freeze({ seq, length: buffer.byteLength, buffer });
+      streamBuffers[channel] = entry;
+      streamListeners.get(channel)?.forEach((fn) => {
+        try { fn(entry, channel); } catch (_) {}
+      });
+    } catch (_) {
+      // A missing shared buffer may be transient. Retry only the current revision.
+    } finally {
+      if (streamInFlight.get(channel) === request) {
         streamInFlight.delete(channel);
         const latest = streamMeta[channel];
-        const cur = streamBuffers[channel];
-        if (latest && (!cur || cur.seq < latest.seq) && streamListeners.has(channel)) {
-          scheduleStreamFetch(channel);
+        if (streamListeners.has(channel) && !(streamBuffers[channel]?.seq >= latest.seq)) {
+          if (latest !== meta) {
+            scheduleStreamFetch(channel);
+          } else if (++meta.failures <= 3) {
+            meta.timer = setTimeout(() => {
+              meta.timer = 0;
+              scheduleStreamFetch(channel);
+            }, 100 * 2 ** (meta.failures - 1));
+          }
         }
-      });
+      }
+    }
   };
 
   const flushStreams = () => {
@@ -195,11 +288,17 @@
 
   const handleStreamTick = (channel, meta) => {
     if (!channel || !meta || typeof meta !== 'object') return;
-    streamMeta[channel] = {
-      url: String(meta.url || ''),
-      seq: Number(meta.seq) || 0,
-      length: Number(meta.length) || 0
-    };
+    const url = String(meta.url || '');
+    const seq = Number(meta.seq) || 0;
+    const previous = streamMeta[channel];
+    // A shared-memory resize changes the URL but keeps advancing the sequence.
+    if (previous && (previous.seq > seq || (previous.seq === seq && previous.url === url))) return;
+    if (previous && previous.url !== url) {
+      cancelStreamFetch(channel);
+    } else if (previous) {
+      clearTimeout(previous.timer);
+    }
+    streamMeta[channel] = { url, seq, failures: 0, timer: 0 };
     if (streamListeners.has(channel)) {
       scheduleStreamFetch(channel);
     }
@@ -218,7 +317,9 @@
         if (msg.window && typeof msg.window === 'object') {
           notifyWindowListeners(msg.window);
         }
-        if (msg.theme && typeof msg.theme === 'object') {
+        if (msg.theme === null) {
+          notifyThemeListeners(null);
+        } else if (msg.theme && typeof msg.theme === 'object') {
           notifyThemeListeners(msg.theme);
         }
         if (msg.states && typeof msg.states === 'object') {
@@ -248,7 +349,9 @@
         }
         break;
       case 'theme':
-        if (msg.theme && typeof msg.theme === 'object') {
+        if (msg.theme === null) {
+          notifyThemeListeners(null);
+        } else if (msg.theme && typeof msg.theme === 'object') {
           notifyThemeListeners(msg.theme);
         }
         break;
@@ -351,7 +454,10 @@
       }
       return () => {
         set.delete(fn);
-        if (set.size === 0) streamListeners.delete(channel);
+        if (!set.size && streamListeners.get(channel) === set) {
+          streamListeners.delete(channel);
+          cancelStreamFetch(channel);
+        }
       };
     }
   });
@@ -469,7 +575,6 @@
   let regionsRaf = 0;
   let lastRegionSig = '';
   let activeAnimCount = 0;
-  let animRaf = 0;
   let animSafetyTimer = 0;
 
   const getEffectiveOpacity = (el) => {
@@ -547,33 +652,37 @@
 
   const getClippedRect = (el) => {
     const raw = el.getBoundingClientRect();
-    if (!raw || raw.width < 1 || raw.height < 1) return null;
+    // Off-screen controls cannot participate in hit testing. Skip walking their clipping ancestors.
+    if (!raw || raw.width < 1 || raw.height < 1 ||
+        raw.bottom <= 0 || raw.right <= 0 || raw.top >= window.innerHeight || raw.left >= window.innerWidth) return null;
     let left = raw.left;
     let top = raw.top;
     let right = raw.right;
     let bottom = raw.bottom;
-    let cur = el.parentElement;
-    while (cur && cur !== document.documentElement) {
-      const cs = getComputedStyle(cur);
-      if (cs) {
-        const ox = cs.overflowX;
-        const oy = cs.overflowY;
-        const clipsX = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || ox === 'clip';
-        const clipsY = oy === 'hidden' || oy === 'auto' || oy === 'scroll' || oy === 'clip';
-        if (clipsX || clipsY) {
-          const cr = cur.getBoundingClientRect();
-          if (clipsX) {
-            left = Math.max(left, cr.left);
-            right = Math.min(right, cr.right);
-          }
-          if (clipsY) {
-            top = Math.max(top, cr.top);
-            bottom = Math.min(bottom, cr.bottom);
+    if (!el.matches || !el.matches(':popover-open')) {
+      let cur = el.parentElement;
+      while (cur && cur !== document.documentElement) {
+        const cs = getComputedStyle(cur);
+        if (cs) {
+          const ox = cs.overflowX;
+          const oy = cs.overflowY;
+          const clipsX = ox === 'hidden' || ox === 'auto' || ox === 'scroll' || ox === 'clip';
+          const clipsY = oy === 'hidden' || oy === 'auto' || oy === 'scroll' || oy === 'clip';
+          if (clipsX || clipsY) {
+            const cr = cur.getBoundingClientRect();
+            if (clipsX) {
+              left = Math.max(left, cr.left);
+              right = Math.min(right, cr.right);
+            }
+            if (clipsY) {
+              top = Math.max(top, cr.top);
+              bottom = Math.min(bottom, cr.bottom);
+            }
           }
         }
+        if (cur === document.body || (cur.matches && cur.matches(':popover-open'))) break;
+        cur = cur.parentElement;
       }
-      if (cur === document.body) break;
-      cur = cur.parentElement;
     }
     const width = right - left;
     const height = bottom - top;
@@ -582,7 +691,6 @@
   };
 
   const collectRegions = () => {
-    regionsRaf = 0;
     if (!document.documentElement) return;
 
     const backdrop = [];
@@ -600,7 +708,9 @@
       const defaultStrength = material === 'gaussian' ? 6.0 : (material === 'acrylic' ? 4.0 : 1.0);
       const parsedS = rawS === null || rawS === '' ? defaultStrength : parseFloat(rawS);
       const strength = Number.isFinite(parsedS) ? parsedS : defaultStrength;
-      const scaledStrength = Math.round(strength * effOp * 100) / 100;
+      const rawBlurScale = themeState && themeState.blurScale != null ? Number(themeState.blurScale) : 1;
+      const blurScale = Number.isFinite(rawBlurScale) ? Math.max(0, rawBlurScale) : 1;
+      const scaledStrength = Math.round(strength * effOp * blurScale * 100) / 100;
       if (material === 'acrylic' && scaledStrength <= 0.04) return;
       if (material === 'gaussian' && scaledStrength <= 0.12) return;
 
@@ -608,7 +718,26 @@
       const parsedR = rawR !== null
         ? parseFloat(rawR)
         : parseFloat(getComputedStyle(el).borderTopLeftRadius || '0');
-      const rounding = Number.isFinite(parsedR) ? parsedR : 0;
+      let rounding = Number.isFinite(parsedR) ? parsedR : 0;
+      let corners = 15;
+      // CSS clips children at the padding edge. The native backdrop is drawn
+      // separately, so only inherit the shell corners touched by this panel.
+      const shell = el.closest('[data-dalamud-window]');
+      if (shell && shell !== el && rounding === 0 && (material === 'acrylic' || material === 'gaussian')) {
+        const style = getComputedStyle(shell);
+        const radius = parseFloat(style.borderTopLeftRadius);
+        if (radius > 0 && style.overflowX === 'hidden' && style.overflowY === 'hidden') {
+          const box = shell.getBoundingClientRect();
+          const inset = parseFloat(style.borderLeftWidth) || 0;
+          const left = r.left <= box.left + inset + 0.5;
+          const top = r.top <= box.top + inset + 0.5;
+          const right = r.left + r.width >= box.right - inset - 0.5;
+          const bottom = r.top + r.height >= box.bottom - inset - 0.5;
+          corners = (top && left ? 1 : 0) | (top && right ? 2 : 0) |
+                    (bottom && left ? 4 : 0) | (bottom && right ? 8 : 0);
+          if (corners) rounding = Math.max(0, radius - inset);
+        }
+      }
 
       const entry = {
         material,
@@ -617,6 +746,7 @@
         w: Math.round(r.width),
         h: Math.round(r.height),
         rounding: Math.round(rounding * 10) / 10,
+        corners,
         strength: scaledStrength,
         noise: Math.round(numAttr(el, 'data-dalamud-blur-noise', 0.17) * effOp * 100) / 100,
         refraction: Math.round(numAttr(el, 'data-dalamud-refraction', 16.0) * effOp * 100) / 100,
@@ -685,22 +815,20 @@
 
   const scheduleRegions = () => {
     if (regionsRaf) return;
-    regionsRaf = requestAnimationFrame(collectRegions);
-  };
-
-  const animTick = () => {
-    animRaf = 0;
-    collectRegions();
-    if (activeAnimCount > 0) {
-      animRaf = requestAnimationFrame(animTick);
-    }
+    // Motion updates, DOM observers and CSS animations share one frame callback.
+    // Keep ticking even when the region signature has not changed yet.
+    regionsRaf = requestAnimationFrame(() => {
+      regionsRaf = 0;
+      if (activeAnimCount > 0) scheduleRegions();
+      collectRegions();
+    });
   };
 
   const startAnimTracking = () => {
     activeAnimCount++;
     if (animSafetyTimer) clearTimeout(animSafetyTimer);
     animSafetyTimer = setTimeout(() => { activeAnimCount = 0; }, 2500);
-    if (!animRaf) animRaf = requestAnimationFrame(animTick);
+    scheduleRegions();
   };
 
   const stopAnimTracking = () => {
@@ -721,6 +849,10 @@
     invoke,
     refreshRegions: scheduleRegions
   });
+
+  try {
+    window.dispatchEvent(new CustomEvent('dalamud:ready'));
+  } catch (_) {}
 
   const wireObservers = () => {
     if (!document.documentElement) return;
@@ -775,13 +907,11 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       attachInbound();
-      applyThemeCss(themeState);
       wireObservers();
       postInternal({ __dalamud: 'ready' });
       scheduleRegions();
     }, { once: true });
   } else {
-    applyThemeCss(themeState);
     wireObservers();
     postInternal({ __dalamud: 'ready' });
     scheduleRegions();

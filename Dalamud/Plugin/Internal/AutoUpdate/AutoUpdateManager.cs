@@ -127,7 +127,8 @@ internal class AutoUpdateManager : IServiceType
 
     private enum UpdateListingRestriction
     {
-        Unrestricted, AllowNone, AllowMainRepo
+        Unrestricted,
+        AllowNone
     }
 
     /// <summary>
@@ -147,6 +148,7 @@ internal class AutoUpdateManager : IServiceType
 
     private static UpdateListingRestriction DecideUpdateListingRestriction(AutoUpdateBehavior behavior)
     {
+#pragma warning disable CS0618
         return behavior switch
         {
             // We don't generally allow any updates in this mode, but specific opt-ins.
@@ -155,10 +157,11 @@ internal class AutoUpdateManager : IServiceType
             // If we're only notifying, I guess it's fine to list all plugins.
             AutoUpdateBehavior.OnlyNotify => UpdateListingRestriction.Unrestricted,
 
-            AutoUpdateBehavior.UpdateMainRepo => UpdateListingRestriction.AllowMainRepo,
+            AutoUpdateBehavior.UpdateMainRepo => UpdateListingRestriction.Unrestricted,
             AutoUpdateBehavior.UpdateAll      => UpdateListingRestriction.Unrestricted,
             _                                 => throw new ArgumentOutOfRangeException(nameof(behavior), behavior, null)
         };
+#pragma warning restore CS0618
     }
 
     private static void DrawOpenInstallerNotificationButton(bool primary, PluginInstallerOpenKind kind, IActiveNotification notification)
@@ -405,7 +408,7 @@ internal class AutoUpdateManager : IServiceType
                 Type                        = NotificationType.Info,
                 InitialDuration             = TimeSpan.MaxValue,
                 ShowIndeterminateIfNoExpiry = false,
-                Icon                        = INotificationIcon.From(FontAwesomeIcon.Download)
+                Icon                        = INotificationIcon.From(FontAwesomeIcon.Download),
             }
         );
 
@@ -491,13 +494,8 @@ internal class AutoUpdateManager : IServiceType
             if (optIn is { Kind: AutoUpdatePreference.OptKind.NeverUpdate })
                 return false;
 
-            if (restriction == UpdateListingRestriction.AllowNone && optIn is not { Kind: AutoUpdatePreference.OptKind.AlwaysUpdate })
-                return false;
-
-            if (restriction == UpdateListingRestriction.AllowMainRepo && availablePluginUpdate.InstalledPlugin.IsThirdParty)
-                return false;
-
-            return true;
+            return restriction != UpdateListingRestriction.AllowNone ||
+                   optIn is { Kind: AutoUpdatePreference.OptKind.AlwaysUpdate };
         }
     }
 

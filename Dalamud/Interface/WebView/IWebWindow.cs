@@ -17,6 +17,17 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets or sets a value indicating whether the window is open.</summary>
     bool IsOpen { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the window is hidden in warm standby while <see cref="IsOpen"/>
+    /// remains <see langword="true"/>. A hidden open window pauses rendering and stays exempt from idle GC.
+    /// </summary>
+    bool IsHidden { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the backing CEF surface has not been materialized yet or has been reclaimed.
+    /// </summary>
+    bool IsDormant { get; }
+
     /// <summary>Gets or sets a value indicating whether the window stays above peer windows.</summary>
     bool IsTopMost { get; set; }
 
@@ -82,6 +93,9 @@ public interface IWebWindow : IDisposable
     /// <summary>Gets or sets an optional override for GPose hide; null inherits plugin UiBuilder.</summary>
     bool? HideInGpose { get; set; }
 
+    /// <summary>Gets or sets whether global WebView theme tokens are applied to this window.</summary>
+    bool FollowGlobalTheme { get; set; }
+
     /// <summary>Gets or sets minimum and maximum window size bounds.</summary>
     WindowSizeConstraints? SizeConstraints { get; set; }
 
@@ -95,8 +109,8 @@ public interface IWebWindow : IDisposable
     bool IsReady { get; }
 
     /// <summary>
-    /// Gets a value indicating whether the window is currently visible in game (open and permitted by UI hide,
-    /// cutscene, and GPose visibility rules).
+    /// Gets a value indicating whether the window is currently visible in game (open, not hidden by
+    /// <see cref="IsHidden"/>, and permitted by UI hide, cutscene, and GPose visibility rules).
     /// </summary>
     bool IsVisible { get; }
 
@@ -132,6 +146,12 @@ public interface IWebWindow : IDisposable
 
     /// <summary>Toggles window visibility, bringing an opened window to the front.</summary>
     void Toggle();
+
+    /// <summary>
+    /// Reclaims the backing CEF surface and GPU textures immediately when <see cref="IsOpen"/> is
+    /// <see langword="false"/>. Has no effect while <see cref="IsOpen"/> is <see langword="true"/> or dormant.
+    /// </summary>
+    void ReclaimSurface();
 
     /// <summary>Toggles <see cref="IsAudioMuted"/>.</summary>
     void ToggleAudioMute();

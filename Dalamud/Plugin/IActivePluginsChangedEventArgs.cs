@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-
 using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Plugin;
@@ -31,6 +30,7 @@ public interface IActivePluginsChangedEventArgs
         bool IsDev { get; }
 
         /// <inheritdoc cref="IExposedPlugin.IsThirdParty"/>
+        [Obsolete("主库与第三方库已统一，此属性恒返回 false。")]
         bool IsThirdParty { get; }
 
         /// <inheritdoc cref="IExposedPlugin.IsTesting"/>

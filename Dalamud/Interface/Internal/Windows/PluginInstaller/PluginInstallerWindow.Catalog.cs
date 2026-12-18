@@ -50,8 +50,6 @@ internal partial class PluginInstallerWindow
 
     private bool showInstalledPlugins = true;
 
-    private bool showThirdPartyPlugins = true;
-
     private bool showUnsupportedPlugins;
 
     private enum PluginSortKind
@@ -137,7 +135,7 @@ internal partial class PluginInstallerWindow
             return false;
 
         var installedFilterActive = this.categoryManager.CurrentGroupKind != PluginCategoryManager.GroupKind.Installed && !this.showInstalledPlugins;
-        return installedFilterActive || !this.showThirdPartyPlugins || this.showUnsupportedPlugins;
+        return installedFilterActive || this.showUnsupportedPlugins;
     }
 
     private bool IsAvailablePluginProxyFiltered
@@ -150,9 +148,6 @@ internal partial class PluginInstallerWindow
 
         if (proxy.LocalPlugin == null && proxy.RemoteManifest != null)
         {
-            if (!this.showThirdPartyPlugins && proxy.RemoteManifest.SourceRepo.IsThirdParty)
-                return true;
-
             if (!this.showUnsupportedPlugins && IsAvailableManifestUnsupported(proxy.RemoteManifest))
                 return true;
         }
@@ -167,9 +162,6 @@ internal partial class PluginInstallerWindow
     )
     {
         if (applyInstalledFilter && !this.showInstalledPlugins)
-            return true;
-
-        if (!this.showThirdPartyPlugins && plugin.IsThirdParty)
             return true;
 
         return !this.showUnsupportedPlugins && IsInstalledPluginUnsupported(plugin);
@@ -323,8 +315,6 @@ internal partial class PluginInstallerWindow
             return null;
 
         var source = plugin.Manifest.InstalledFromUrl;
-        if (source == SpecialPluginSource.MainRepo)
-            source = Service<DalamudConfiguration>.Get().MainRepoUrl;
 
         return this.availableManifestsBySource.GetValueOrDefault((source, plugin.InternalName));
     }

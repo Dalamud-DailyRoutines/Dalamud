@@ -36,6 +36,14 @@ public partial class WindowHost
 
     internal bool ClickthroughBypassActive { get; set; }
 
+    internal bool EffectiveClickthrough => this.Window.IsClickthrough && !this.ClickthroughBypassActive;
+
+    // ImGui resolves hover before PreDraw updates NoInputs. A DOM hit or captured
+    // drag is authoritative for this frame, even on first entry into the menu.
+    internal bool InhibitsGameUi =>
+        this.Window.InhibitAtkCollision && !this.Window.IsPinned && !this.EffectiveClickthrough &&
+        (this.Window.IsHovered || this.ClickthroughBypassActive);
+
     internal void MarkPresetDirty() => this.presetDirty = true;
 
     private void BringTopMostInMainViewportIfNeeded()

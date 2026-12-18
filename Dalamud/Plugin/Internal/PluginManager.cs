@@ -135,7 +135,6 @@ internal class PluginManager : IInternalDisposableService
             );
 
         this.configuration.PluginTestingOptIns ??= [];
-        this.MainRepo                          =   PluginRepository.CreateMainRepo(this.happyHttpClient);
 
         registerStartupBlocker
         (
@@ -225,12 +224,7 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Gets the main repository.
-    /// </summary>
-    public PluginRepository MainRepo { get; set; }
-
-    /// <summary>
-    /// Gets a list of all plugin repositories. The main repo should always be first.
+    /// Gets a list of all plugin repositories.
     /// </summary>
     public List<PluginRepository> Repos { get; private set; } = [];
 
@@ -441,28 +435,11 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task SetPluginReposFromConfigAsync(bool notify)
     {
-        if (this.MainRepo.PluginMasterUrl != this.configuration.MainRepoUrl)
-        {
-            this.MainRepo = PluginRepository.CreateMainRepo(this.happyHttpClient);
-        }
-
-        var repos = new List<PluginRepository>();
-        repos.AddRange(this.MainRepo);
-        repos.AddRange
-        (
-            this.configuration.ThirdRepoList
-                .Where(repo => repo.IsEnabled && !repo.Url.IsNullOrEmpty())
-                .DistinctBy(x => x.Url)
-                .Select(repo => new PluginRepository(this.happyHttpClient, repo.Url, repo.IsEnabled))
-        );
-
-        if (Service<DalamudConfiguration>.Get().AddPresetThirdRepos)
-        {
-            var missingUrls = PluginRepository.PresetRepos
-                                              .ExceptBy(repos.Select(r => r.PluginMasterUrl), url => url, StringComparer.OrdinalIgnoreCase);
-            foreach (var url in missingUrls)
-                repos.Add(new(happyHttpClient, url, true));
-        }
+        var repos = this.configuration.RepoList
+                        .Where(repo => repo.IsEnabled && !repo.Url.IsNullOrWhitespace())
+                        .DistinctBy(repo => repo.Url.Trim(), StringComparer.OrdinalIgnoreCase)
+                        .Select(repo => new PluginRepository(this.happyHttpClient, repo.Url.Trim(), repo.IsEnabled))
+                        .ToList();
 
         this.Repos = repos;
         await this.ReloadAllReposAsync();
@@ -1158,7 +1135,7 @@ internal class PluginManager : IInternalDisposableService
         {
             AffectedPlugin = new ActivePluginsChangedEventArgs.AffectedPlugin(plugin, version),
             Status         = PluginUpdateStatus.StatusKind.Success,
-            HasChangelog   = !metadata.UpdateManifest.Changelog.IsNullOrWhitespace()
+            HasChangelog   = !metadata.UpdateManifest.Changelog.IsNullOrWhitespace(),
         };
 
         // Check if this plugin is already up to date (=> AvailablePluginUpdate was stale)
@@ -1633,9 +1610,7 @@ internal class PluginManager : IInternalDisposableService
             }
 
             // Document the url the plugin was installed from
-            tempManifest.InstalledFromUrl = repoManifest.SourceRepo.IsThirdParty ?
-                                                repoManifest.SourceRepo.PluginMasterUrl :
-                                                SpecialPluginSource.MainRepo;
+            tempManifest.InstalledFromUrl = repoManifest.SourceRepo.PluginMasterUrl;
 
             // HACK: We need to do this at the moment so that D17 plugins can load their assets.
             // Goat should get off his ass and fix the pipeline in Plogon to specify correct URLs
@@ -1928,8 +1903,8 @@ internal class PluginManager : IInternalDisposableService
             var updates = this.AvailablePlugins
                               .Where(remoteManifest => plugin.Manifest.InternalName == remoteManifest.InternalName)
                               .Where
-                              (remoteManifest => plugin.Manifest.InstalledFromUrl == remoteManifest.SourceRepo.PluginMasterUrl ||
-                                                 !remoteManifest.SourceRepo.IsThirdParty
+                              (remoteManifest => string.Equals
+                                   (plugin.Manifest.InstalledFromUrl, remoteManifest.SourceRepo.PluginMasterUrl, StringComparison.OrdinalIgnoreCase)
                               )
                               .Where
                               (remoteManifest => remoteManifest.MinimumDalamudVersion  == null ||
@@ -1994,10 +1969,7 @@ internal class PluginManager : IInternalDisposableService
             }
             else
             {
-                Debug.Assert(!this.Repos.First().IsThirdParty, "First repository should be main repository");
-                await this.Repos.First().ReloadAsync(); // Load official repo first
-
-                await Task.WhenAll(this.Repos.Skip(1).Select(repo => repo.ReloadAsync()));
+                await Task.WhenAll(this.Repos.Select(repo => repo.ReloadAsync()));
             }
 
             Log.Information("Repos reloaded, now refiltering...");

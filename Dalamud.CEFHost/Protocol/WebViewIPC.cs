@@ -1,10 +1,11 @@
+using System;
 using System.Text.Json.Serialization;
 
 namespace Dalamud.Interface.WebView.Protocol;
 
 internal static class WebViewIPC
 {
-    public const int PROTOCOL_VERSION = 3;
+    public const int PROTOCOL_VERSION = 4;
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "op")]
     [JsonDerivedType(typeof(CreateSurfaceCommand),       "create")]
@@ -217,7 +218,10 @@ internal static class WebViewIPC
         int    Width,
         int    Height,
         double CopyMs,
-        bool   Accelerated
+        bool   Accelerated,
+        Guid?  PixelBufferId = null,
+        long   PixelStamp = 0,
+        int    PixelCapacity = 0
     ) : HostEvent;
 
     public sealed record WebMessageEvent

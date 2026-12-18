@@ -16,6 +16,8 @@
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsPackable>false</IsPackable>
+        <AssemblyTitle>Dalamud WebView Host</AssemblyTitle>
+        <Product>Dalamud WebView Host</Product>
         <CefSharpBuildAction>NoAction</CefSharpBuildAction>
     </PropertyGroup>
 

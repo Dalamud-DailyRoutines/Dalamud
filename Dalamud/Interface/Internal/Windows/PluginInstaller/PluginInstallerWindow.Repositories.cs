@@ -58,8 +58,7 @@ internal partial class PluginInstallerWindow
             .. groups.OrderBy
                      (group => group.Key switch
                          {
-                             SpecialPluginSource.DevPlugin or "开发版插件"  => -2,
-                             SpecialPluginSource.MainRepo or "主库"      => -1,
+                             SpecialPluginSource.DevPlugin or "开发版插件"  => -1,
                              _ when bottomOrder.ContainsKey(group.Key) => 2,
                              _ when pinnedOrder.ContainsKey(group.Key) => 0,
                              _                                         => 1
@@ -279,11 +278,8 @@ internal partial class PluginInstallerWindow
                                           {
                                               if (repoUrl == "开发版插件")
                                                   return p.IsDev;
-                                              if (p.IsDev)
-                                                  return false;
-                                              if (repoUrl == "主库")
-                                                  return p.Manifest.InstalledFromUrl == SpecialPluginSource.MainRepo;
-                                              return p.Manifest.InstalledFromUrl == repoUrl;
+                                              return !p.IsDev &&
+                                                     string.Equals(p.Manifest.InstalledFromUrl, repoUrl, StringComparison.OrdinalIgnoreCase);
                                           }
                                       )
                                       .ToList();
