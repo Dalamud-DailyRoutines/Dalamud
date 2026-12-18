@@ -50,6 +50,9 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
     private readonly IConsoleVariable<bool> showTsm;
 
+    private volatile bool fontRebuildPending;
+    private bool restoreCursorOverride;
+
     private InOutCubic? fadeOutEasing;
 
     private State state = State.Hide;
@@ -133,7 +136,14 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public bool AllowDrawing { get; set; } = true;
 
     /// <inheritdoc/>
-    public void Dispose() => this.scopedFinalizer.Dispose();
+    public void Dispose()
+    {
+        this.RestoreCursorOverride();
+        this.scopedFinalizer.Dispose();
+    }
+
+    /// <inheritdoc/>
+    public override void OnClose() => this.RestoreCursorOverride();
 
     /// <inheritdoc/>
     public override void PreDraw()
@@ -158,16 +168,35 @@ internal class TitleScreenMenuWindow : Window, IDisposable
     public override void Draw()
     {
         if (!this.AllowDrawing || !this.showTsm.Value)
+        {
+            this.RestoreCursorOverride();
             return;
+        }
 
         var scale = ImGui.GetIO().FontGlobalScale;
         var entries = this.titleScreenMenu.PluginEntries;
+
+        if (this.fontRebuildPending && entries.Count > 0)
+        {
+            // creating first font handle schedules a build with current entries
+            this.fontRebuildPending = false;
+            if (this.myFontHandle.IsValueCreated)
+                _ = this.privateAtlas.BuildFontsAsync();
+        }
 
         var hovered = ImGui.IsWindowHovered(
             ImGuiHoveredFlags.RootAndChildWindows |
             ImGuiHoveredFlags.AllowWhenBlockedByActiveItem);
 
-        Service<InterfaceManager>.Get().OverrideGameCursor = !hovered;
+        if (!hovered)
+        {
+            this.RestoreCursorOverride();
+        }
+        else if (Service<InterfaceManager>.GetNullable() is { OverrideGameCursor: true } im)
+        {
+            im.OverrideGameCursor = false;
+            this.restoreCursorOverride = true;
+        }
 
         switch (this.state)
         {
@@ -452,17 +481,41 @@ internal class TitleScreenMenuWindow : Window, IDisposable
 
     private void FrameworkOnUpdate(IFramework unused)
     {
-        this.IsOpen = !this.clientState.IsLoggedIn;
+        this.IsOpen = !this.clientState.IsLoggedIn &&
+                      this.configuration.ShowTsm &&
+                      this.showTsm.Value &&
+                      this.AllowDrawing &&
+                      !this.gameGui.GameUiHidden &&
+                      this.IsTitleMenuReady();
 
-        if (!this.configuration.ShowTsm)
-            this.IsOpen = false;
-
-        var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
-        var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);
-        var titleDcWorldMap = this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1);
-        if (!charaMake.IsNull || !charaSelect.IsNull || !titleDcWorldMap.IsNull)
-            this.IsOpen = false;
+        // window system skips Draw while game UI is hidden
+        if (!this.IsOpen)
+            this.RestoreCursorOverride();
     }
 
-    private void TitleScreenMenuEntryListChange() => this.privateAtlas.BuildFontsAsync();
+    private bool IsTitleMenuReady()
+    {
+        var titleMenu = this.gameGui.GetAddonByName("_TitleMenu"u8);
+        return titleMenu.IsVisible &&
+               titleMenu.IsReady &&
+               this.gameGui.GetAddonByName("CharaSelect"u8).IsNull &&
+               this.gameGui.GetAddonByName("CharaMake"u8).IsNull &&
+               this.gameGui.GetAddonByName("TitleDCWorldMap"u8).IsNull &&
+               !this.gameGui.GetAddonByName("Logo"u8).IsVisible &&
+               !this.gameGui.GetAddonByName("TitleConnect"u8).IsVisible &&
+               !this.gameGui.GetAddonByName("NowLoading"u8).IsVisible;
+    }
+
+    private void RestoreCursorOverride()
+    {
+        if (!this.restoreCursorOverride)
+            return;
+
+        if (Service<InterfaceManager>.GetNullable() is { } im)
+            im.OverrideGameCursor = true;
+
+        this.restoreCursorOverride = false;
+    }
+
+    private void TitleScreenMenuEntryListChange() => this.fontRebuildPending = true;
 }
