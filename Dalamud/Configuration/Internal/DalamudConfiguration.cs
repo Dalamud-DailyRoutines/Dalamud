@@ -49,6 +49,9 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         Formatting                     = Formatting.Indented
     };
 
+    internal static DalamudConfiguration? Deserialize(string json) =>
+        JsonConvert.DeserializeObject<DalamudConfiguration>(json, SerializerSettings);
+
     [JsonIgnore]
     private string? configPath;
 
@@ -601,7 +604,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 text =>
                 {
                     // If this reads as null, the file was empty, that's no good
-                    deserialized = JsonConvert.DeserializeObject<DalamudConfiguration>(text, SerializerSettings) ?? throw new Exception("Read config was null.");
+                    deserialized = Deserialize(text) ?? throw new Exception("Read config was null.");
                 }
             );
         }

@@ -1,0 +1,50 @@
+name: CI
+on:
+  pull_request:
+    branches:
+      - feat/webui
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci_dalamud_${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and Test on Windows
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      NUGET_XMLDOC_MODE: skip
+      CONFIGURATION: Release
+    steps:
+      - name: Checkout Dalamud
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: ./.github/actions/setup-build-env
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: Dalamud.WebUI/package-lock.json
+
+      - name: Build Dalamud
+        run: .\build.cmd $env:CONFIGURATION
+
+      - name: Test Dalamud
+        run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0
