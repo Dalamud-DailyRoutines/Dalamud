@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Input,
-  ScrollArea,
   Skeleton,
   TogglePill,
   Tooltip,
@@ -14,10 +13,12 @@ import { PluginAvatar } from '@/components/PluginAvatar';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
 import { formatDownloadCount } from '@/utils/format';
+import { HubScrollArea } from './HubScrollArea';
 import { PluginRowSlot } from './PluginRowSlot';
 import type { AvailablePluginDto, HubBusyState, HubPluginsSnapshot } from './types';
 
 interface DiscoverPluginsPaneProps {
+  options: ReturnType<typeof useDiscoverOptions>;
   messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
   searchText: string;
@@ -39,14 +40,7 @@ function formatUnixDate(ts: number): string {
   return `${y}-${m}-${day}`;
 }
 
-export function DiscoverPluginsPane({
-  messages,
-  snapshot,
-  searchText,
-  onSearchChange,
-  busyState,
-}: DiscoverPluginsPaneProps) {
-  const t = messages.hub.discover;
+export function useDiscoverOptions() {
   const [hideInstalled, setHideInstalled] = useState(false);
   const [showUnsupported, setShowUnsupported] = useState(false);
   const [groupByRepo, setGroupByRepo] = useState(false);
@@ -54,6 +48,36 @@ export function DiscoverPluginsPane({
   const [pageSize, setPageSize] = useState(PAGE_LIMIT);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
+
+  return {
+    hideInstalled, setHideInstalled,
+    showUnsupported, setShowUnsupported,
+    groupByRepo, setGroupByRepo,
+    expandedKey, setExpandedKey,
+    pageSize, setPageSize,
+    collapsedGroups, setCollapsedGroups,
+    groupLimits, setGroupLimits,
+  };
+}
+
+export function DiscoverPluginsPane({
+  options,
+  messages,
+  snapshot,
+  searchText,
+  onSearchChange,
+  busyState,
+}: DiscoverPluginsPaneProps) {
+  const t = messages.hub.discover;
+  const {
+    hideInstalled, setHideInstalled,
+    showUnsupported, setShowUnsupported,
+    groupByRepo, setGroupByRepo,
+    expandedKey, setExpandedKey,
+    pageSize, setPageSize,
+    collapsedGroups, setCollapsedGroups,
+    groupLimits, setGroupLimits,
+  } = options;
 
   const available = snapshot?.available ?? [];
   const hasSearch = searchText.trim().length > 0;
@@ -159,7 +183,7 @@ export function DiscoverPluginsPane({
           </div>
         )}
 
-        <ScrollArea className="min-h-0 flex-1">
+        <HubScrollArea page={groupByRepo ? 'repos' : 'discover'} className="min-h-0 flex-1">
           {!snapshot || (filtered.length === 0 && showLoading) ? (
             <div className="divide-y divide-[color:var(--ui-border-subtle)]">
               {Array.from({ length: 5 }, (_, idx) => (
@@ -301,7 +325,7 @@ export function DiscoverPluginsPane({
               )}
             </div>
           )}
-        </ScrollArea>
+        </HubScrollArea>
       </div>
     </div>
   );

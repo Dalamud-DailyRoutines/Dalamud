@@ -1,8 +1,9 @@
-import { Badge, Button, ScrollArea, Skeleton } from '@dalamud-dr/ui';
+import { Badge, Button, Skeleton } from '@dalamud-dr/ui';
 import { ExternalLink, Terminal } from 'lucide-react';
 import { DalamudLogo } from '@/components/DalamudLogo';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
+import { HubScrollArea } from './HubScrollArea';
 import type { HubAboutSnapshot } from './types';
 
 interface AboutPaneProps {
@@ -88,7 +89,7 @@ export function AboutPane({ messages, about }: AboutPaneProps) {
         </div>
       </div>
 
-      <ScrollArea className="@container min-h-0 flex-1 space-y-4 p-4">
+      <HubScrollArea page="about" className="@container min-h-0 flex-1 space-y-4 p-4">
           <div className="grid grid-cols-12 gap-2">
             {about
               ? stats.map((row) => (
@@ -139,7 +140,7 @@ export function AboutPane({ messages, about }: AboutPaneProps) {
             </div>
             <div className="pt-1 text-xs text-[color:var(--ui-text-muted)]">{t.creditsLicense}</div>
           </div>
-      </ScrollArea>
+      </HubScrollArea>
     </div>
   );
 }

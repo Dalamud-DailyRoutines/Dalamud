@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Input,
-  ScrollArea,
   SegmentedControl,
   Skeleton,
   Switch,
@@ -24,10 +23,11 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PluginAvatar } from '@/components/PluginAvatar';
 import { type UIMessages } from '@/i18n/messages';
 import { invokeSafe } from '@/utils/bridge';
+import { HubScrollArea } from './HubScrollArea';
 import { PluginRowSlot } from './PluginRowSlot';
 import type { HubBusyState, HubPluginsSnapshot, InstalledPluginDto } from './types';
 
@@ -36,7 +36,10 @@ export type InstalledFilterKind = 'all' | 'enabled' | 'disabled' | 'updatable' |
 interface InstalledPluginsPaneProps {
   messages: UIMessages;
   snapshot: HubPluginsSnapshot | undefined;
-  initialSubTab: string;
+  expandedId: string | null;
+  setExpandedId: (id: string | null) => void;
+  filter: InstalledFilterKind;
+  setFilter: (filter: InstalledFilterKind) => void;
   searchText: string;
   onSearchChange: (text: string) => void;
   busyState: HubBusyState | undefined;
@@ -45,21 +48,16 @@ interface InstalledPluginsPaneProps {
 export function InstalledPluginsPane({
   messages,
   snapshot,
-  initialSubTab,
+  expandedId,
+  setExpandedId,
+  filter,
+  setFilter,
   searchText,
   onSearchChange,
   busyState,
 }: InstalledPluginsPaneProps) {
   const t = messages.hub.installed;
-  const [filter, setFilter] = useState<InstalledFilterKind>(
-    initialSubTab === 'updatable' ? 'updatable' : 'all',
-  );
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmUninstallId, setConfirmUninstallId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFilter(initialSubTab === 'updatable' ? 'updatable' : 'all');
-  }, [initialSubTab]);
 
   const installed = snapshot?.installed ?? [];
   const updatableCount = snapshot?.updatableCount ?? 0;
@@ -155,7 +153,7 @@ export function InstalledPluginsPane({
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <HubScrollArea page={`installed/${filter}`} className="min-h-0 flex-1">
         {!snapshot ? (
           <div className="divide-y divide-[color:var(--ui-border-subtle)]">
             {Array.from({ length: 5 }, (_, idx) => (
@@ -197,7 +195,7 @@ export function InstalledPluginsPane({
                     confirmingUninstall={confirmUninstallId === plugin.workingId}
                     onToggleExpand={() => {
                       setConfirmUninstallId(null);
-                      setExpandedId((cur) => (cur === plugin.workingId ? null : plugin.workingId));
+                      setExpandedId(expandedId === plugin.workingId ? null : plugin.workingId);
                     }}
                     onArmUninstall={(armed) => setConfirmUninstallId(armed ? plugin.workingId : null)}
                   />
@@ -206,7 +204,7 @@ export function InstalledPluginsPane({
             })}
           </div>
         )}
-      </ScrollArea>
+      </HubScrollArea>
     </div>
   );
 }
