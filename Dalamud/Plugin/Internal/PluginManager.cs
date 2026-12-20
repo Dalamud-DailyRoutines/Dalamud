@@ -168,6 +168,11 @@ internal class PluginManager : IInternalDisposableService
     public event Action? OnInstalledPluginsChanged;
 
     /// <summary>
+    /// An event that fires when any installed plugin's runtime state changes.
+    /// </summary>
+    public event Action? OnPluginRuntimeStateChanged;
+
+    /// <summary>
     /// An event that fires when the available plugins have changed.
     /// </summary>
     public event Action? OnAvailablePluginsChanged;
@@ -2809,6 +2814,8 @@ internal class PluginManager : IInternalDisposableService
 
         this.OnInstalledPluginsChanged?.InvokeSafely();
     }
+
+    internal void NotifyPluginRuntimeStateChanged() => this.OnPluginRuntimeStateChanged?.InvokeSafely();
 
     private void LoadAndStartLoadSyncPlugins()
     {

@@ -49,64 +49,23 @@ internal sealed class OperationBarView
         stage is not (PluginOperationStage.Completed or PluginOperationStage.Failed or PluginOperationStage.Canceled);
 
     /// <summary>
-    /// 绘制插件操作进度条（已知总大小用确定进度，未知用脉冲动画）。
+    /// 判断操作快照是否处于具有确定进度的下载阶段（仅该阶段显示进度条）。
+    /// </summary>
+    /// <param name="operation">操作快照。</param>
+    /// <returns>若可绘制确定下载进度条则为 <see langword="true"/>。</returns>
+    public static bool HasDownloadProgressBar(PluginOperationSnapshot operation) =>
+        operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is not null;
+
+    /// <summary>
+    /// 绘制插件确定下载进度条；非确定下载阶段不绘制滚动条。
     /// </summary>
     /// <param name="operation">操作快照。</param>
     /// <param name="size">进度条尺寸。</param>
     /// <param name="overlay">覆盖文本；可为空。</param>
     public static void DrawOperationProgressBar(PluginOperationSnapshot operation, Vector2 size, string? overlay = null)
     {
-        var fraction = operation.Stage switch
-        {
-            PluginOperationStage.Completed => 1f,
-            PluginOperationStage.Downloading => operation.Download?.Fraction,
-            _ => null,
-        };
-
-        if (fraction.HasValue)
-        {
-            ImGui.ProgressBar(fraction.Value, size, overlay ?? string.Empty);
-            return;
-        }
-
-        // 不确定进度条：使用窗口绘制列表画平滑脉冲滑块
-        var min = ImGui.GetCursorScreenPos();
-        var actualWidth = size.X < 0f ? MathF.Max(1f, ImGui.GetContentRegionAvail().X) : size.X;
-        var actualHeight = size.Y <= 0f ? ImGui.GetFrameHeight() : size.Y;
-        var max = min + new Vector2(actualWidth, actualHeight);
-        var drawList = ImGui.GetWindowDrawList();
-        var rounding = ImGui.GetStyle().FrameRounding;
-
-        var bgCol = ImGui.GetColorU32(ImGuiCol.FrameBg);
-        var fillCol = operation.Stage == PluginOperationStage.Failed
-            ? ImGui.ColorConvertFloat4ToU32(ImGuiColors.ErrorBackground)
-            : ImGui.GetColorU32(ImGuiCol.PlotHistogram);
-
-        drawList.AddRectFilled(min, max, bgCol, rounding);
-
-        if (IsActiveStage(operation.Stage))
-        {
-            var t = (float)(ImGui.GetTime() * 0.75 % 1.0);
-            var barWidth = actualWidth * 0.35f;
-            var startX = min.X + ((actualWidth + barWidth) * t) - barWidth;
-            var segMinX = MathF.Max(min.X, startX);
-            var segMaxX = MathF.Min(max.X, startX + barWidth);
-            if (segMaxX > segMinX)
-                drawList.AddRectFilled(new Vector2(segMinX, min.Y), new Vector2(segMaxX, max.Y), fillCol, rounding);
-        }
-
-        if (!string.IsNullOrEmpty(overlay))
-        {
-            var textSize = ImGui.CalcTextSize(overlay);
-            var textPos = new Vector2(
-                min.X + MathF.Max(4f, (actualWidth - textSize.X) * 0.5f),
-                min.Y + ((actualHeight - textSize.Y) * 0.5f));
-            drawList.PushClipRect(min, max, true);
-            drawList.AddText(textPos, ImGui.GetColorU32(ImGuiCol.Text), overlay);
-            drawList.PopClipRect();
-        }
-
-        ImGui.Dummy(new Vector2(actualWidth, actualHeight));
+        if (operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is { } fraction)
+            ImGui.ProgressBar(fraction, size, overlay ?? string.Empty);
     }
 
     /// <summary>
@@ -139,7 +98,7 @@ internal sealed class OperationBarView
         var rowStartX = ImGui.GetCursorPosX();
         var availWidth = ImGui.GetContentRegionAvail().X;
 
-        // 左侧主要动作按钮：[全部更新] [刷新] [扫描本地插件] [插件仓库] [Dalamud 设置]
+        // 左侧主要动作按钮：[全部更新] [刷新] [扫描本地插件] [插件仓库管理] [Dalamud设置]
         this.DrawUpdateAllButton(result);
 
         ImGui.SameLine();
@@ -160,7 +119,7 @@ internal sealed class OperationBarView
                 failedRepoCount++;
         }
 
-        var reposLabel = failedRepoCount > 0 ? $"插件仓库 ({failedRepoCount})" : "插件仓库";
+        var reposLabel = failedRepoCount > 0 ? $"插件仓库管理 ({failedRepoCount})" : "插件仓库管理";
         Vector4? reposBtnCol = isRepositoriesPage
             ? ImGuiColors.TankBlue with { W = 0.55f }
             : failedRepoCount > 0
@@ -175,7 +134,7 @@ internal sealed class OperationBarView
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Dalamud 设置"))
+        if (ImGui.Button("Dalamud设置"))
             Service<DalamudInterface>.Get().OpenSettings();
 
         // 计算任务摘要（仅关注进行中与失败项）
@@ -377,43 +336,103 @@ internal sealed class OperationBarView
                 ? PluginInstallerFormatting.ExtractFirstLine(op.ErrorMessage ?? "操作失败", 48)
                 : PluginInstallerFormatting.FormatOperationProgressText(op.Stage, op.Download);
 
-            var buttonAreaWidth = 0f;
-            if (op.CanCancel && isActive)
-                buttonAreaWidth += 48f * scale;
-            if (op.CanRetry && op.Stage == PluginOperationStage.Failed)
-                buttonAreaWidth += 48f * scale;
-            if (op.Stage == PluginOperationStage.Failed)
-                buttonAreaWidth += 48f * scale;
-
-            var barWidth = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - buttonAreaWidth - (8f * scale));
-            DrawOperationProgressBar(op, new Vector2(barWidth, 18f * scale), progressText);
-
-            if (op.Stage == PluginOperationStage.Failed && !string.IsNullOrEmpty(op.ErrorMessage) && ImGui.IsItemHovered())
-                ImGui.SetTooltip(op.ErrorMessage);
-
-            if (op.CanCancel && isActive)
+            if (HasDownloadProgressBar(op))
             {
-                ImGui.SameLine();
-                if (ImGui.SmallButton("取消"))
-                    this.backend.CancelOperation(op.OperationId);
+                var buttonAreaWidth = op.CanCancel && isActive ? 48f * scale : 0f;
+                var barWidth = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - buttonAreaWidth - (8f * scale));
+                DrawOperationProgressBar(op, new Vector2(barWidth, 18f * scale), progressText);
+
+                if (op.CanCancel && isActive)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("取消"))
+                        this.backend.CancelOperation(op.OperationId);
+                }
             }
-
-            if (op.CanRetry && op.Stage == PluginOperationStage.Failed)
+            else if (op.Stage == PluginOperationStage.Failed)
             {
-                ImGui.SameLine();
-                if (ImGui.SmallButton("重试"))
-                    this.backend.RetryOperation(op.OperationId);
-            }
+                var style = ImGui.GetStyle();
+                var buttonsW = ImGui.CalcTextSize("日志").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X;
+                if (op.CanRetry)
+                    buttonsW += ImGui.CalcTextSize("重试").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X;
 
-            if (op.Stage == PluginOperationStage.Failed)
-            {
+                var textMaxW = MathF.Max(60f * scale, ImGui.GetContentRegionAvail().X - buttonsW);
+                var displayErr = TruncateTextByWidth(op.ErrorMessage ?? "操作失败", textMaxW);
+                ImGui.TextColored(ImGuiColors.ErrorForeground, displayErr);
+                if (!string.IsNullOrEmpty(op.ErrorMessage) && ImGui.IsItemHovered())
+                    ImGui.SetTooltip(op.ErrorMessage);
+
+                if (op.CanRetry)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("重试"))
+                        this.backend.RetryOperation(op.OperationId);
+                }
+
                 ImGui.SameLine();
                 if (ImGui.SmallButton("日志"))
                     Service<DalamudInterface>.Get().OpenLogWindow();
+            }
+            else
+            {
+                var style = ImGui.GetStyle();
+                var cancelW = op.CanCancel && isActive
+                    ? ImGui.CalcTextSize("取消").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X
+                    : 0f;
+                var textMaxW = MathF.Max(60f * scale, ImGui.GetContentRegionAvail().X - cancelW);
+                var displayText = TruncateTextByWidth(progressText, textMaxW);
+                ImGui.TextColored(ImGuiColors.DalamudGrey2, displayText);
+                if (!string.Equals(displayText, progressText, StringComparison.Ordinal) && ImGui.IsItemHovered())
+                    ImGui.SetTooltip(progressText);
+
+                if (op.CanCancel && isActive)
+                {
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton("取消"))
+                        this.backend.CancelOperation(op.OperationId);
+                }
             }
 
             if (i < visibleOps.Count - 1)
                 ImGui.Separator();
         }
+    }
+
+    private static string TruncateTextByWidth(string text, float maxWidth)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 0f)
+            return string.Empty;
+
+        var singleLine = PluginInstallerFormatting.ExtractFirstLine(text, text.Length);
+        if (ImGui.CalcTextSize(singleLine).X <= maxWidth)
+            return singleLine;
+
+        const string ellipsis = "…";
+        var availW = maxWidth - ImGui.CalcTextSize(ellipsis).X;
+        if (availW <= 0f)
+            return ellipsis;
+
+        var low = 0;
+        var high = singleLine.Length;
+        var best = 0;
+        while (low <= high)
+        {
+            var mid = (low + high) / 2;
+            var width = mid == 0 ? 0f : ImGui.CalcTextSize(singleLine[..mid]).X;
+            if (width <= availW)
+            {
+                best = mid;
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        if (best > 0 && best < singleLine.Length && char.IsLowSurrogate(singleLine[best]))
+            best--;
+
+        return best <= 0 ? ellipsis : $"{singleLine[..best].TrimEnd()}{ellipsis}";
     }
 }

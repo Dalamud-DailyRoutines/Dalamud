@@ -135,6 +135,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         {
             pm.OnAvailablePluginsChanged -= this.HandleAvailablePluginsChanged;
             pm.OnInstalledPluginsChanged -= this.HandleInstalledPluginsChanged;
+            pm.OnPluginRuntimeStateChanged -= this.HandlePluginRuntimeStateChanged;
             pm.OperationTracker.OperationsChanged -= this.HandleOperationsChanged;
         }
 
@@ -2967,6 +2968,7 @@ internal sealed class PluginInstallerBackend : IDisposable
             {
                 pm.OnAvailablePluginsChanged += this.HandleAvailablePluginsChanged;
                 pm.OnInstalledPluginsChanged += this.HandleInstalledPluginsChanged;
+                pm.OnPluginRuntimeStateChanged += this.HandlePluginRuntimeStateChanged;
                 pm.OperationTracker.OperationsChanged += this.HandleOperationsChanged;
 
                 var disposedAfterSubscribe = false;
@@ -2983,6 +2985,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                 {
                     pm.OnAvailablePluginsChanged -= this.HandleAvailablePluginsChanged;
                     pm.OnInstalledPluginsChanged -= this.HandleInstalledPluginsChanged;
+                    pm.OnPluginRuntimeStateChanged -= this.HandlePluginRuntimeStateChanged;
                     pm.OperationTracker.OperationsChanged -= this.HandleOperationsChanged;
                     return;
                 }
@@ -3135,6 +3138,20 @@ internal sealed class PluginInstallerBackend : IDisposable
 
             this.catalogDirty = true;
             this.catalogQuery.ClearRuntimeCaches();
+        }
+
+        this.RaiseStateChanged();
+    }
+
+    private void HandlePluginRuntimeStateChanged()
+    {
+        using (this.stateLock.EnterScope())
+        {
+            if (this.disposed)
+                return;
+
+            this.catalogQuery.ClearRuntimeCaches();
+            this.catalogQuery.InvalidateAll();
         }
 
         this.RaiseStateChanged();

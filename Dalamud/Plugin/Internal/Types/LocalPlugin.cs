@@ -67,7 +67,7 @@ internal class LocalPlugin : IAsyncDisposable
         this.manifestFile = LocalPluginManifest.GetManifestFile(this.DllFile);
         this.manifest     = manifest;
 
-        this.State = PluginState.Unloaded;
+        this.state = PluginState.Unloaded;
 
         var needsSaveDueToLegacyFiles = false;
 
@@ -134,10 +134,23 @@ internal class LocalPlugin : IAsyncDisposable
     /// </summary>
     public ILocalPluginManifest Manifest => this.manifest;
 
+    private PluginState state = PluginState.Unloaded;
+
     /// <summary>
     /// 获取或设置插件的当前状态。
     /// </summary>
-    public PluginState State { get; protected set; }
+    public PluginState State
+    {
+        get => this.state;
+        protected set
+        {
+            if (this.state == value)
+                return;
+
+            this.state = value;
+            Service<PluginManager>.GetNullable()?.NotifyPluginRuntimeStateChanged();
+        }
+    }
 
     /// <summary>
     /// Gets the plugin's Assembly, populated during <see cref="LoadAsync"/>.

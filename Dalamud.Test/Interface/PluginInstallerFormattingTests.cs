@@ -34,7 +34,7 @@ public class PluginInstallerFormattingTests
     [Fact]
     public void FormatOperationProgressText_HandlesAllStagesAndDownloadVariants()
     {
-        Assert.Equal("等待下载", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Queued, null));
+        Assert.Equal("等待执行", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Queued, null));
         Assert.Equal("下载中……", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Downloading, null));
 
         var knownProgress = new DownloadProgress(512 * 1024, 2 * 1024 * 1024, 1024 * 1024);
@@ -50,7 +50,7 @@ public class PluginInstallerFormattingTests
         Assert.Equal("下载中  256.0 KB", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Downloading, unknownNoRate));
 
         Assert.Equal("正在解压", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Extracting, null));
-        Assert.Equal("正在卸载旧版本", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Unloading, null));
+        Assert.Equal("正在卸载", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Unloading, null));
         Assert.Equal("正在安装", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Installing, null));
         Assert.Equal("正在加载", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Loading, null));
         Assert.Equal("已完成", PluginInstallerFormatting.FormatOperationProgressText(PluginOperationStage.Completed, null));

@@ -1,10 +1,11 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Numerics;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
+using Dalamud.Interface.ImGuiNotification;
+using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -19,23 +20,13 @@ internal sealed class InstallerModalsView : IDisposable
 {
     private static readonly ModuleLog Log = ModuleLog.Create<InstallerModalsView>();
 
-    private const string ErrorModalTitle = "安装器错误###XlInstallerErrorModal";
-    private const string TestingWarningModalTitle = "警告###InstallerTestingWarning";
     private const string ResetConfigModalTitle = "警告###InstallerDeletePluginConfigWarning";
     private const string FeedbackModalTitle = "发送反馈###XlInstallerFeedbackModal";
 
     private readonly string ownerWindowName;
     private readonly PluginInstallerBackend backend;
-    private readonly ConcurrentQueue<string> pendingErrors = new();
 
     private bool disposed;
-
-    private bool errorModalOpen = true;
-    private bool errorModalVisible;
-    private string errorModalMessage = string.Empty;
-
-    private bool testingWarningModalOpen = true;
-    private bool openTestingWarningNextFrame;
 
     private bool resetConfigModalOpen = true;
     private bool openResetConfigNextFrame;
@@ -45,11 +36,11 @@ internal sealed class InstallerModalsView : IDisposable
 
     private bool feedbackModalOpen = true;
     private bool openFeedbackNextFrame;
-    private bool feedbackKeepDraft;
     private bool feedbackIsTesting;
     private bool feedbackHasUpdate;
     private string feedbackBody = string.Empty;
     private string feedbackContact = string.Empty;
+    private string feedbackValidationError = string.Empty;
     private bool feedbackIncludeException = true;
     private string? feedbackPluginKey;
     private string feedbackPluginName = string.Empty;
@@ -67,7 +58,7 @@ internal sealed class InstallerModalsView : IDisposable
     }
 
     /// <summary>
-    /// 线程安全地将错误消息加入队列，在下一绘制帧弹窗提示。
+    /// 以非阻塞通知提示错误消息。
     /// </summary>
     /// <param name="message">要显示的错误文本。</param>
     public void ShowError(string message)
@@ -75,7 +66,12 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed || string.IsNullOrWhiteSpace(message))
             return;
 
-        this.pendingErrors.Enqueue(message);
+        Service<NotificationManager>.GetNullable()?.AddNotification(new Notification
+        {
+            Content = message,
+            Title = "插件安装器",
+            Type = NotificationType.Error,
+        });
     }
 
     /// <summary>
@@ -97,15 +93,19 @@ internal sealed class InstallerModalsView : IDisposable
     }
 
     /// <summary>
-    /// 请求打开退出测试版降级警告弹窗。
+    /// 以非阻塞警告通知提示已退出测试通道。
     /// </summary>
     public void ShowTestingDowngradeWarning()
     {
         if (this.disposed)
             return;
 
-        this.testingWarningModalOpen = true;
-        this.openTestingWarningNextFrame = true;
+        Service<NotificationManager>.GetNullable()?.AddNotification(new Notification
+        {
+            Content = "当前测试版将继续使用，直到正式版更新",
+            Title = "已退出测试通道",
+            Type = NotificationType.Warning,
+        });
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ internal sealed class InstallerModalsView : IDisposable
         this.feedbackMessage = feedbackMessage;
         this.feedbackHasUpdate = hasUpdate;
         this.feedbackIsTesting = isTesting;
-        this.feedbackKeepDraft = false;
+        this.feedbackValidationError = string.Empty;
         this.feedbackModalOpen = true;
         this.openFeedbackNextFrame = true;
     }
@@ -144,8 +144,6 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed)
             return;
 
-        this.DrawErrorModal();
-        this.DrawTestingWarningModal();
         this.DrawResetConfigModal();
         this.DrawFeedbackModal();
     }
@@ -157,102 +155,10 @@ internal sealed class InstallerModalsView : IDisposable
             return;
 
         this.disposed = true;
-        while (this.pendingErrors.TryDequeue(out _))
-        {
-        }
-
         this.feedbackPluginKey = null;
         this.feedbackMessage = null;
+        this.feedbackValidationError = string.Empty;
         this.resetConfigPluginKey = null;
-    }
-
-    private void DrawErrorModal()
-    {
-        var openNow = false;
-        while (this.pendingErrors.TryDequeue(out var message))
-        {
-            if (this.errorModalVisible)
-            {
-                this.errorModalMessage = string.IsNullOrEmpty(this.errorModalMessage)
-                    ? message
-                    : $"{this.errorModalMessage}\n\n{message}";
-            }
-            else
-            {
-                this.errorModalMessage = openNow && !string.IsNullOrEmpty(this.errorModalMessage)
-                    ? $"{this.errorModalMessage}\n\n{message}"
-                    : message;
-                openNow = true;
-            }
-        }
-
-        if (openNow)
-        {
-            ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(ErrorModalTitle);
-            this.errorModalOpen = true;
-            this.errorModalVisible = true;
-        }
-
-        var modalDrawn = false;
-        if (ImGui.BeginPopupModal(ErrorModalTitle, ref this.errorModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
-        {
-            modalDrawn = true;
-            ImGui.TextWrapped(this.errorModalMessage);
-            ImGui.Spacing();
-
-            var buttonWidth = 120f * ImGuiHelpers.GlobalScale;
-            var buttonHeight = 36f * ImGuiHelpers.GlobalScale;
-            var spacing = ImGui.GetStyle().ItemSpacing.X;
-            ImGui.SetCursorPosX(MathF.Max(0f, (ImGui.GetWindowWidth() - ((buttonWidth * 2f) + spacing)) * 0.5f));
-
-            if (ImGui.Button("确定", new Vector2(buttonWidth, buttonHeight)))
-            {
-                ImGui.CloseCurrentPopup();
-                this.errorModalVisible = false;
-            }
-
-            ImGui.SameLine();
-
-            if (ImGui.Button("查看日志", new Vector2(buttonWidth, buttonHeight)))
-            {
-                ImGui.CloseCurrentPopup();
-                this.errorModalVisible = false;
-                Service<DalamudInterface>.Get().OpenLogWindow();
-            }
-
-            ImGui.EndPopup();
-        }
-
-        if (!modalDrawn && !openNow)
-            this.errorModalVisible = false;
-    }
-
-    private void DrawTestingWarningModal()
-    {
-        if (this.openTestingWarningNextFrame)
-        {
-            ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(TestingWarningModalTitle);
-            this.openTestingWarningNextFrame = false;
-            this.testingWarningModalOpen = true;
-        }
-
-        if (ImGui.BeginPopupModal(TestingWarningModalTitle, ref this.testingWarningModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
-        {
-            ImGui.TextWrapped("注意：退出插件测试版后，将继续使用测试版，直到删除并重新安装插件，或者插件的非测试版本更新\n手动降级可能会丢失此插件的设置");
-
-            ImGuiHelpers.ScaledDummy(10);
-
-            var buttonWidth = 120f * ImGuiHelpers.GlobalScale;
-            var buttonHeight = 36f * ImGuiHelpers.GlobalScale;
-            ImGui.SetCursorPosX(MathF.Max(0f, (ImGui.GetWindowWidth() - buttonWidth) * 0.5f));
-
-            if (ImGui.Button("确定", new Vector2(buttonWidth, buttonHeight)))
-                ImGui.CloseCurrentPopup();
-
-            ImGui.EndPopup();
-        }
     }
 
     private void DrawResetConfigModal()
@@ -316,23 +222,16 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.feedbackPluginKey == null)
             return;
 
-        if (this.openFeedbackNextFrame && !this.errorModalVisible)
+        if (this.openFeedbackNextFrame)
         {
             ImGui.SetWindowFocus(this.ownerWindowName);
             ImGui.OpenPopup(FeedbackModalTitle);
             this.openFeedbackNextFrame = false;
             this.feedbackModalOpen = true;
-
-            if (!this.feedbackKeepDraft)
-            {
-                this.feedbackBody = string.Empty;
-                this.feedbackContact = Service<DalamudConfiguration>.Get().LastFeedbackContactDetails ?? string.Empty;
-                this.feedbackIncludeException = true;
-            }
-            else
-            {
-                this.feedbackKeepDraft = false;
-            }
+            this.feedbackBody = string.Empty;
+            this.feedbackContact = Service<DalamudConfiguration>.Get().LastFeedbackContactDetails ?? string.Empty;
+            this.feedbackValidationError = string.Empty;
+            this.feedbackIncludeException = true;
         }
 
         if (ImGui.BeginPopupModal(FeedbackModalTitle, ref this.feedbackModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
@@ -351,7 +250,8 @@ internal sealed class InstallerModalsView : IDisposable
 
             ImGui.Spacing();
 
-            ImGui.InputText("联系信息", ref this.feedbackContact, 100);
+            if (ImGui.InputText("联系信息", ref this.feedbackContact, 100) && !string.IsNullOrWhiteSpace(this.feedbackContact))
+                this.feedbackValidationError = string.Empty;
 
             ImGui.SameLine();
 
@@ -381,6 +281,12 @@ internal sealed class InstallerModalsView : IDisposable
                 ImGuiColors.DalamudGrey,
                 "所有插件开发者均可看到反馈内容，请勿包含个人或敏感信息。\n附带的错误信息可能包含 Windows 用户名等本地路径信息。");
 
+            if (!string.IsNullOrEmpty(this.feedbackValidationError))
+            {
+                ImGui.Spacing();
+                ImGui.TextColored(ImGuiColors.ErrorForeground, this.feedbackValidationError);
+            }
+
             var buttonWidth = 120f * ImGuiHelpers.GlobalScale;
             var buttonHeight = 36f * ImGuiHelpers.GlobalScale;
             ImGui.SetCursorPosX(MathF.Max(0f, (ImGui.GetWindowWidth() - buttonWidth) * 0.5f));
@@ -389,10 +295,7 @@ internal sealed class InstallerModalsView : IDisposable
             {
                 if (string.IsNullOrWhiteSpace(this.feedbackContact))
                 {
-                    this.feedbackKeepDraft = true;
-                    this.openFeedbackNextFrame = true;
-                    ImGui.CloseCurrentPopup();
-                    this.ShowError("请填写联系信息以便开发者回复");
+                    this.feedbackValidationError = "请填写联系信息以便开发者回复";
                 }
                 else
                 {
@@ -410,6 +313,7 @@ internal sealed class InstallerModalsView : IDisposable
 
                     this.feedbackPluginKey = null;
                     this.feedbackMessage = null;
+                    this.feedbackValidationError = string.Empty;
                     ImGui.CloseCurrentPopup();
                 }
             }

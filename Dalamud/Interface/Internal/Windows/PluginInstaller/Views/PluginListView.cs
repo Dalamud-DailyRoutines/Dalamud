@@ -694,7 +694,11 @@ internal sealed class PluginListView
         float scale)
     {
         if (operation != null && OperationBarView.IsActiveStage(operation.Stage))
-            return MathF.Min(230f * scale, rowContentWidth * 0.48f);
+        {
+            return OperationBarView.HasDownloadProgressBar(operation)
+                ? MathF.Min(230f * scale, rowContentWidth * 0.48f)
+                : MathF.Min(175f * scale, rowContentWidth * 0.40f);
+        }
 
         if (operation is { Stage: PluginOperationStage.Failed })
             return MathF.Min(205f * scale, rowContentWidth * 0.46f);
@@ -1120,9 +1124,41 @@ internal sealed class PluginListView
         var centerY = rowTopY + ((rowHeight - frameH) * 0.5f);
         var style = ImGui.GetStyle();
 
-        // 活跃操作：行内迷你进度条 + 真实进度文案 + 取消按钮
+        // 活跃操作：仅确定下载进度显示进度条，其余阶段纯文字展示
         if (operation != null && OperationBarView.IsActiveStage(operation.Stage))
         {
+            var fullProgressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
+
+            if (!OperationBarView.HasDownloadProgressBar(operation))
+            {
+                var cancelWNoBar = operation.CanCancel ? frameH : 0f;
+                var textAvailW = MathF.Max(24f * scale, availW - cancelWNoBar - (cancelWNoBar > 0f ? style.ItemSpacing.X : 0f));
+                var compactText = FormatCompactRowProgressText(operation, textAvailW);
+                var textSize = ImGui.CalcTextSize(compactText);
+                var textRightX = endX - cancelWNoBar - (cancelWNoBar > 0f ? style.ItemSpacing.X : 0f);
+                var textX = MathF.Max(startX, textRightX - textSize.X);
+                var singleTextY = rowTopY + ((rowHeight - textSize.Y) * 0.5f);
+
+                ImGui.SetCursorScreenPos(new Vector2(textX, singleTextY));
+                ImGui.PushClipRect(new Vector2(startX, rowTopY), new Vector2(textRightX, rowTopY + rowHeight), true);
+                ImGui.TextColored(ImGuiColors.DalamudGrey2, compactText);
+                ImGui.PopClipRect();
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(fullProgressText);
+
+                if (operation.CanCancel)
+                {
+                    var cancelSize = frameH / scale;
+                    ImGui.SetCursorScreenPos(new Vector2(endX - cancelWNoBar, centerY));
+                    if (ImGuiComponents.IconButton("##cancel_op", FontAwesomeIcon.Times, new Vector2(cancelSize, cancelSize)))
+                        this.backend.CancelOperation(operation.OperationId);
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip("取消操作");
+                }
+
+                return;
+            }
+
             var barH = 16f * scale;
             var textH = ImGui.GetTextLineHeight();
             var topRowH = MathF.Max(barH, frameH);
@@ -1145,7 +1181,6 @@ internal sealed class PluginListView
             }
 
             var textY = topY + topRowH + (2f * scale);
-            var fullProgressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
             var compactProgressText = FormatCompactRowProgressText(operation, availW);
             ImGui.SetCursorScreenPos(new Vector2(startX, textY));
             ImGui.PushClipRect(new Vector2(startX, textY), new Vector2(endX, rowTopY + rowHeight), true);

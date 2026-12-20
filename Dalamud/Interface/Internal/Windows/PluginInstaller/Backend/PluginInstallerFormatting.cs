@@ -155,10 +155,10 @@ internal static class PluginInstallerFormatting
     {
         return stage switch
         {
-            PluginOperationStage.Queued      => "等待下载",
+            PluginOperationStage.Queued      => "等待执行",
             PluginOperationStage.Downloading => FormatDownloadingProgressText(download),
             PluginOperationStage.Extracting  => "正在解压",
-            PluginOperationStage.Unloading   => "正在卸载旧版本",
+            PluginOperationStage.Unloading   => "正在卸载",
             PluginOperationStage.Installing  => "正在安装",
             PluginOperationStage.Loading     => "正在加载",
             PluginOperationStage.Completed   => "已完成",

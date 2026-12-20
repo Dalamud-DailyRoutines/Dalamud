@@ -329,26 +329,66 @@ internal sealed class PluginDetailPane
 
         if (isActive)
         {
+            var hasBar = OperationBarView.HasDownloadProgressBar(operation);
             using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, ImGuiColors.InfoBackground with { W = 0.25f });
             using var pad = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, ImGuiHelpers.ScaledVector2(8, 6));
-            var h = (ImGui.GetTextLineHeight() + (22f * scale) + (18f * scale));
+            var h = hasBar
+                ? ImGui.GetTextLineHeight() + (22f * scale) + (18f * scale)
+                : MathF.Max(ImGui.GetTextLineHeight(), ImGui.GetFrameHeight()) + (14f * scale);
             using var box = ImRaii.Child("##detail_op_active"u8, new Vector2(-1, h), true, ImGuiWindowFlags.NoScrollbar);
             if (box)
             {
                 var progressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
-                ImGui.TextUnformatted(kindLabel.Length > 0 ? $"正在{kindLabel}……" : "正在处理……");
-                ImGui.SameLine();
-                ImGui.TextColored(ImGuiColors.DalamudGrey2, progressText);
-
-                var cancelW = operation.CanCancel ? 60f * scale : 0f;
-                var barW = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - cancelW - (cancelW > 0f ? ImGui.GetStyle().ItemSpacing.X : 0f));
-                OperationBarView.DrawOperationProgressBar(operation, new Vector2(barW, 20f * scale));
-
-                if (operation.CanCancel)
+                var headerPrefix = kindLabel.Length > 0 ? $"正在{kindLabel}" : "正在处理";
+                var showDetailText = !string.IsNullOrEmpty(progressText) &&
+                                     !string.Equals(progressText, headerPrefix, StringComparison.Ordinal);
+                if (hasBar)
                 {
-                    ImGui.SameLine();
-                    if (ImGui.Button("取消", new Vector2(cancelW, 20f * scale)))
-                        this.backend.CancelOperation(operation.OperationId);
+                    ImGui.TextUnformatted($"{headerPrefix}……");
+                    if (showDetailText)
+                    {
+                        ImGui.SameLine();
+                        ImGui.TextColored(ImGuiColors.DalamudGrey2, progressText);
+                    }
+
+                    var cancelW = operation.CanCancel ? 60f * scale : 0f;
+                    var barW = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - cancelW - (cancelW > 0f ? ImGui.GetStyle().ItemSpacing.X : 0f));
+                    OperationBarView.DrawOperationProgressBar(operation, new Vector2(barW, 20f * scale));
+
+                    if (operation.CanCancel)
+                    {
+                        ImGui.SameLine();
+                        if (ImGui.Button("取消", new Vector2(cancelW, 20f * scale)))
+                            this.backend.CancelOperation(operation.OperationId);
+                    }
+                }
+                else
+                {
+                    ImGui.AlignTextToFramePadding();
+                    ImGui.TextUnformatted($"{headerPrefix}……");
+                    if (showDetailText)
+                    {
+                        ImGui.SameLine();
+                        ImGui.TextColored(ImGuiColors.DalamudGrey2, progressText);
+                    }
+
+                    if (operation.CanCancel)
+                    {
+                        var cancelW = 60f * scale;
+                        var rightX = ImGui.GetWindowContentRegionMax().X - cancelW;
+                        if (rightX > ImGui.GetCursorPosX())
+                        {
+                            ImGui.SameLine();
+                            ImGui.SetCursorPosX(rightX);
+                        }
+                        else
+                        {
+                            ImGui.SameLine();
+                        }
+
+                        if (ImGui.Button("取消", new Vector2(cancelW, ImGui.GetFrameHeight())))
+                            this.backend.CancelOperation(operation.OperationId);
+                    }
                 }
             }
 
