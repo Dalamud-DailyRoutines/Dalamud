@@ -84,7 +84,7 @@ public abstract class ProfileModel
         protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
         {
             var property = base.CreateProperty(member, memberSerialization);
-            if (this.ignoreProps.Contains(property.PropertyName))
+            if (this.ignoreProps.Contains(member.Name))
             {
                 property.ShouldSerialize = _ => false;
             }

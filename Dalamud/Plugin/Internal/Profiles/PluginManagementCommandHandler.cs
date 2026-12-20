@@ -210,10 +210,30 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                            : this.profileManager.DeactivateProfileAsync(profile, "Command"))
             .ContinueWith(t =>
             {
-                if (!t.IsCompletedSuccessfully && t.Exception != null)
+                if (!t.IsCompletedSuccessfully)
                 {
-                    Log.Error(t.Exception, "Could not apply profiles through commands");
+                    if (t.Exception != null)
+                        Log.Error(t.Exception, "Could not apply profiles through commands");
+
                     this.chat.PrintError(Loc.Localize("ProfileCommandsApplyFailed", "Failed to apply your collections. Please check the console for errors."));
+                    return;
+                }
+
+                var result = t.Result;
+                if (result.Failed > 0 || result.Skipped > 0)
+                {
+                    var message = (enable
+                            ? Loc.Localize(
+                                "ProfileCommandsApplyPartial",
+                                "Collection enabled: {0} succeeded, {1} skipped, {2} failed.")
+                            : Loc.Localize(
+                                "ProfileCommandsDisablePartial",
+                                "Collection disabled: {0} succeeded, {1} skipped, {2} failed."))
+                        .Format(result.Succeeded, result.Skipped, result.Failed);
+                    if (result.Failed > 0)
+                        this.chat.PrintError(message);
+                    else
+                        this.chat.Print(message);
                 }
                 else
                 {

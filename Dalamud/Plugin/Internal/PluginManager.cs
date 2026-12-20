@@ -1632,19 +1632,28 @@ internal class PluginManager : IInternalDisposableService
 
         var updatedList = await Task.WhenAll(updateTasks);
 
-        if (updatedList.Length > 0)
-        {
+        var succeededUpdates = dryRun
+            ? []
+            : updatedList
+              .Where(x => x.Status == PluginUpdateStatus.StatusKind.Success)
+              .Select(x => x.AffectedPlugin)
+              .ToList();
+
+        if (!dryRun && updatedList.Length > 0)
             this.NotifyInstalledPluginsChanged();
+
+        if (succeededUpdates.Count > 0)
+        {
             this.NotifyPluginsForStateChange
             (
                 autoUpdate ?
                     PluginListInvalidationKind.AutoUpdate :
                     PluginListInvalidationKind.Update,
-                updatedList.Select(x => x.AffectedPlugin)
+                succeededUpdates
             );
         }
 
-        Log.Information("Plugin update OK. {UpdateCount} plugins updated", updatedList.Length);
+        Log.Information("Plugin update OK. {UpdateCount} plugins updated", succeededUpdates.Count);
 
         return updatedList;
 
@@ -1883,6 +1892,7 @@ internal class PluginManager : IInternalDisposableService
                     plugin
                 );
                 stagedDir = null;
+                handle.DisableRetry();
 
                 currentStage = PluginOperationStage.Loading;
                 handle.UpdateStage(currentStage);
@@ -2350,6 +2360,9 @@ internal class PluginManager : IInternalDisposableService
 
             var stagedDirInfo    = new DirectoryInfo(stagedDir);
             var tempDllFile      = LocalPluginManifest.GetPluginFile(stagedDirInfo, repoManifest);
+            if (!tempDllFile.Exists || tempDllFile.Length == 0)
+                throw new InvalidDataException("插件包缺少有效的主 DLL");
+
             var tempManifestFile = LocalPluginManifest.GetManifestFile(tempDllFile);
 
             var tempManifest = LocalPluginManifest.Load(tempManifestFile)

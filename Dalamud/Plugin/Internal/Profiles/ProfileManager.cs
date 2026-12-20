@@ -432,10 +432,10 @@ internal partial class ProfileManager : IServiceType
     /// Clone a specified profile.
     /// </summary>
     /// <param name="toClone">The profile to clone.</param>
-    /// <returns>The newly cloned profile.</returns>
-    public Profile CloneProfile(Profile toClone)
+    /// <returns>The cloned profile, or <see langword="null"/> if the profile data is invalid.</returns>
+    public Profile? CloneProfile(Profile toClone)
     {
-        return this.ImportProfile(toClone.Model.SerializeForShare()) ?? throw new Exception("New profile was null while cloning");
+        return this.ImportProfile(toClone.Model.SerializeForShare());
     }
 
     /// <summary>
@@ -452,6 +452,10 @@ internal partial class ProfileManager : IServiceType
         newModel.Guid = Guid.NewGuid();
         if (newModel is ProfileModelV1 modelV1)
         {
+            if (modelV1.Plugins == null ||
+                modelV1.Plugins.Any(p => p == null || string.IsNullOrWhiteSpace(p.InternalName)))
+                return null;
+
             // Keep legacy activation fields normalized and character auto-apply disabled after import
             modelV1.IsEnabled = false;
             modelV1.StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState;

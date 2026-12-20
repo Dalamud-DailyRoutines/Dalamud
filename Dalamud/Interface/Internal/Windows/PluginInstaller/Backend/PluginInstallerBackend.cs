@@ -2636,6 +2636,12 @@ internal sealed class PluginInstallerBackend : IDisposable
         }
 
         var cloned = prof.CloneProfile(profile);
+        if (cloned == null)
+        {
+            ReportProfileError("合集数据不完整，无法复制", "无法复制合集", onError);
+            return null;
+        }
+
         this.InvalidateListAndDetail();
         this.RaiseStateChanged();
         return cloned.Guid;
