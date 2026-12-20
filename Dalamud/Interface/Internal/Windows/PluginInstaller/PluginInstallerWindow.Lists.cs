@@ -73,7 +73,11 @@ internal partial class PluginInstallerWindow
                 proxies.Add(proxy);
         }
 
-        return proxies;
+        return this.searchEngine.SortMatched
+        (
+            proxies,
+            proxy => (IPluginManifest?)proxy.RemoteManifest ?? proxy.LocalPlugin!.Manifest
+        );
     }
 
     private static void DrawMutedBodyText
@@ -169,7 +173,7 @@ internal partial class PluginInstallerWindow
                     ImGui.TextColored
                     (
                         ImGuiColors.DalamudGrey2,
-                        string.IsNullOrWhiteSpace(this.searchText) ?
+                        !this.searchEngine.HasActiveSearch ?
                             "此仓库未找到可用插件" :
                             $"未找到与“{this.searchText}”匹配的插件"
                     );
@@ -180,7 +184,7 @@ internal partial class PluginInstallerWindow
         }
 
         if (i > 0 &&
-            !string.IsNullOrWhiteSpace(this.searchText))
+            this.searchEngine.HasActiveSearch)
             DrawMutedBodyText($"没有更多与“{this.searchText}”相关的搜索结果", 20, 20);
     }
 
@@ -225,7 +229,7 @@ internal partial class PluginInstallerWindow
 
         using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
         {
-            var hasSearch      = !this.searchText.IsNullOrEmpty();
+            var hasSearch      = this.searchEngine.HasActiveSearch;
             var hasListFilters = this.HasActivePluginFilters();
 
             var message = (i == 0, hasSearch, hasListFilters) switch
@@ -290,7 +294,7 @@ internal partial class PluginInstallerWindow
                 }
             }
         }
-        else if (!this.searchText.IsNullOrEmpty())
+        else if (this.searchEngine.HasActiveSearch)
         {
             DrawMutedBodyText($"没有更多与“{this.searchText}”相关的搜索结果", 20, 20);
             ImGuiHelpers.ScaledDummy(20);
@@ -353,7 +357,7 @@ internal partial class PluginInstallerWindow
             this.EndRepoSideBar(in sideBar);
         }
 
-        if (!this.searchText.IsNullOrEmpty())
+        if (this.searchEngine.HasActiveSearch)
         {
             DrawMutedBodyText($"没有更多与“{this.searchText}”相关的搜索结果", 20, 20);
             ImGuiHelpers.ScaledDummy(20);
@@ -372,9 +376,6 @@ internal partial class PluginInstallerWindow
 
         foreach (var plugin in this.pluginListInstalled)
         {
-            if (this.IsManifestFiltered(plugin.Manifest))
-                continue;
-
             if (filter != InstalledPluginListFilter.Dev &&
                 this.IsInstalledPluginFiltered(plugin, false))
                 continue;
@@ -403,7 +404,7 @@ internal partial class PluginInstallerWindow
             entries.Add((plugin, remote, update, source));
         }
 
-        return entries;
+        return this.searchEngine.FilterAndSort(entries, entry => entry.Plugin.Manifest);
     }
 
     private bool ClipPluginItem

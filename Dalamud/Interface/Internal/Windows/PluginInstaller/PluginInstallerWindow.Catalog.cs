@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using Dalamud.Configuration.Internal;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
@@ -30,7 +31,7 @@ internal partial class PluginInstallerWindow
 
     private int installedPluginsChanged;
 
-    private PluginSearchQuery? searchQuery;
+    private readonly PluginSearchEngine searchEngine = new();
 
     private readonly Dictionary<(string Source, string Name), RemotePluginManifest> availableManifestsBySource = [];
 
@@ -120,6 +121,7 @@ internal partial class PluginInstallerWindow
 
     private void ApplySearchChange()
     {
+        this.searchEngine.SetQuery(this.searchText);
         this.UpdateCategoriesOnSearchChange();
         this.openPluginCollapsibles.Clear();
         this.pluginItemHeights.Clear();
@@ -205,23 +207,7 @@ internal partial class PluginInstallerWindow
     (
         IPluginManifest manifest
     )
-    {
-        if (string.IsNullOrWhiteSpace(this.searchText))
-            return false;
-
-        return this.GetManifestSearchScore(manifest) < 100;
-    }
-
-    private int GetManifestSearchScore
-    (
-        IPluginManifest manifest
-    )
-    {
-        if (this.searchQuery == null || this.searchQuery.Text != this.searchText)
-            this.searchQuery = new PluginSearchQuery(this.searchText);
-
-        return this.searchQuery.GetScore(manifest);
-    }
+        => this.searchEngine.HasActiveSearch && !this.searchEngine.IsMatch(manifest);
 
     private void OnAvailablePluginsChanged() => Interlocked.Exchange(ref this.availablePluginsChanged, 1);
 
@@ -295,7 +281,6 @@ internal partial class PluginInstallerWindow
 
     private void RebuildCatalogIndexes()
     {
-        this.searchQuery = null;
         this.availableManifestsBySource.Clear();
         this.updatesByPlugin.Clear();
 
@@ -304,6 +289,12 @@ internal partial class PluginInstallerWindow
 
         foreach (var update in this.pluginListUpdatable)
             this.updatesByPlugin.TryAdd(update.InstalledPlugin, update);
+
+        this.searchEngine.RebuildIndex
+        (
+            this.pluginListAvailable.Cast<IPluginManifest>()
+                .Concat(this.pluginListInstalled.Select(plugin => plugin.Manifest))
+        );
     }
 
     private RemotePluginManifest? FindAvailableManifest
@@ -401,16 +392,33 @@ internal partial class PluginInstallerWindow
 
     private void UpdateCategoriesOnSearchChange()
     {
-        if (string.IsNullOrEmpty(this.searchText))
+        this.searchEngine.SetQuery(this.searchText);
+
+        if (!this.searchEngine.HasActiveSearch)
         {
             this.categoryManager.SetCategoryHighlightsForPlugins([]);
+            return;
         }
-        else
-        {
-            var pluginsMatchingSearch = this.pluginListAvailable.Where(rm => !this.IsManifestFiltered(rm)).ToArray();
 
-            this.categoryManager.SetCategoryHighlightsForPlugins(pluginsMatchingSearch);
-        }
+        var configuration = Service<DalamudConfiguration>.Get();
+        var hiddenNames   = configuration.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
+        var installedBySource = this.pluginListInstalled.Where(plugin => !plugin.IsDev)
+                                    .ToLookup(plugin => (plugin.Manifest.InstalledFromUrl, plugin.InternalName));
+
+        var pluginsMatchingSearch = this.pluginListAvailable.Where
+        (
+            rm =>
+            {
+                if (hiddenNames.Contains(rm.InternalName) || !this.searchEngine.IsMatch(rm))
+                    return false;
+
+                var plugin = installedBySource[(rm.SourceRepo.PluginMasterUrl, rm.InternalName)].FirstOrDefault();
+                var proxy  = new PluginInstallerAvailablePluginProxy(rm, plugin);
+                return !this.IsAvailablePluginProxyFiltered(proxy);
+            }
+        ).ToArray();
+
+        this.categoryManager.SetCategoryHighlightsForPlugins(pluginsMatchingSearch);
     }
 
     private void UpdateCategoriesOnPluginsChange()

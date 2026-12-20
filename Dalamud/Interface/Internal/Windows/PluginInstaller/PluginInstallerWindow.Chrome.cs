@@ -143,6 +143,8 @@ internal partial class PluginInstallerWindow
                 256,
                 ImGuiInputTextFlags.AutoSelectAll
             );
+            if (!isChangelog && ImGui.IsItemHovered())
+                ImGui.SetTooltip("支持多词同时匹配、-词排除、\"短语\"精确匹配");
             var clearSearch = ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape);
             ImGui.SameLine();
 
@@ -235,6 +237,7 @@ internal partial class PluginInstallerWindow
         if (!filtersChanged)
             return;
 
+        this.UpdateCategoriesOnSearchChange();
         this.openPluginCollapsibles.Clear();
         this.pluginItemHeights.Clear();
     }
