@@ -92,6 +92,7 @@ internal class Profile
         {
             this.modelV1.Name = value;
             Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
         }
     }
 
@@ -105,6 +106,7 @@ internal class Profile
         {
             this.modelV1.StartupPolicy = value;
             Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
         }
     }
 
@@ -126,8 +128,14 @@ internal class Profile
     /// <summary>
     /// Gets all plugins declared in this profile.
     /// </summary>
-    public IEnumerable<ProfilePluginEntry> Plugins =>
-        this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled));
+    public IEnumerable<ProfilePluginEntry> Plugins
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled)).ToList();
+        }
+    }
 
     /// <summary>
     /// Gets this profile's underlying model.
@@ -139,7 +147,7 @@ internal class Profile
     /// You must NEVER use this in async code.
     /// </summary>
     /// <returns>The aforementioned disposable.</returns>
-    public IDisposable GetSyncScope() => new ScopedSyncRoot(this);
+    public Lock.Scope GetSyncScope() => this.profileLock.EnterScope();
 
     /// <summary>
     /// Set this profile's state. This cannot be called for the default profile.
@@ -159,6 +167,7 @@ internal class Profile
         Log.Verbose("Set state {State} for {Guid}", enabled, this.modelV1.Guid);
 
         Service<DalamudConfiguration>.Get().QueueSave();
+        this.manager.NotifyProfileDataChanged();
 
         if (apply)
             await this.manager.ApplyAllWantStatesAsync("SetStateAsync");
@@ -192,13 +201,15 @@ internal class Profile
     /// <exception cref="PluginNotFoundException">Thrown if the plugin is not present in the profile.</exception>
     public void SetEphemeralOverride(Guid workingPluginId, bool state)
     {
-        if (this.modelV1.Plugins.All(x => x.WorkingPluginId != workingPluginId))
-            throw new PluginNotFoundException(workingPluginId);
-
-        lock (this.ephemeralWantOverrides)
+        using (this.profileLock.EnterScope())
         {
+            if (this.modelV1.Plugins.All(x => x.WorkingPluginId != workingPluginId))
+                throw new PluginNotFoundException(workingPluginId);
+
             this.ephemeralWantOverrides[workingPluginId] = state;
         }
+
+        this.manager.NotifyProfileDataChanged();
     }
 
     /// <summary>
@@ -244,6 +255,7 @@ internal class Profile
         }
 
         Service<DalamudConfiguration>.Get().QueueSave();
+        this.manager.NotifyProfileDataChanged();
 
         if (apply)
             await this.manager.ApplyAllWantStatesAsync("AddOrUpdateAsync");
@@ -290,6 +302,7 @@ internal class Profile
         }
 
         Service<DalamudConfiguration>.Get().QueueSave();
+        this.manager.NotifyProfileDataChanged();
 
         if (apply)
             await this.manager.ApplyAllWantStatesAsync("RemoveAsync");
@@ -318,6 +331,7 @@ internal class Profile
     /// <param name="newGuid">Guid to use.</param>
     public void MigrateProfilesToGuidsForPlugin(string internalName, Guid newGuid)
     {
+        var migrated = false;
         using (this.profileLock.EnterScope())
         {
             foreach (var plugin in this.modelV1.Plugins)
@@ -329,12 +343,17 @@ internal class Profile
                 if (plugin.InternalName == internalName && plugin.WorkingPluginId == Guid.Empty)
                 {
                     plugin.WorkingPluginId = newGuid;
+                    migrated = true;
                     Log.Information("Migrated profile {Profile} plugin {Name} to guid {Guid}", this, internalName, newGuid);
                 }
             }
         }
 
-        Service<DalamudConfiguration>.Get().QueueSave();
+        if (migrated)
+        {
+            Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
+        }
     }
 
     /// <inheritdoc/>
@@ -342,12 +361,16 @@ internal class Profile
 
     private void ClearEphemeralOverride(Guid workingPluginId)
     {
-        lock (this.ephemeralWantOverrides)
+        bool removed;
+        using (this.profileLock.EnterScope())
         {
-            if (this.ephemeralWantOverrides.Remove(workingPluginId))
-            {
-                Log.Information("=> Removing ephemeral override for plugin {Guid} in profile {Profile}", workingPluginId, this.Guid);
-            }
+            removed = this.ephemeralWantOverrides.Remove(workingPluginId);
+        }
+
+        if (removed)
+        {
+            Log.Information("=> Removing ephemeral override for plugin {Guid} in profile {Profile}", workingPluginId, this.Guid);
+            this.manager.NotifyProfileDataChanged();
         }
     }
 }

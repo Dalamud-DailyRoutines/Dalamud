@@ -180,7 +180,7 @@ internal class LocalPlugin : IAsyncDisposable
     /// 包括默认配置文件。
     /// </summary>
     public bool IsWantedByAnyProfile =>
-        Service<ProfileManager>.Get().GetWantStateAsync(this.EffectiveWorkingPluginId, this.Manifest.InternalName, false, false).GetAwaiter().GetResult();
+        Service<ProfileManager>.Get().GetWantStateFast(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取插件当前的 APILevel

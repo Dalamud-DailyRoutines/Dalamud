@@ -53,10 +53,15 @@ internal class PluginRepository
         "https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"
     ];
 
-    private const int HTTP_REQUEST_TIMEOUT_SECONDS = 20;
+    private const int HTTP_REQUEST_TIMEOUT_SECONDS = 15;
 
-    private static readonly ModuleLog  Log = ModuleLog.Create<PluginRepository>();
-    private readonly        HttpClient httpClient;
+    private static readonly ModuleLog Log = ModuleLog.Create<PluginRepository>();
+
+    private readonly HttpClient httpClient;
+    private readonly Lock       reloadLock = new();
+
+    private EntityTagHeaderValue? eTag;
+    private Task?                 activeReloadTask;
 
     /// <summary>
     ///     创建插件仓库实例
@@ -66,32 +71,7 @@ internal class PluginRepository
     /// <param name="isEnabled">仓库是否启用</param>
     public PluginRepository(HappyHttpClient happyHttpClient, string pluginMasterUrl, bool isEnabled)
     {
-        this.httpClient = new
-        (
-            new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                ConnectCallback        = happyHttpClient.SharedHappyEyeballsCallback.ConnectCallback
-            }
-        )
-        {
-            Timeout = TimeSpan.FromSeconds(20),
-            DefaultRequestHeaders =
-            {
-                Accept =
-                {
-                    new MediaTypeWithQualityHeaderValue("application/json")
-                },
-                CacheControl = new CacheControlHeaderValue
-                {
-                    NoCache = true
-                },
-                UserAgent =
-                {
-                    new ProductInfoHeaderValue("Dalamud", Versioning.GetAssemblyVersion())
-                }
-            }
-        };
+        this.httpClient = happyHttpClient.SharedHttpClient;
 
         PluginMasterUrl = pluginMasterUrl;
         IsEnabled       = isEnabled;
@@ -123,16 +103,41 @@ internal class PluginRepository
     public DateTimeOffset? LastSuccessfulRefresh { get; private set; }
 
     /// <summary>
+    /// Gets the last refresh error message, if any.
+    /// </summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>
     ///     异步重新加载插件列表
     /// </summary>
-    /// <returns>The new state.</returns>
-    public async Task ReloadAsync()
+    /// <returns>The reload task.</returns>
+    public Task ReloadAsync()
+    {
+        using (this.reloadLock.EnterScope())
+        {
+            if (this.activeReloadTask is { IsCompleted: false } existingTask)
+                return existingTask;
+
+            this.activeReloadTask = this.ReloadCoreAsync();
+            return this.activeReloadTask;
+        }
+    }
+
+    private async Task ReloadCoreAsync()
     {
         this.State = PluginRepositoryState.InProgress;
 
         try
         {
             using var response = await this.GetPluginMaster(this.PluginMasterUrl);
+
+            if (response.StatusCode == HttpStatusCode.NotModified)
+            {
+                this.LastError             = null;
+                this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
+                this.State                 = PluginRepositoryState.Success;
+                return;
+            }
 
             response.EnsureSuccessStatusCode();
 
@@ -148,13 +153,16 @@ internal class PluginRepository
             var validManifests = pluginMaster.Where(this.IsValidManifest).ToList().AsReadOnly();
 
             this.PluginMaster          = validManifests;
+            this.eTag                  = response.Headers.ETag;
+            this.LastError             = null;
             this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
             this.State                 = PluginRepositoryState.Success;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "仓库数据获取失败：{PluginMasterUrl}", this.PluginMasterUrl);
-            this.State = PluginRepositoryState.Fail;
+            this.LastError = ex is OperationCanceledException ? "请求超时" : ex.Message;
+            this.State     = PluginRepositoryState.Fail;
         }
     }
 
@@ -196,14 +204,15 @@ internal class PluginRepository
 
     private async Task<HttpResponseMessage> GetPluginMaster(string url, int timeout = HTTP_REQUEST_TIMEOUT_SECONDS)
     {
-        _ = Service<HappyHttpClient>.Get().SharedHttpClient;
-
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
 
+        if (this.eTag != null)
+            request.Headers.IfNoneMatch.Add(this.eTag);
+
         using var requestCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
 
-        return await httpClient.SendAsync(request, requestCts.Token);
+        return await this.httpClient.SendAsync(request, requestCts.Token);
     }
 }

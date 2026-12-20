@@ -15,11 +15,7 @@ internal class PluginCategoryManager
     /// </summary>
     private const int FIRST_TAG_BASED_CATEGORY_ID = 100;
 
-    private int          currentGroupIdx     = 2;
-    private CategoryKind currentCategoryKind = CategoryKind.All;
-
-    private Dictionary<PluginManifest, CategoryKind[]> mapPluginCategories      = [];
-    private List<CategoryKind>                         highlightedCategoryKinds = [];
+    private Dictionary<PluginManifest, CategoryKind[]> mapPluginCategories = [];
 
     /// <summary>
     /// Type of category group.
@@ -218,67 +214,8 @@ internal class PluginCategoryManager
         new(GroupKind.Available, "所有插件", CategoryKind.All),
         new(GroupKind.Changelog, "更新日志", CategoryKind.All, CategoryKind.DalamudChangelogs, CategoryKind.PluginChangelogs)
 
-        // order important, used for drawing, keep in sync with defaults for currentGroupIdx
+        // order important, used for drawing
     ];
-
-    /// <summary>
-    /// Gets or sets the current group kind.
-    /// </summary>
-    public GroupKind CurrentGroupKind
-    {
-        get => this.GroupList[this.currentGroupIdx].GroupKind;
-        set
-        {
-            var newIdx = Array.FindIndex(this.GroupList, x => x.GroupKind == value);
-
-            if (newIdx >= 0)
-            {
-                this.currentGroupIdx     = newIdx;
-                this.currentCategoryKind = this.CurrentGroup.Categories.First();
-                this.IsContentDirty      = true;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Gets information about currently selected group.
-    /// </summary>
-    public GroupInfo CurrentGroup => this.GroupList[this.currentGroupIdx];
-
-    /// <summary>
-    /// Gets or sets the current category kind.
-    /// </summary>
-    public CategoryKind CurrentCategoryKind
-    {
-        get => this.currentCategoryKind;
-        set
-        {
-            if (this.currentCategoryKind != value)
-            {
-                this.currentCategoryKind = value;
-                this.IsContentDirty      = true;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Gets information about currently selected category.
-    /// </summary>
-    public CategoryInfo CurrentCategory => this.CategoryList.First(x => x.CategoryKind == this.currentCategoryKind);
-
-    /// <summary>
-    /// Gets a value indicating whether current group + category selection changed recently.
-    /// Changes in Available group should be followed with <see cref="GetCurrentCategoryContent"/>, everything else can use <see cref="ResetContentDirty"/>.
-    /// </summary>
-    public bool IsContentDirty { get; private set; }
-
-    /// <summary>
-    /// Gets a value indicating whether <see cref="CurrentCategoryKind"/> and <see cref="CurrentGroupKind"/> are valid.
-    /// </summary>
-    public bool IsSelectionValid =>
-        this.currentGroupIdx >= 0                    &&
-        this.currentGroupIdx < this.GroupList.Length &&
-        this.GroupList[this.currentGroupIdx].Categories.Contains(this.currentCategoryKind);
 
     /// <summary>
     /// Rebuild available categories based on currently available plugins.
@@ -292,9 +229,7 @@ internal class PluginCategoryManager
         // rebuild map plugin name -> categoryIds
         this.mapPluginCategories.Clear();
 
-        var groupAvail      = Array.Find(this.GroupList, x => x.GroupKind == GroupKind.Available);
-        var prevCategoryIds = new List<CategoryKind>();
-        prevCategoryIds.AddRange(groupAvail.Categories);
+        var groupAvail = Array.Find(this.GroupList, x => x.GroupKind == GroupKind.Available);
 
         var categoryList       = new List<CategoryKind>();
         var allCategoryIndices = new List<int>();
@@ -353,36 +288,54 @@ internal class PluginCategoryManager
 
         // Hidden at the end
         groupAvail.Categories.Add(CategoryKind.Hidden);
-
-        // compare with prev state and mark as dirty if needed
-        var noCategoryChanges = prevCategoryIds.SequenceEqual(groupAvail.Categories);
-
-        if (!noCategoryChanges)
-        {
-            this.IsContentDirty = true;
-        }
     }
 
     /// <summary>
-    /// Filters list of available plugins based on currently selected category.
-    /// Resets <see cref="IsContentDirty"/>.
+    /// Checks whether the specified group and category pair is valid without mutating selection state.
     /// </summary>
-    /// <param name="plugins">List of available plugins to install.</param>
+    /// <param name="groupKind">Group kind to check.</param>
+    /// <param name="categoryKind">Category kind to check.</param>
+    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    public bool IsSelectionValid(GroupKind groupKind, CategoryKind categoryKind)
+    {
+        var groupIdx = Array.FindIndex(this.GroupList, x => x.GroupKind == groupKind);
+        return groupIdx >= 0 && this.GroupList[groupIdx].Categories.Contains(categoryKind);
+    }
+
+    /// <summary>
+    /// Gets the default category for the specified group without mutating selection state.
+    /// </summary>
+    /// <param name="groupKind">Group kind to inspect.</param>
+    /// <returns>The default category, or <see cref="CategoryKind.All"/> if not found.</returns>
+    public CategoryKind GetDefaultCategory(GroupKind groupKind)
+    {
+        var groupIdx = Array.FindIndex(this.GroupList, x => x.GroupKind == groupKind);
+        return groupIdx >= 0 && this.GroupList[groupIdx].Categories.Count > 0
+                   ? this.GroupList[groupIdx].Categories[0]
+                   : CategoryKind.All;
+    }
+
+    /// <summary>
+    /// Filters plugins for the specified group and category without mutating selection state or dirty flags.
+    /// </summary>
+    /// <param name="plugins">Plugins to filter.</param>
+    /// <param name="groupKind">Target group kind.</param>
+    /// <param name="categoryKind">Target category kind.</param>
     /// <returns>Filtered list of plugins.</returns>
-    public List<PluginManifest> GetCurrentCategoryContent
+    public List<PluginManifest> GetCategoryContent
     (
-        IEnumerable<PluginManifest> plugins
+        IEnumerable<PluginManifest> plugins,
+        GroupKind                   groupKind,
+        CategoryKind                categoryKind
     )
     {
         var result = new List<PluginManifest>();
 
-        if (this.IsSelectionValid)
+        if (this.IsSelectionValid(groupKind, categoryKind))
         {
-            var groupInfo = this.GroupList[this.currentGroupIdx];
-
-            var includeAll = this.currentCategoryKind == CategoryKind.All    ||
-                             this.currentCategoryKind == CategoryKind.Hidden ||
-                             groupInfo.GroupKind      != GroupKind.Available;
+            var includeAll = categoryKind == CategoryKind.All    ||
+                             categoryKind == CategoryKind.Hidden ||
+                             groupKind    != GroupKind.Available;
 
             if (includeAll)
             {
@@ -390,7 +343,7 @@ internal class PluginCategoryManager
             }
             else
             {
-                var selectedCategoryInfo = Array.Find(this.CategoryList, x => x.CategoryKind == this.currentCategoryKind);
+                var selectedCategoryInfo = Array.Find(this.CategoryList, x => x.CategoryKind == categoryKind);
 
                 foreach (var plugin in plugins)
                 {
@@ -412,52 +365,39 @@ internal class PluginCategoryManager
             }
         }
 
-        this.ResetContentDirty();
         return result;
     }
 
     /// <summary>
-    /// Clears <see cref="IsContentDirty"/> flag, indicating that all cached values about currently selected group + category have been updated.
+    /// Computes category highlights for the matching plugins without mutating internal highlight state.
     /// </summary>
-    public void ResetContentDirty() => this.IsContentDirty = false;
-
-    /// <summary>
-    /// Sets category highlight based on list of plugins. Used for searching.
-    /// </summary>
-    /// <param name="plugins">List of plugins whose categories should be highlighted.</param>
-    public void SetCategoryHighlightsForPlugins
+    /// <param name="matchingPlugins">Plugins whose categories should be highlighted.</param>
+    /// <returns>Array of distinct highlighted categories.</returns>
+    public CategoryKind[] ComputeCategoryHighlights
     (
-        IEnumerable<PluginManifest> plugins
+        IEnumerable<PluginManifest> matchingPlugins
     )
     {
-        ArgumentNullException.ThrowIfNull(plugins);
+        ArgumentNullException.ThrowIfNull(matchingPlugins);
 
-        this.highlightedCategoryKinds.Clear();
+        var highlights = new List<CategoryKind>();
 
-        foreach (var entry in plugins)
+        foreach (var entry in matchingPlugins)
         {
             if (this.mapPluginCategories.TryGetValue(entry, out var pluginCategories))
             {
                 foreach (var categoryKind in pluginCategories)
                 {
-                    if (!this.highlightedCategoryKinds.Contains(categoryKind))
+                    if (!highlights.Contains(categoryKind))
                     {
-                        this.highlightedCategoryKinds.Add(categoryKind);
+                        highlights.Add(categoryKind);
                     }
                 }
             }
         }
-    }
 
-    /// <summary>
-    /// Checks if category should be highlighted.
-    /// </summary>
-    /// <param name="categoryKind">CategoryKind to check.</param>
-    /// <returns>true if highlight is needed.</returns>
-    public bool IsCategoryHighlighted
-    (
-        CategoryKind categoryKind
-    ) => this.highlightedCategoryKinds.Contains(categoryKind);
+        return [.. highlights];
+    }
 
     /// <summary>
     /// Plugin installer category info.

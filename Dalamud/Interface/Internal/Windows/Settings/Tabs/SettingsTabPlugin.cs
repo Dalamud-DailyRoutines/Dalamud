@@ -182,7 +182,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.UseSoilPluginManager = true;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         if (ImGui.RadioButton("使用默认分类", !useSoilPluginManager))
@@ -190,7 +190,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.UseSoilPluginManager = false;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         ImGuiHelpers.ScaledDummy(15f);
@@ -206,7 +206,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.DoPluginTest = receiveTest;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         ImGui.TextColoredWrapped
@@ -235,7 +235,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.HiddenPluginInternalName.Clear();
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "清除插件安装器中所有已被隐藏的插件。");

@@ -10,11 +10,22 @@ using CheapLoc;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Player;
 using Dalamud.Logging.Internal;
+using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
 
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace Dalamud.Plugin.Internal.Profiles;
+
+/// <summary>
+/// Read-only cached summary of how profiles reference a plugin.
+/// </summary>
+internal sealed record ProfilePluginSummary(
+    bool IsWanted,
+    int ProfileCount,
+    bool IsInDefault,
+    string? DisabledReason,
+    IReadOnlyList<Guid> MemberProfileGuids);
 
 /// <summary>
 /// Class responsible for managing plugin profiles.
@@ -23,12 +34,19 @@ namespace Dalamud.Plugin.Internal.Profiles;
 internal partial class ProfileManager : IServiceType
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ProfileManager>();
+    private static readonly ProfilePluginSummary EmptySummary = new(false, 0, false, null, []);
+
     private readonly DalamudConfiguration config;
 
     private readonly List<Profile> profiles = [];
     private readonly Lock profilesLock = new();
+    private readonly Lock summaryLock = new();
 
-    private volatile bool isBusy = false;
+    private int isBusyFlag;
+    private long summaryGeneration;
+    private SummarySnapshot summarySnapshot = new(0, -1, []);
+
+    private sealed record SummarySnapshot(ulong ContentId, long Generation, Dictionary<Guid, ProfilePluginSummary> Data);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileManager"/> class.
@@ -41,6 +59,11 @@ internal partial class ProfileManager : IServiceType
 
         this.LoadProfilesFromConfigInitially();
     }
+
+    /// <summary>
+    /// Raised when profile definitions, states, or plugin memberships change.
+    /// </summary>
+    public event Action? OnProfilesChanged;
 
     /// <summary>
     /// Gets the default profile.
@@ -62,14 +85,39 @@ internal partial class ProfileManager : IServiceType
     /// <summary>
     /// Gets a value indicating whether the profile manager is busy enabling/disabling plugins.
     /// </summary>
-    public bool IsBusy => this.isBusy;
+    public bool IsBusy => Volatile.Read(ref this.isBusyFlag) != 0;
 
     /// <summary>
     /// Get a disposable that will lock the profile list while it is not disposed.
     /// You must NEVER use this in async code.
     /// </summary>
     /// <returns>The aforementioned disposable.</returns>
-    public IDisposable GetSyncScope() => new ScopedSyncRoot(this.profiles);
+    public Lock.Scope GetSyncScope() => this.profilesLock.EnterScope();
+
+    /// <summary>
+    /// Marks the cached profile plugin summary as dirty and raises <see cref="OnProfilesChanged"/>.
+    /// </summary>
+    public void NotifyProfileDataChanged()
+    {
+        Interlocked.Increment(ref this.summaryGeneration);
+        this.OnProfilesChanged?.InvokeSafely();
+    }
+
+    /// <summary>
+    /// Fast, lock-free read of whether any enabled and active profile wants the plugin enabled.
+    /// </summary>
+    /// <param name="workingPluginId">The working plugin ID.</param>
+    /// <returns><see langword="true"/> if wanted; otherwise <see langword="false"/>.</returns>
+    public bool GetWantStateFast(Guid workingPluginId) =>
+        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginId, out var summary) && summary.IsWanted;
+
+    /// <summary>
+    /// Gets the cached profile summary for a plugin.
+    /// </summary>
+    /// <param name="workingPluginId">The working plugin ID.</param>
+    /// <returns>The summary snapshot.</returns>
+    public ProfilePluginSummary GetPluginProfileSummary(Guid workingPluginId) =>
+        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginId, out var summary) ? summary : EmptySummary;
 
     /// <summary>
     /// Check if any enabled profile wants a specific plugin enabled.
@@ -139,19 +187,24 @@ internal partial class ProfileManager : IServiceType
     /// <returns>The added profile.</returns>
     public Profile AddNewProfile()
     {
-        var model = new ProfileModelV1
+        Profile profile;
+        using (this.profilesLock.EnterScope())
         {
-            Guid = Guid.NewGuid(),
-            Name = this.GenerateUniqueProfileName(Loc.Localize("PluginProfilesNewProfile", "New Collection")),
-            IsEnabled = true,
-        };
+            var model = new ProfileModelV1
+            {
+                Guid = Guid.NewGuid(),
+                Name = this.GenerateUniqueProfileName(Loc.Localize("PluginProfilesNewProfile", "New Collection")),
+                IsEnabled = true,
+            };
 
-        this.config.SavedProfiles!.Add(model);
-        this.config.QueueSave();
+            this.config.SavedProfiles!.Add(model);
+            this.config.QueueSave();
 
-        var profile = new Profile(this, model, false, false);
-        this.profiles.Add(profile);
+            profile = new Profile(this, model, false, false);
+            this.profiles.Add(profile);
+        }
 
+        this.NotifyProfileDataChanged();
         return profile;
     }
 
@@ -177,7 +230,6 @@ internal partial class ProfileManager : IServiceType
             return null;
 
         newModel.Guid = Guid.NewGuid();
-        newModel.Name = this.GenerateUniqueProfileName(newModel.Name.IsNullOrEmpty() ? "Unknown Collection" : newModel.Name);
         if (newModel is ProfileModelV1 modelV1)
         {
             // Disable it
@@ -205,12 +257,19 @@ internal partial class ProfileManager : IServiceType
             throw new InvalidOperationException("Unsupported profile model version");
         }
 
-        this.config.SavedProfiles!.Add(newModel);
-        this.config.QueueSave();
+        Profile profile;
+        using (this.profilesLock.EnterScope())
+        {
+            newModel.Guid = Guid.NewGuid();
+            newModel.Name = this.GenerateUniqueProfileName(newModel.Name.IsNullOrEmpty() ? "Unknown Collection" : newModel.Name);
+            this.config.SavedProfiles!.Add(newModel);
+            this.config.QueueSave();
 
-        var profile = new Profile(this, newModel, false, false);
-        this.profiles.Add(profile);
+            profile = new Profile(this, newModel, false, false);
+            this.profiles.Add(profile);
+        }
 
+        this.NotifyProfileDataChanged();
         return profile;
     }
 
@@ -222,69 +281,85 @@ internal partial class ProfileManager : IServiceType
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task ApplyAllWantStatesAsync(string reason)
     {
-        if (this.isBusy)
+        if (Interlocked.CompareExchange(ref this.isBusyFlag, 1, 0) != 0)
             throw new Exception("Already busy, this must not run in parallel. Check before starting another apply!");
 
-        var currentCharacterContentId = FindApplicableContentIdFromGameState();
-
-        this.isBusy = true;
-        Log.Information("Getting want states... (reason={Reason}, cid={ContentId})", reason, currentCharacterContentId);
-
-        List<ProfilePluginEntry> wantActive;
-        using (this.profilesLock.EnterScope())
-        {
-            wantActive = this.profiles
-                             .Where(x => x.IsEnabled && x.CheckWantsActiveFromGameState(currentCharacterContentId ?? 0))
-                             .SelectMany(profile => profile.Plugins.Where(plugin => profile.WantsPlugin(plugin.WorkingPluginId) == true))
-                             .Distinct().ToList();
-        }
-
-        foreach (var profilePluginEntry in wantActive)
-        {
-            Log.Information("\t=> Want {Name}({WorkingPluginId})", profilePluginEntry.InternalName, profilePluginEntry.WorkingPluginId);
-        }
-
-        Log.Information("Applying want states... (reason={Reason})", reason);
-
-        var tasks = new List<Task>();
-
-        var pm = Service<PluginManager>.Get();
-        foreach (var installedPlugin in pm.InstalledPlugins)
-        {
-            var wantThis = wantActive.Any(x => x.WorkingPluginId == installedPlugin.EffectiveWorkingPluginId);
-            switch (wantThis)
-            {
-                case true when !installedPlugin.IsLoaded:
-                    if (installedPlugin.ApplicableForAutomaticLoads)
-                    {
-                        Log.Information("\t=> Enabling {Name}", installedPlugin.Manifest.InternalName);
-                        tasks.Add(installedPlugin.LoadAsync(PluginLoadReason.Installer));
-                    }
-                    else
-                    {
-                        Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
-                    }
-
-                    break;
-                case false when installedPlugin.IsLoaded:
-                    Log.Information("\t=> Disabling {Name}", installedPlugin.Manifest.InternalName);
-                    tasks.Add(installedPlugin.UnloadAsync());
-                    break;
-            }
-        }
-
-        // This is probably not ideal... Might need to rethink the error handling strategy for this.
         try
         {
-            await Task.WhenAll(tasks.ToArray());
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Couldn't apply state for one or more plugins");
-        }
+            var currentCharacterContentId = FindApplicableContentIdFromGameState();
 
-        Log.Information("Applied! (reason={Reason})", reason);
-        this.isBusy = false;
+            Log.Information("Getting want states... (reason={Reason}, cid={ContentId})", reason, currentCharacterContentId);
+
+            List<ProfilePluginEntry> wantActive;
+            using (this.profilesLock.EnterScope())
+            {
+                wantActive = this.profiles
+                                 .Where(x => x.IsEnabled && x.CheckWantsActiveFromGameState(currentCharacterContentId ?? 0))
+                                 .SelectMany(profile => profile.Plugins.Where(plugin => profile.WantsPlugin(plugin.WorkingPluginId) == true))
+                                 .Distinct().ToList();
+            }
+
+            foreach (var profilePluginEntry in wantActive)
+            {
+                Log.Information("\t=> Want {Name}({WorkingPluginId})", profilePluginEntry.InternalName, profilePluginEntry.WorkingPluginId);
+            }
+
+            Log.Information("Applying want states... (reason={Reason})", reason);
+
+            var tasks = new List<Task>();
+            var batchId = Guid.NewGuid();
+            var wantedPluginIds = wantActive.Select(x => x.WorkingPluginId).ToHashSet();
+
+            var pm = Service<PluginManager>.Get();
+            foreach (var installedPlugin in pm.InstalledPlugins)
+            {
+                var wantThis = wantedPluginIds.Contains(installedPlugin.EffectiveWorkingPluginId);
+                if (wantThis && !installedPlugin.IsLoaded)
+                {
+                    if (!installedPlugin.ApplicableForAutomaticLoads)
+                    {
+                        Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
+                        continue;
+                    }
+                }
+                else if (!wantThis && installedPlugin.IsLoaded)
+                {
+                    // Proceed to unload below.
+                }
+                else
+                {
+                    continue;
+                }
+
+                var applyTask = pm.ApplyPluginRunningStateAsync(installedPlugin, wantThis, PluginLoadReason.Installer, batchId: batchId);
+                if (applyTask.IsCompletedSuccessfully && !applyTask.Result)
+                {
+                    var kind = wantThis ? PluginOperationKind.Enable : PluginOperationKind.Disable;
+                    Log.Information("\t=> Skipping {Kind} for {Name} because another operation is in progress", kind, installedPlugin.Manifest.InternalName);
+                    continue;
+                }
+
+                Log.Information("\t=> {Action} {Name}", wantThis ? "Enabling" : "Disabling", installedPlugin.Manifest.InternalName);
+                tasks.Add(applyTask);
+            }
+
+            // This is probably not ideal... Might need to rethink the error handling strategy for this.
+            try
+            {
+                await Task.WhenAll(tasks.ToArray());
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "Couldn't apply state for one or more plugins");
+            }
+
+            Log.Information("Applied! (reason={Reason})", reason);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref this.isBusyFlag, 0);
+            this.NotifyProfileDataChanged();
+        }
     }
 
     /// <summary>
@@ -303,13 +378,17 @@ internal partial class ProfileManager : IServiceType
             await profile.RemoveAsync(plugin.WorkingPluginId, false);
         }
 
-        if (!this.config.SavedProfiles!.Remove(profile.Model))
-            throw new Exception("Couldn't remove profile from models");
+        using (this.profilesLock.EnterScope())
+        {
+            if (!this.config.SavedProfiles!.Remove(profile.Model))
+                throw new Exception("Couldn't remove profile from models");
 
-        if (!this.profiles.Remove(profile))
-            throw new Exception("Couldn't remove runtime profile");
+            if (!this.profiles.Remove(profile))
+                throw new Exception("Couldn't remove runtime profile");
+        }
 
         this.config.QueueSave();
+        this.NotifyProfileDataChanged();
     }
 
     /// <summary>
@@ -385,6 +464,87 @@ internal partial class ProfileManager : IServiceType
         }
     }
 
+    private Dictionary<Guid, ProfilePluginSummary> GetOrRebuildSummaryCache()
+    {
+        var currentContentId = FindApplicableContentIdFromGameState() ?? 0;
+        var currentGeneration = Volatile.Read(ref this.summaryGeneration);
+        var current = Volatile.Read(ref this.summarySnapshot);
+
+        if (current.Generation == currentGeneration && current.ContentId == currentContentId)
+            return current.Data;
+
+        using (this.summaryLock.EnterScope())
+        {
+            currentGeneration = Volatile.Read(ref this.summaryGeneration);
+            current = Volatile.Read(ref this.summarySnapshot);
+            if (current.Generation == currentGeneration && current.ContentId == currentContentId)
+                return current.Data;
+
+            var byPlugin = new Dictionary<Guid, List<(Guid Guid, string Name, bool IsDefault, bool IsEnabled, bool WantsActive, bool WantsPlugin)>>();
+
+            using (this.profilesLock.EnterScope())
+            {
+                foreach (var profile in this.profiles)
+                {
+                    var isDefault = profile.IsDefaultProfile;
+                    var isEnabled = profile.IsEnabled;
+                    var wantsActive = profile.CheckWantsActiveFromGameState(currentContentId);
+                    var name = profile.Name;
+                    var guid = profile.Guid;
+
+                    foreach (var entry in profile.Plugins)
+                    {
+                        var wantsPlugin = profile.WantsPlugin(entry.WorkingPluginId);
+                        if (!wantsPlugin.HasValue)
+                            continue;
+
+                        if (!byPlugin.TryGetValue(entry.WorkingPluginId, out var members))
+                        {
+                            members = [];
+                            byPlugin[entry.WorkingPluginId] = members;
+                        }
+
+                        members.Add((guid, name, isDefault, isEnabled, wantsActive, wantsPlugin.Value));
+                    }
+                }
+            }
+
+            var newCache = new Dictionary<Guid, ProfilePluginSummary>(byPlugin.Count);
+            foreach (var (workingPluginId, members) in byPlugin)
+            {
+                var isWanted = members.Any(m => m.IsEnabled && m.WantsActive && m.WantsPlugin);
+                var profileCount = members.Count;
+                var isInDefault = members.Any(m => m.IsDefault);
+                var memberGuids = members.Select(m => m.Guid).ToArray();
+
+                string? disabledReason = null;
+                if (!isInDefault && profileCount > 1)
+                {
+                    disabledReason = "此插件已加入多个合集，如需启用或禁用，请通过启用或禁用对应合集来操作\n如需在此处管理，请确保它只属于一个合集";
+                }
+                else if (profileCount == 1 && !members[0].IsEnabled)
+                {
+                    disabledReason = $"包含此插件的合集“{members[0].Name}”已被禁用\n请在合集管理器中启用该合集，以单独切换此插件";
+                }
+                else if (profileCount == 1 && !members[0].WantsActive)
+                {
+                    disabledReason = $"包含此插件的合集“{members[0].Name}”已激活，但未设置在当前角色上激活\n请修改该合集的设置，或将插件从该合集中移除，以单独切换此插件";
+                }
+
+                newCache[workingPluginId] = new ProfilePluginSummary(
+                    isWanted,
+                    profileCount,
+                    isInDefault,
+                    disabledReason,
+                    memberGuids);
+            }
+
+            var nextSnapshot = new SummarySnapshot(currentContentId, currentGeneration, newCache);
+            Volatile.Write(ref this.summarySnapshot, nextSnapshot);
+            return newCache;
+        }
+    }
+
     private void LoadProfilesFromConfigInitially()
     {
         this.config.DefaultProfile ??= new ProfileModelV1();
@@ -397,5 +557,6 @@ internal partial class ProfileManager : IServiceType
         }
 
         this.config.QueueSave();
+        Interlocked.Increment(ref this.summaryGeneration);
     }
 }

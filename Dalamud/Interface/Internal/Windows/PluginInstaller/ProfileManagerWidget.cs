@@ -1,6 +1,7 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Threading.Tasks;
+
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Player;
@@ -10,10 +11,14 @@ using Dalamud.Interface.Components;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.DesignSystem;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Internal.Types;
+using Dalamud.Plugin.Internal.Types.Manifest;
+
 using Serilog;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
@@ -23,10 +28,13 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal class ProfileManagerWidget
 {
-    private readonly PluginInstallerWindow installer;
-    private          Mode                  mode = Mode.Overview;
-    private          Guid?                 editingProfileGuid;
-    private          bool                  lastWasPickingPlugin;
+    private readonly PluginInstallerBackend backend;
+    private readonly Action<string>         showError;
+    private          Mode                   mode = Mode.Overview;
+    private          Guid?                  editingProfileGuid;
+    private          bool                   lastWasPickingPlugin;
+
+    private readonly List<(Guid WorkingPluginId, string InternalName)> pendingPickedPlugins = [];
 
     private string pickerSearch    = string.Empty;
     private string profileNameEdit = string.Empty;
@@ -34,11 +42,13 @@ internal class ProfileManagerWidget
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileManagerWidget"/> class.
     /// </summary>
-    /// <param name="installer">The plugin installer.</param>
-    public ProfileManagerWidget
-    (
-        PluginInstallerWindow installer
-    ) => this.installer = installer;
+    /// <param name="backend">The plugin installer backend.</param>
+    /// <param name="showError">Callback invoked to display an error message.</param>
+    public ProfileManagerWidget(PluginInstallerBackend backend, Action<string> showError)
+    {
+        this.backend   = backend;
+        this.showError = showError;
+    }
 
     private enum Mode
     {
@@ -81,6 +91,7 @@ internal class ProfileManagerWidget
         this.mode               = Mode.Overview;
         this.editingProfileGuid = null;
         this.pickerSearch       = string.Empty;
+        this.pendingPickedPlugins.Clear();
     }
 
     private static void DrawChoice()
@@ -232,8 +243,7 @@ internal class ProfileManagerWidget
 
                 if (ImGuiComponents.ToggleButton($"###toggleButton{profile.Guid}", ref isEnabled))
                 {
-                    Task.Run(() => profile.SetStateAsync(isEnabled))
-                        .ContinueWith(this.installer.DisplayErrorContinuation, "无法更改插件状态");
+                    this.backend.SetProfileEnabled(profile.Guid, isEnabled, this.showError);
                 }
 
                 ImGui.SameLine();
@@ -336,11 +346,13 @@ internal class ProfileManagerWidget
             ref this.pickerSearch,
             plugin =>
             {
-                Task.Run(() => profile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, false))
-                    .ContinueWith(this.installer.DisplayErrorContinuation, "无法更改插件状态");
+                var workingId = plugin.EffectiveWorkingPluginId;
+                if (this.pendingPickedPlugins.All(x => x.WorkingPluginId != workingId))
+                    this.pendingPickedPlugins.Add((workingId, plugin.Manifest.InternalName));
             },
-            plugin => !plugin.Manifest.SupportsProfiles ||
-                      profile.Plugins.Any(x => x.WorkingPluginId == plugin.EffectiveWorkingPluginId),
+            plugin => !plugin.Manifest.SupportsProfiles                                                 ||
+                      profile.Plugins.Any(x => x.WorkingPluginId == plugin.EffectiveWorkingPluginId)    ||
+                      this.pendingPickedPlugins.Any(x => x.WorkingPluginId == plugin.EffectiveWorkingPluginId),
             getAnnotation: plugin =>
             {
                 var count = profman.Profiles.Count
@@ -366,8 +378,11 @@ internal class ProfileManagerWidget
                 // Clear search after closing
                 this.pickerSearch = string.Empty;
 
-                Task.Run(async () => { await profman.ApplyAllWantStatesAsync("Finish adding plugins"); })
-                    .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+                if (this.pendingPickedPlugins.Count > 0)
+                {
+                    this.backend.AddPluginsToProfile(profile.Guid, this.pendingPickedPlugins, this.showError);
+                    this.pendingPickedPlugins.Clear();
+                }
 
                 this.lastWasPickingPlugin = false;
                 break;
@@ -407,18 +422,9 @@ internal class ProfileManagerWidget
 
         if (ImGuiComponents.IconButton(FontAwesomeIcon.Trash))
         {
+            var profileGuid = profile.Guid;
             this.Reset();
-
-            // DeleteProfile() is sync, it doesn't apply and we are modifying the plugins collection. Will throw below when iterating
-            // TODO: DeleteProfileAsync should probably apply as well
-            Task.Run
-                (async () =>
-                    {
-                        await profman.DeleteProfileAsync(profile);
-                        await profman.ApplyAllWantStatesAsync("Delete profile");
-                    }
-                )
-                .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+            this.backend.DeleteProfile(profileGuid, this.showError);
         }
 
         if (ImGui.IsItemHovered())
@@ -442,8 +448,7 @@ internal class ProfileManagerWidget
 
         if (ImGuiComponents.ToggleButton($"###toggleButton{profile.Guid}", ref isEnabled))
         {
-            Task.Run(() => profile.SetStateAsync(isEnabled))
-                .ContinueWith(this.installer.DisplayErrorContinuation, "无法更改插件状态");
+            this.backend.SetProfileEnabled(profile.Guid, isEnabled, this.showError);
         }
 
         if (ImGui.IsItemHovered())
@@ -489,30 +494,34 @@ internal class ProfileManagerWidget
         ImGuiHelpers.ScaledDummy(5);
 
         var model = (ProfileModelV1)profile.Model;
+        bool originalEnableForCharacters;
+        ProfileModelV1.ProfileModelV1Character[] enabledCharacters;
+        using (profile.GetSyncScope())
+        {
+            originalEnableForCharacters = model.EnableForCharacters;
+            enabledCharacters = originalEnableForCharacters
+                ? model.EnabledCharacters?.ToArray() ?? []
+                : [];
+        }
 
-        var enableForCharacters = model.EnableForCharacters;
+        var enableForCharacters = originalEnableForCharacters;
         ImGui.Checkbox
         (
             "仅对指定角色启用",
             ref enableForCharacters
         );
 
-        if (enableForCharacters != model.EnableForCharacters)
+        if (enableForCharacters != originalEnableForCharacters)
         {
-            model.EnableForCharacters = enableForCharacters;
-            Service<DalamudConfiguration>.Get().QueueSave();
-
-            // Profile might now no longer want active
-            Task.Run(async () => { await profman.ApplyAllWantStatesAsync("Toggle enable for characters"); })
-                .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+            this.backend.SetProfileCharacterFilter(profile.Guid, enableForCharacters, this.showError);
         }
 
         // If the profile is configured to enable by specific characters, show the character list and controls
-        if (model.EnableForCharacters)
+        if (originalEnableForCharacters)
         {
             ulong? wantRemoveContentId = null;
 
-            if (model.EnabledCharacters.Count == 0)
+            if (enabledCharacters.Length == 0)
             {
                 ImGui.TextColoredWrapped
                 (
@@ -530,7 +539,7 @@ internal class ProfileManagerWidget
                 ImGui.TableSetupColumn("###remove"u8,   ImGuiTableColumnFlags.WidthFixed);
                 ImGui.TableSetupColumn("###charname"u8, ImGuiTableColumnFlags.WidthStretch);
 
-                foreach (var entry in model.EnabledCharacters.ToArray())
+                foreach (var entry in enabledCharacters)
                 {
                     ImGui.TableNextRow();
 
@@ -557,17 +566,7 @@ internal class ProfileManagerWidget
 
             if (wantRemoveContentId != null)
             {
-                var toRem = model.EnabledCharacters.FirstOrDefault(x => x.ContentId == wantRemoveContentId.Value);
-
-                if (toRem != null)
-                {
-                    model.EnabledCharacters.Remove(toRem);
-                    Service<DalamudConfiguration>.Get().QueueSave();
-                }
-
-                // Profile might now no longer want active
-                Task.Run(async () => { await profman.ApplyAllWantStatesAsync("Remove character"); })
-                    .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+                this.backend.RemoveProfileCharacter(profile.Guid, wantRemoveContentId.Value, this.showError);
             }
 
             ImGuiHelpers.ScaledDummy(5);
@@ -576,17 +575,12 @@ internal class ProfileManagerWidget
 
             if (player.IsLoaded)
             {
-                using var disabled = ImRaii.Disabled(model.EnabledCharacters.Any(x => x.ContentId == player.ContentId));
+                using var disabled = ImRaii.Disabled(enabledCharacters.Any(x => x.ContentId == player.ContentId));
 
                 if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, $"Add current character: {player.CharacterName}"))
                 {
                     var serverName = player.HomeWorld.Value.Name.ExtractText();
-                    model.EnabledCharacters.Add(new ProfileModelV1.ProfileModelV1Character(player.CharacterName, player.ContentId, serverName));
-                    Service<DalamudConfiguration>.Get().QueueSave();
-
-                    // Profile might now want active
-                    Task.Run(async () => { await profman.ApplyAllWantStatesAsync("Add character"); })
-                        .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+                    this.backend.AddProfileCharacter(profile.Guid, player.CharacterName, player.ContentId, serverName, this.showError);
                 }
             }
             else
@@ -608,12 +602,27 @@ internal class ProfileManagerWidget
             var   pluginLineHeight     = 32 * ImGuiHelpers.GlobalScale;
             Guid? wantRemovePluginGuid = null;
 
-            using var syncScope = profile.GetSyncScope();
-
-            foreach (var profileEntry in profile.Plugins.ToArray())
+            ProfilePluginEntry[] entries;
+            using (profile.GetSyncScope())
             {
+                entries = profile.Plugins.ToArray();
+            }
+
+            var installedPlugins = pm.InstalledPlugins;
+            var installedById = new Dictionary<Guid, LocalPlugin>();
+            foreach (var installed in installedPlugins)
+            {
+                installedById.TryAdd(installed.EffectiveWorkingPluginId, installed);
+            }
+
+            Dictionary<string, LocalPlugin>? installedByName = null;
+            Dictionary<string, RemotePluginManifest>? availableByName = null;
+
+            for (var i = 0; i < entries.Length; i++)
+            {
+                var profileEntry = entries[i];
                 didAny = true;
-                var pmPlugin  = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == profileEntry.WorkingPluginId);
+                installedById.TryGetValue(profileEntry.WorkingPluginId, out var pmPlugin);
                 var btnOffset = 2;
 
                 if (pmPlugin != null)
@@ -646,6 +655,25 @@ internal class ProfileManagerWidget
                 }
                 else
                 {
+                    if (installedByName == null)
+                    {
+                        installedByName = new Dictionary<string, LocalPlugin>(StringComparer.Ordinal);
+                        foreach (var installed in installedPlugins)
+                        {
+                            installedByName.TryAdd(installed.InternalName, installed);
+                        }
+                    }
+
+                    if (availableByName == null)
+                    {
+                        var availablePlugins = pm.AvailablePlugins;
+                        availableByName = new Dictionary<string, RemotePluginManifest>(StringComparer.Ordinal);
+                        foreach (var available in availablePlugins)
+                        {
+                            availableByName.TryAdd(available.InternalName, available);
+                        }
+                    }
+
                     ImGui.Image(pic.DefaultIcon.Handle, new Vector2(pluginLineHeight));
                     ImGui.SameLine();
 
@@ -656,9 +684,8 @@ internal class ProfileManagerWidget
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (textHeight.Y / 2));
                     ImGui.Text(text);
 
-                    var firstAvailableInstalled = pm.InstalledPlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName);
-                    var installable =
-                        pm.AvailablePlugins.FirstOrDefault(x => x.InternalName == profileEntry.InternalName);
+                    installedByName.TryGetValue(profileEntry.InternalName, out var firstAvailableInstalled);
+                    availableByName.TryGetValue(profileEntry.InternalName, out var installable);
 
                     if (firstAvailableInstalled != null)
                     {
@@ -671,9 +698,7 @@ internal class ProfileManagerWidget
                                 "Yes, use this one"
                             ))
                         {
-                            profileEntry.WorkingPluginId = firstAvailableInstalled.EffectiveWorkingPluginId;
-                            Task.Run(async () => { await profman.ApplyAllWantStatesAsync("Match plugin"); })
-                                .ContinueWith(t => { this.installer.DisplayErrorContinuation(t, "无法更改插件状态"); });
+                            this.backend.MatchPluginInProfile(profile.Guid, profileEntry.InternalName, firstAvailableInstalled.EffectiveWorkingPluginId, this.showError);
                         }
                     }
                     else if (installable != null)
@@ -685,7 +710,9 @@ internal class ProfileManagerWidget
 
                         if (ImGuiComponents.IconButton($"###installMissingPlugin{installable.InternalName}", FontAwesomeIcon.Download))
                         {
-                            this.installer.StartInstall(installable, false);
+                            var cmd = this.backend.SubmitInstall(installable.SourceRepo.PluginMasterUrl, installable.InternalName, false);
+                            if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                                this.showError(cmd.ErrorMessage);
                         }
 
                         if (ImGui.IsItemHovered())
@@ -703,8 +730,7 @@ internal class ProfileManagerWidget
 
                 if (ImGui.Checkbox($"###{this.editingProfileGuid}-{profileEntry.InternalName}", ref enabled))
                 {
-                    Task.Run(() => profile.AddOrUpdateAsync(profileEntry.WorkingPluginId, profileEntry.InternalName, enabled))
-                        .ContinueWith(this.installer.DisplayErrorContinuation, "无法更改插件状态");
+                    this.backend.AddOrUpdatePluginInProfile(profile.Guid, profileEntry.WorkingPluginId, profileEntry.InternalName, enabled, apply: true, this.showError);
                 }
 
                 ImGui.SameLine();
@@ -720,7 +746,7 @@ internal class ProfileManagerWidget
                     ImGui.SetTooltip("从此合集中移除插件");
 
                 // Separator if not the last item
-                if (profileEntry != profile.Plugins.Last())
+                if (i < entries.Length - 1)
                 {
                     // Very light grey
                     ImGui.PushStyleColor(ImGuiCol.Border, ImGuiColors.DalamudGrey.WithAlpha(0.2f));
@@ -731,9 +757,7 @@ internal class ProfileManagerWidget
 
             if (wantRemovePluginGuid != null)
             {
-                // TODO: handle error
-                Task.Run(() => profile.RemoveAsync(wantRemovePluginGuid.Value))
-                    .ContinueWith(this.installer.DisplayErrorContinuation, "无法移除插件");
+                this.backend.RemovePluginFromProfile(profile.Guid, wantRemovePluginGuid.Value, apply: true, this.showError);
             }
 
             if (!didAny)
