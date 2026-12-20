@@ -101,7 +101,7 @@ internal sealed class TextureManagerPluginScoped
                         $"{nameof(LocalPluginManifest.LoadRequiredState)} that is nonzero.");
                 }
 
-                if (ThreadSafety.IsMainThread)
+                if (ThreadSafety.IsActualMainThread)
                 {
                     throw new InvalidOperationException(
                         "The function you've called will wait for the drawing facilities to be available, and as " +
