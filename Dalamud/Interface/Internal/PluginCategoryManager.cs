@@ -206,7 +206,12 @@ internal class PluginCategoryManager
     /// <summary>
     /// Gets the list of all known UI groups.
     /// </summary>
-    public GroupInfo[] GroupList { get; } =
+    public GroupInfo[] GroupList
+    {
+        get => this.groupListSnapshot;
+    }
+
+    private volatile GroupInfo[] groupListSnapshot =
     [
         new(GroupKind.DevTools, "开发工具", CategoryKind.DevInstalled, CategoryKind.IconTester),
         new
@@ -245,8 +250,6 @@ internal class PluginCategoryManager
     {
         // rebuild map plugin name -> categoryIds
         this.mapPluginCategories.Clear();
-
-        var groupAvail = Array.Find(this.GroupList, x => x.GroupKind == GroupKind.Available);
 
         var categoryList       = new List<CategoryKind>();
         var allCategoryIndices = new List<int>();
@@ -293,18 +296,28 @@ internal class PluginCategoryManager
         allCategoryIndices.Insert(0, 2); // "Available for testing"
 
         // rebuild all categories in group, leaving first entry = All intact and always on top
-        if (groupAvail.Categories.Count > 1)
+        var currentGroups = this.groupListSnapshot;
+        var nextGroups    = new GroupInfo[currentGroups.Length];
+        for (var i = 0; i < currentGroups.Length; i++)
         {
-            groupAvail.Categories.RemoveRange(1, groupAvail.Categories.Count - 1);
+            var group = currentGroups[i];
+            if (group.GroupKind == GroupKind.Available)
+            {
+                var updatedCategories = new CategoryKind[allCategoryIndices.Count + 2];
+                updatedCategories[0] = CategoryKind.All;
+                for (var j = 0; j < allCategoryIndices.Count; j++)
+                    updatedCategories[j + 1] = this.CategoryList[allCategoryIndices[j]].CategoryKind;
+
+                updatedCategories[^1] = CategoryKind.Hidden;
+                nextGroups[i] = new GroupInfo(group.GroupKind, group.Name, updatedCategories);
+            }
+            else
+            {
+                nextGroups[i] = group;
+            }
         }
 
-        foreach (var categoryIdx in allCategoryIndices)
-        {
-            groupAvail.Categories.Add(this.CategoryList[categoryIdx].CategoryKind);
-        }
-
-        // Hidden at the end
-        groupAvail.Categories.Add(CategoryKind.Hidden);
+        this.groupListSnapshot = nextGroups;
     }
 
     /// <summary>
@@ -497,7 +510,7 @@ internal class PluginCategoryManager
         /// <summary>
         /// List of categories in container.
         /// </summary>
-        public List<CategoryKind> Categories;
+        public IReadOnlyList<CategoryKind> Categories;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GroupInfo"/> struct.

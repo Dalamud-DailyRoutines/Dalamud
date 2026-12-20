@@ -42,6 +42,7 @@ internal enum PluginErrorCategory
     CorruptArchive,
     InvalidPackage,
     FileInUse,
+    IoError,
     UnloadFailed,
     LoadFailed,
     PreconditionFailed,

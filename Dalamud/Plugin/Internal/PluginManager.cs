@@ -1299,6 +1299,9 @@ internal class PluginManager : IInternalDisposableService
         {
             handle.UpdateStage(PluginOperationStage.Queued);
 
+            if (this.HasInstalledRegularPlugin(repoManifest.InternalName))
+                throw new PluginPreconditionFailedException($"插件“{repoManifest.Name}”已安装");
+
             using (await this.OperationTracker.AcquireDownloadSlotAsync(ct))
             {
                 currentStage = PluginOperationStage.Downloading;
@@ -1330,6 +1333,9 @@ internal class PluginManager : IInternalDisposableService
             if (!handle.TryBeginCommit(currentStage))
                 throw new OperationCanceledException(ct);
 
+            if (this.HasInstalledRegularPlugin(repoManifest.InternalName))
+                throw new PluginPreconditionFailedException($"插件“{repoManifest.Name}”已安装");
+
             if (reason == PluginLoadReason.Installer)
                 this.CleanupOrphanedPluginStateEntries();
 
@@ -1346,12 +1352,17 @@ internal class PluginManager : IInternalDisposableService
                 targetVersion
             );
             stagedDir = null;
+            handle.DisableRetry();
 
             currentStage = PluginOperationStage.Loading;
             handle.UpdateStage(currentStage);
 
             var installed = await this.LoadPluginAsync(finalDllFile, finalManifest, reason);
-            handle.MarkCompleted();
+            if (installed.State == PluginState.LoadError)
+                handle.MarkFailed(PluginErrorCategory.LoadFailed, "插件已安装，但加载失败，请查看日志");
+            else
+                handle.MarkCompleted();
+
             return installed;
         }
         catch (Exception ex)
@@ -1454,7 +1465,10 @@ internal class PluginManager : IInternalDisposableService
             try
             {
                 if (string.Equals(pluginDir.Name, StagingDirectoryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    CleanupStaleStagingEntries(pluginDir);
                     continue;
+                }
 
                 if (File.Exists(Path.Combine(pluginDir.FullName, BrokenMarkerFileName)))
                 {
@@ -2169,15 +2183,47 @@ internal class PluginManager : IInternalDisposableService
         if (stage == PluginOperationStage.Loading)
         {
             if (ex is IOException)
-                return PluginOperationTracker.ClassifyException(ex);
+                return PluginOperationTracker.ClassifyException(ex, stage);
 
             return (
                 PluginErrorCategory.LoadFailed,
                 string.IsNullOrWhiteSpace(ex.Message) ? "加载插件失败" : $"加载失败：{ex.Message}");
         }
 
-        return PluginOperationTracker.ClassifyException(ex);
+        return PluginOperationTracker.ClassifyException(ex, stage);
     }
+
+    private static void CleanupStaleStagingEntries(DirectoryInfo stagingDir)
+    {
+        var cutoff = DateTime.UtcNow - TimeSpan.FromHours(24);
+        try
+        {
+            foreach (var partFile in stagingDir.EnumerateFiles("*.zip.part"))
+            {
+                if (partFile.LastWriteTimeUtc < cutoff)
+                {
+                    Log.Debug("Cleaning up stale staging file {Path}", partFile.FullName);
+                    TryDeleteFile(partFile.FullName);
+                }
+            }
+
+            foreach (var subDir in stagingDir.EnumerateDirectories())
+            {
+                if (subDir.LastWriteTimeUtc < cutoff)
+                {
+                    Log.Debug("Cleaning up stale staging directory {Path}", subDir.FullName);
+                    TryDeleteDirectory(subDir.FullName);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed while cleaning stale staging directory {Path}", stagingDir.FullName);
+        }
+    }
+
+    private bool HasInstalledRegularPlugin(string internalName) =>
+        this.InstalledPlugins.Any(p => !p.IsDev && string.Equals(p.Manifest.InternalName, internalName, StringComparison.OrdinalIgnoreCase));
 
     private static void TryDeleteFile(string? path)
     {

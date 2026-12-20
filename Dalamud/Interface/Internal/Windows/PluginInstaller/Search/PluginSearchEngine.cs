@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 
@@ -10,7 +11,9 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
 /// </summary>
 internal sealed class PluginSearchEngine
 {
-    private readonly Dictionary<IPluginManifest, IndexedPluginManifest> index = new(ReferenceEqualityComparer.Instance);
+    private static readonly ModuleLog Log = ModuleLog.Create<PluginSearchEngine>();
+
+    private readonly Dictionary<IPluginManifest, IndexedPluginManifest?> index = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IPluginManifest, PluginSearchScore?>    scoreCache = new(ReferenceEqualityComparer.Instance);
 
     private ParsedPluginSearchQuery currentQuery = ParsedPluginSearchQuery.Empty;
@@ -24,8 +27,10 @@ internal sealed class PluginSearchEngine
 
         foreach (var manifest in manifests)
         {
-            if (!this.index.ContainsKey(manifest))
-                this.index.Add(manifest, BuildEntry(manifest));
+            if (this.index.ContainsKey(manifest))
+                continue;
+
+            this.index.Add(manifest, TryBuildEntry(manifest));
         }
     }
 
@@ -253,6 +258,19 @@ internal sealed class PluginSearchEngine
         );
     }
 
+    private static IndexedPluginManifest? TryBuildEntry(IPluginManifest manifest)
+    {
+        try
+        {
+            return BuildEntry(manifest);
+        }
+        catch (ArgumentException ex)
+        {
+            Log.Warning(ex, "Skipped search index entry for plugin {InternalName} due to invalid Unicode text", manifest.InternalName);
+            return null;
+        }
+    }
+
     private PluginSearchScore? GetOrEvaluateScore(IPluginManifest manifest)
     {
         if (this.scoreCache.TryGetValue(manifest, out var cached))
@@ -260,8 +278,14 @@ internal sealed class PluginSearchEngine
 
         if (!this.index.TryGetValue(manifest, out var entry))
         {
-            entry = BuildEntry(manifest);
+            entry = TryBuildEntry(manifest);
             this.index.Add(manifest, entry);
+        }
+
+        if (entry == null)
+        {
+            this.scoreCache[manifest] = null;
+            return null;
         }
 
         var result = PluginSearchMatcher.Evaluate(entry, this.currentQuery);

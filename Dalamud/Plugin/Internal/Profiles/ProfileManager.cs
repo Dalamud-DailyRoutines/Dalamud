@@ -456,6 +456,7 @@ internal partial class ProfileManager : IServiceType
             modelV1.IsEnabled = false;
             modelV1.StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState;
             modelV1.EnableForCharacters = false;
+            modelV1.EnabledCharacters = [];
 
             // Try to find matching plugins for all plugins in the profile
             var pm = Service<PluginManager>.Get();
@@ -628,6 +629,9 @@ internal partial class ProfileManager : IServiceType
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task ApplyCharacterLoginProfilesAsync(ulong characterContentId, string reason = "Login start")
     {
+        if (characterContentId == 0)
+            return;
+
         await this.applySemaphore.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -1109,6 +1113,7 @@ internal partial class ProfileManager : IServiceType
 
         var changed = false;
         var migratedCount = 0;
+        var characterBoundModels = new List<ProfileModelV1>();
 
         foreach (var profile in this.profiles)
         {
@@ -1155,10 +1160,15 @@ internal partial class ProfileManager : IServiceType
                     }
                 }
             }
-            else if (policy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable)
+            else
             {
-                modelV1.EnableForCharacters = false;
-                changed = true;
+                characterBoundModels.Add(modelV1);
+
+                if (policy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable)
+                {
+                    modelV1.EnableForCharacters = false;
+                    changed = true;
+                }
             }
 
             if (modelV1.IsEnabled)
@@ -1170,6 +1180,28 @@ internal partial class ProfileManager : IServiceType
             if (modelV1.StartupPolicy is not (null or ProfileModelV1.ProfileStartupPolicy.RememberState))
             {
                 modelV1.StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState;
+                changed = true;
+            }
+        }
+
+        // Initialize plugins that only belong to character-bound collections as disabled,
+        // without overriding entries already present in the store or enabled by non-character collections.
+        foreach (var modelV1 in characterBoundModels)
+        {
+            foreach (var entry in modelV1.Plugins)
+            {
+                if (entry.WorkingPluginId == Guid.Empty || existingById.ContainsKey(entry.WorkingPluginId))
+                    continue;
+
+                var added = new ProfileModelV1.ProfileModelV1Plugin
+                {
+                    InternalName = entry.InternalName,
+                    WorkingPluginId = entry.WorkingPluginId,
+                    IsEnabled = false,
+                };
+                store.Plugins.Add(added);
+                existingById[entry.WorkingPluginId] = added;
+                migratedCount++;
                 changed = true;
             }
         }

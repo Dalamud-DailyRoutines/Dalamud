@@ -378,6 +378,15 @@ internal class AutoUpdateManager : IServiceType
                             .Select(x => x.AffectedPlugin.Name)
                             .ToList();
 
+        if (filteredPlugins.Count > 0 && pluginStates.Count == 0)
+        {
+            notification.Title         = "自动更新";
+            notification.MinimizedText = "已跳过自动更新";
+            notification.Type          = NotificationType.Info;
+            notification.Content       = "部分插件正在操作中，已跳过本次自动更新";
+            return;
+        }
+
         if (failedPlugins.Count == 0)
         {
             var hasCanceled = pluginStates.Any(x => x.Status == PluginUpdateStatus.StatusKind.Canceled);

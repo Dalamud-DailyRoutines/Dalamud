@@ -290,13 +290,24 @@ internal static class PluginSearchMatcher
                 }
 
                 var prefixPos = PluginSearchText.IndexOfAsciiWordPrefix(field.WordText, term.Compact);
-                if (prefixPos < 0)
+                if (prefixPos >= 0)
+                {
+                    if (field.ShortMatchPenalty > 0)
+                        return Math.Max(1, field.Weight - field.ShortMatchPenalty);
+
+                    return prefixPos == 0 ? field.Weight + 55 : field.Weight + 40;
+                }
+
+                // Fallback to literal ASCII word prefix so camel-cased acronyms like "PvPStats" match "pvp"
+                // and "TPie" matches "tp"/"tpi" without triggering false hits like "dr" -> "BossModReborn".
+                var literalPrefixPos = PluginSearchText.IndexOfAsciiWordPrefix(field.LiteralText, term.Compact);
+                if (literalPrefixPos < 0)
                     return 0;
 
                 if (field.ShortMatchPenalty > 0)
                     return Math.Max(1, field.Weight - field.ShortMatchPenalty);
 
-                return prefixPos == 0 ? field.Weight + 55 : field.Weight + 40;
+                return literalPrefixPos == 0 ? field.Weight + 50 : field.Weight + 35;
             }
 
             var literalPos = field.LiteralText.IndexOf(term.Literal, StringComparison.Ordinal);

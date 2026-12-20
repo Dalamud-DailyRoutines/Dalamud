@@ -411,20 +411,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             this.hasInitializedWindowMode = true;
             this.lastWindowMode = desiredMode;
             this.lastLogicalHeight = currentLogicalSize.Y;
-
-            // 若旧版 imgui.ini 残留了过宽的窗口尺寸且当前为紧凑列表态，触发一次缩回默认宽度
-            if (desiredMode == WindowWidthMode.CompactList && currentLogicalSize.X > CompactDefaultWidth + 100f)
-            {
-                this.rememberedCompactWidth = CompactDefaultWidth;
-                this.lastLogicalWidth = CompactDefaultWidth;
-                this.pendingTargetWidth = CompactDefaultWidth;
-            }
-            else
-            {
-                this.lastLogicalWidth = currentLogicalSize.X;
-                this.UpdateRememberedWidthForMode(desiredMode, currentLogicalSize.X);
-            }
-
+            this.lastLogicalWidth = currentLogicalSize.X;
+            this.UpdateRememberedWidthForMode(desiredMode, currentLogicalSize.X);
             return;
         }
 

@@ -138,7 +138,7 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
             ShowInHelp = true,
         });
 
-        this.framework.Update -= this.FrameworkOnUpdate;
+        this.framework.Update += this.FrameworkOnUpdate;
     }
 
     private enum PluginCommandOperation

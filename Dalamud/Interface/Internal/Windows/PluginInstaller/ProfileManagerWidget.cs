@@ -585,7 +585,7 @@ internal sealed class ProfileManagerWidget : IDisposable
 
             ImGui.TextColoredWrapped(
                 ImGuiColors.DalamudGrey,
-                "登录其他角色时将自动停用此合集。");
+                "登录其他角色时，将自动停用此合集内已启用的插件。");
         }
 
         ImGui.Unindent(8f * scale);

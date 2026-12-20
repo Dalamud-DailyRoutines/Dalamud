@@ -205,7 +205,7 @@ internal sealed class PluginDetailPane
         }
 
         // 按需加载截图画廊
-        if (detail.ImageUrls.Count > 0 || this.configuration.DevMode == true)
+        if (detail.ImageUrls.Count > 0 || !string.IsNullOrWhiteSpace(detail.Summary.Dip17Channel) || this.configuration.DevMode == true)
         {
             if (this.DrawScreenshots(detail))
                 ImGuiHelpers.ScaledDummy(8);

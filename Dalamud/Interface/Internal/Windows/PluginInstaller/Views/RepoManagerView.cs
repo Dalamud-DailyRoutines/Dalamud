@@ -38,6 +38,11 @@ internal sealed class RepoManagerView : IDisposable
     private string editingRepoNewUrl = string.Empty;
     private string editingRepoError = string.Empty;
 
+    private string? pendingMigrateOldUrl;
+    private string? pendingMigrateNewUrl;
+    private int pendingMigrateCount;
+    private bool openMigrateConfirmNextFrame;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="RepoManagerView"/> class.
     /// </summary>
@@ -81,6 +86,7 @@ internal sealed class RepoManagerView : IDisposable
         this.DrawActionBar(overview, scale);
         ImGuiHelpers.ScaledDummy(4f);
         this.DrawRepoList(overview, scale);
+        this.DrawMigrateUrlConfirmModal();
     }
 
     private static (Vector4 Color, string Tooltip) GetRepoStateIndicator(RepoManagementItemDto repo)
@@ -548,7 +554,70 @@ internal sealed class RepoManagerView : IDisposable
 
         if (submit)
         {
-            var result = this.backend.UpdateRepoUrl(repo.Url, this.editingRepoNewUrl);
+            var trimmedNew = this.editingRepoNewUrl.Trim();
+            var urlChanged = !string.Equals(repo.Url.Trim(), trimmedNew, StringComparison.OrdinalIgnoreCase);
+            if (urlChanged && repo.InstalledPluginCount > 0 && trimmedNew.Length > 0)
+            {
+                this.pendingMigrateOldUrl = repo.Url;
+                this.pendingMigrateNewUrl = trimmedNew;
+                this.pendingMigrateCount = repo.InstalledPluginCount;
+                this.openMigrateConfirmNextFrame = true;
+            }
+            else
+            {
+                var result = this.backend.UpdateRepoUrl(repo.Url, this.editingRepoNewUrl);
+                if (result.Success)
+                {
+                    this.CancelInlineEdit();
+                    this.overviewDirty = true;
+                }
+                else
+                {
+                    this.editingRepoError = result.ErrorMessage ?? "修改仓库链接失败";
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(this.editingRepoError))
+            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, this.editingRepoError);
+    }
+
+    private void DrawMigrateUrlConfirmModal()
+    {
+        const string popupId = "确认修改仓库地址##RepoUrlMigrateConfirm";
+        if (this.openMigrateConfirmNextFrame)
+        {
+            this.openMigrateConfirmNextFrame = false;
+            ImGui.OpenPopup(popupId);
+        }
+
+        var isOpen = true;
+        using var popup = ImRaii.PopupModal(popupId, ref isOpen, ImGuiWindowFlags.AlwaysAutoResize);
+        if (!popup)
+            return;
+
+        ImGui.TextUnformatted($"此仓库已有 {this.pendingMigrateCount} 个已安装插件。");
+        ImGui.TextUnformatted("修改地址后，这些插件将从新地址获取更新。");
+        ImGuiHelpers.ScaledDummy(6f);
+
+        if (ImGui.Button("取消##cancelMigrateUrl"u8))
+        {
+            this.pendingMigrateOldUrl = null;
+            this.pendingMigrateNewUrl = null;
+            this.pendingMigrateCount = 0;
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("确认修改##confirmMigrateUrl"u8))
+        {
+            var oldUrl = this.pendingMigrateOldUrl ?? string.Empty;
+            var newUrl = this.pendingMigrateNewUrl ?? string.Empty;
+            this.pendingMigrateOldUrl = null;
+            this.pendingMigrateNewUrl = null;
+            this.pendingMigrateCount = 0;
+
+            var result = this.backend.UpdateRepoUrl(oldUrl, newUrl, migrateInstalledPlugins: true);
             if (result.Success)
             {
                 this.CancelInlineEdit();
@@ -558,10 +627,9 @@ internal sealed class RepoManagerView : IDisposable
             {
                 this.editingRepoError = result.ErrorMessage ?? "修改仓库链接失败";
             }
-        }
 
-        if (!string.IsNullOrEmpty(this.editingRepoError))
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, this.editingRepoError);
+            ImGui.CloseCurrentPopup();
+        }
     }
 
     private void CancelInlineEdit()

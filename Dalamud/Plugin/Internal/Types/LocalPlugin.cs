@@ -629,6 +629,26 @@ internal class LocalPlugin : IAsyncDisposable
     }
 
     /// <summary>
+    /// Updates the source repository URL recorded in this plugin's manifest and persists it to disk.
+    /// </summary>
+    /// <param name="newUrl">The new repository URL.</param>
+    internal void UpdateInstalledFromUrl(string newUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newUrl);
+        var previousUrl = this.manifest.InstalledFromUrl;
+        this.manifest.InstalledFromUrl = newUrl;
+        try
+        {
+            this.SaveManifest("repo-url-migration");
+        }
+        catch
+        {
+            this.manifest.InstalledFromUrl = previousUrl;
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Save this plugin manifest.
     /// </summary>
     /// <param name="reason">为什么应该保存。</param>

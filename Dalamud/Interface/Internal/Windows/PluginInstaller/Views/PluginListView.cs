@@ -700,16 +700,16 @@ internal sealed class PluginListView
                 : MathF.Min(175f * scale, rowContentWidth * 0.40f);
         }
 
-        if (operation is { Stage: PluginOperationStage.Failed })
-            return MathF.Min(205f * scale, rowContentWidth * 0.46f);
-
         var style = ImGui.GetStyle();
         var frameH = ImGui.GetFrameHeight();
         var iconBtnW = frameH + (style.FramePadding.X * 2f * 0.5f);
+        var failedExtraW = operation is { Stage: PluginOperationStage.Failed }
+            ? style.ItemSpacing.X + iconBtnW
+            : 0f;
 
         if (row.IsInstalled)
         {
-            var width = frameH * 1.55f; // ToggleButton
+            var width = frameH * 1.55f + failedExtraW; // ToggleButton + optional failed warning icon
             if (!row.IsToggleChecked && row.CanDelete)
                 width += style.ItemSpacing.X + iconBtnW;
             if (row.IsLoaded && row.HasMainUi)
@@ -725,13 +725,13 @@ internal sealed class PluginListView
         if (!string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
         {
             const string conflictText = "他源已装";
-            var conflictW = ImGui.CalcTextSize(conflictText).X + (style.FramePadding.X * 2f) + (6f * scale);
-            return MathF.Min(conflictW, MathF.Min(110f * scale, rowContentWidth * 0.36f));
+            var conflictW = ImGui.CalcTextSize(conflictText).X + (style.FramePadding.X * 2f) + (6f * scale) + failedExtraW;
+            return MathF.Min(conflictW, MathF.Min(140f * scale, rowContentWidth * 0.42f));
         }
 
         var installText = $"安装 v{row.VersionText}";
-        var fullW = ImGui.CalcTextSize(installText).X + (style.FramePadding.X * 2f) + (6f * scale);
-        return MathF.Min(fullW, MathF.Min(138f * scale, rowContentWidth * 0.36f));
+        var fullW = ImGui.CalcTextSize(installText).X + (style.FramePadding.X * 2f) + (6f * scale) + failedExtraW;
+        return MathF.Min(fullW, MathF.Min(168f * scale, rowContentWidth * 0.42f));
     }
 
     private void DrawRowIcon(
@@ -1191,32 +1191,8 @@ internal sealed class PluginListView
             return;
         }
 
-        // 失败操作：红色简短原因 + 重试 + 日志
-        if (operation is { Stage: PluginOperationStage.Failed })
-        {
-            var lineH = ImGui.GetTextLineHeight();
-            var topY = rowTopY + ((rowHeight - (lineH + frameH + (2f * scale))) * 0.5f);
-
-            ImGui.SetCursorScreenPos(new Vector2(startX, topY));
-            var shortErr = PluginInstallerFormatting.ExtractFirstLine(operation.ErrorMessage ?? "操作失败", 22);
-            ImGui.PushClipRect(new Vector2(startX, topY), new Vector2(endX, topY + lineH + 2f), true);
-            ImGui.TextColored(ImGuiColors.ErrorForeground, shortErr);
-            ImGui.PopClipRect();
-            if (!string.IsNullOrEmpty(operation.ErrorMessage) && ImGui.IsItemHovered())
-                ImGui.SetTooltip(operation.ErrorMessage);
-
-            ImGui.SetCursorScreenPos(new Vector2(startX, topY + lineH + (2f * scale)));
-            if (operation.CanRetry)
-            {
-                if (ImGui.SmallButton("重试"))
-                    this.backend.RetryOperation(operation.OperationId);
-                ImGui.SameLine();
-            }
-
-            if (ImGui.SmallButton("日志"))
-                Service<DalamudInterface>.Get().OpenLogWindow();
-            return;
-        }
+        // 失败操作不再劫持正常控件：在常规按钮旁附带一个紧凑红色告警图标（点击查看日志）
+        var hasFailedOp = operation is { Stage: PluginOperationStage.Failed };
 
         // 常规空闲控制
         if (row.IsInstalled)
@@ -1340,15 +1316,26 @@ internal sealed class PluginListView
                 }
             }
 
+            if (hasFailedOp)
+            {
+                cursorX -= style.ItemSpacing.X + btnW;
+                if (cursorX >= startX)
+                    DrawFailedWarningIconButton(operation!, cursorX, centerY);
+            }
+
             return;
         }
 
         // 未安装插件：跨源同名冲突提示或 [安装] 按钮
+        var btnReserveW = hasFailedOp ? style.ItemSpacing.X + frameH + (style.FramePadding.X * 2f * 0.5f) : 0f;
         if (!string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
         {
             const string conflictLabel = "他源已装";
-            var conflictW = MathF.Min(availW, ImGui.CalcTextSize(conflictLabel).X + (style.FramePadding.X * 2f));
-            var conflictX = MathF.Max(startX, endX - conflictW);
+            var conflictW = MathF.Min(MathF.Max(0f, availW - btnReserveW), ImGui.CalcTextSize(conflictLabel).X + (style.FramePadding.X * 2f));
+            var conflictX = MathF.Max(startX + btnReserveW, endX - conflictW);
+            if (hasFailedOp && conflictX - btnReserveW >= startX)
+                DrawFailedWarningIconButton(operation!, conflictX - btnReserveW, centerY);
+
             ImGui.SetCursorScreenPos(new Vector2(conflictX, centerY));
             using (ImRaii.Disabled())
                 ImGui.Button(conflictLabel, new Vector2(conflictW, frameH));
@@ -1358,15 +1345,19 @@ internal sealed class PluginListView
             return;
         }
 
+        var installAvailW = MathF.Max(24f * scale, availW - btnReserveW);
         var installLabel = $"安装 v{row.VersionText}";
         var installW = ImGui.CalcTextSize(installLabel).X + (style.FramePadding.X * 2f);
-        if (installW > availW)
+        if (installW > installAvailW)
         {
             installLabel = "安装";
             installW = ImGui.CalcTextSize(installLabel).X + (style.FramePadding.X * 2f);
         }
 
-        var btnX = MathF.Max(startX, endX - installW);
+        var btnX = MathF.Max(startX + btnReserveW, endX - installW);
+        if (hasFailedOp && btnX - btnReserveW >= startX)
+            DrawFailedWarningIconButton(operation!, btnX - btnReserveW, centerY);
+
         ImGui.SetCursorScreenPos(new Vector2(btnX, centerY));
         using (ImRaii.Disabled(!row.CanInstall || isBusy))
         using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.DalamudRed.Darken(0.3f).Fade(0.45f)))
@@ -1387,6 +1378,22 @@ internal sealed class PluginListView
                 : !row.CanInstall
                     ? row.WarningText ?? "当前无法安装此插件"
                     : $"安装 v{row.VersionText}");
+        }
+    }
+
+    private static void DrawFailedWarningIconButton(PluginOperationSnapshot operation, float x, float y)
+    {
+        ImGui.SetCursorScreenPos(new Vector2(x, y));
+        using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground))
+        {
+            if (ImGuiComponents.IconButton("##row_failed_warn", FontAwesomeIcon.ExclamationTriangle))
+                Service<DalamudInterface>.Get().OpenLogWindow();
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            var msg = string.IsNullOrWhiteSpace(operation.ErrorMessage) ? "上次操作失败" : operation.ErrorMessage;
+            ImGui.SetTooltip($"{msg}\n点击查看日志");
         }
     }
 

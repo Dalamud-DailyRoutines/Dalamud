@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -54,8 +55,9 @@ internal sealed class PluginOperationTracker
     /// Classifies an exception into a <see cref="PluginErrorCategory"/> and localized user-facing message.
     /// </summary>
     /// <param name="ex">The exception to classify.</param>
+    /// <param name="stage">Optional lifecycle stage where the exception occurred.</param>
     /// <returns>The error category and message.</returns>
-    public static (PluginErrorCategory Category, string Message) ClassifyException(Exception ex) =>
+    public static (PluginErrorCategory Category, string Message) ClassifyException(Exception ex, PluginOperationStage? stage = null) =>
         ex switch
         {
             OperationCanceledException => (PluginErrorCategory.Canceled, "已取消"),
@@ -67,10 +69,41 @@ internal sealed class PluginOperationTracker
             HttpRequestException =>
                 (PluginErrorCategory.HttpError, "下载失败，发生网络错误，请检查网络或稍后重试"),
             InvalidDataException => (PluginErrorCategory.CorruptArchive, "插件包损坏，请重新下载"),
-            IOException => (PluginErrorCategory.FileInUse, "插件文件正在使用，无法完成更新"),
+            IOException ioEx => ClassifyIoException(ioEx, stage),
             PluginPreconditionFailedException => (PluginErrorCategory.PreconditionFailed, ex.Message),
             _ => (PluginErrorCategory.Unknown, string.IsNullOrWhiteSpace(ex.Message) ? "发生未知错误" : ex.Message),
         };
+
+    private static (PluginErrorCategory Category, string Message) ClassifyIoException(IOException ioEx, PluginOperationStage? stage)
+    {
+        var hr = ioEx.HResult;
+        if (hr is unchecked((int)0x80070070) or unchecked((int)0x80070027))
+            return (PluginErrorCategory.IoError, "磁盘空间不足，无法完成操作");
+
+        if (hr is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+            return (PluginErrorCategory.FileInUse, "插件文件正在使用，无法完成操作");
+
+        if (stage == PluginOperationStage.Downloading || HasInnerException<SocketException>(ioEx))
+            return (PluginErrorCategory.HttpError, "下载连接中断，请检查网络或稍后重试");
+
+        return (
+            PluginErrorCategory.IoError,
+            string.IsNullOrWhiteSpace(ioEx.Message) ? "文件读写失败，请检查磁盘权限或空间" : $"文件读写失败：{ioEx.Message}");
+    }
+
+    private static bool HasInnerException<TException>(Exception ex)
+        where TException : Exception
+    {
+        var current = ex.InnerException;
+        while (current != null)
+        {
+            if (current is TException)
+                return true;
+            current = current.InnerException;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Acquires a download concurrency slot. Dispose the returned handle when the download finishes.
@@ -303,7 +336,7 @@ internal sealed class PluginOperationTracker
 
         this.activeByLockKey.TryRemove(new KeyValuePair<string, TrackedOperation>(operation.LockKey, operation));
 
-        var retryAction = snapshot.Stage == PluginOperationStage.Failed ? operation.RetryAction : null;
+        var retryAction = snapshot.Stage == PluginOperationStage.Failed ? operation.GetRetryAction() : null;
         using (this.recentLock.EnterScope())
         {
             this.recentOperations.Add(new RecentOperation(snapshot, retryAction));
@@ -396,6 +429,24 @@ internal sealed class PluginOperationTracker
         }
 
         /// <summary>
+        /// Clears any retry delegate attached to this operation so a failed state cannot be retried.
+        /// </summary>
+        public void DisableRetry()
+        {
+            if (Volatile.Read(ref this.disposed) != 0)
+                return;
+
+            this.operation.DisableRetry();
+            this.tracker.RaiseOperationsChanged();
+        }
+
+        /// <summary>
+        /// Gets the current immutable snapshot of this operation.
+        /// </summary>
+        /// <returns>The current operation snapshot.</returns>
+        public PluginOperationSnapshot GetSnapshot() => this.operation.ToSnapshot();
+
+        /// <summary>
         /// Marks the operation as completed.
         /// </summary>
         public void MarkCompleted()
@@ -451,6 +502,7 @@ internal sealed class PluginOperationTracker
         private DownloadProgress? download;
         private bool canCancel = kind is PluginOperationKind.Install or PluginOperationKind.Update;
         private bool cancelRequested;
+        private Func<CancellationToken, Task>? retryAction = retryAction;
         private PluginErrorCategory errorCategory = PluginErrorCategory.None;
         private string? errorMessage;
         private DateTimeOffset? finishedAtUtc;
@@ -461,9 +513,19 @@ internal sealed class PluginOperationTracker
 
         public string LockKey { get; } = lockKey;
 
-        public Func<CancellationToken, Task>? RetryAction { get; } = retryAction;
-
         public CancellationTokenSource Cts { get; } = new();
+
+        public void DisableRetry()
+        {
+            using (this.opLock.EnterScope())
+                this.retryAction = null;
+        }
+
+        public Func<CancellationToken, Task>? GetRetryAction()
+        {
+            using (this.opLock.EnterScope())
+                return this.retryAction;
+        }
 
         internal bool TryCancel()
         {
@@ -609,7 +671,7 @@ internal sealed class PluginOperationTracker
                 this.stage,
                 this.download,
                 this.canCancel,
-                this.stage == PluginOperationStage.Failed && this.RetryAction != null,
+                this.stage == PluginOperationStage.Failed && this.retryAction != null,
                 this.errorCategory,
                 this.errorMessage,
                 this.startedAtUtc,

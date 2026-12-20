@@ -595,6 +595,9 @@ internal sealed class PluginInstallerBackend : IDisposable
             return FailPrecondition($"已从“{sourceName}”安装同名插件，请先卸载后再从其他仓库安装");
         }
 
+        if (pm.InstalledPlugins.Any(p => !p.IsDev && string.Equals(p.Manifest.InternalName, internalName, StringComparison.OrdinalIgnoreCase)))
+            return FailPrecondition($"插件“{manifest.Name}”已安装");
+
         if (!caps.CanInstall)
             return FailPrecondition("当前无法安装此插件版本");
 
@@ -818,18 +821,25 @@ internal sealed class PluginInstallerBackend : IDisposable
                         targetRepos.Add(repo);
                 }
 
-                if (targetRepos.Count > 0)
-                    await pm.ReloadReposAsync(targetRepos).ConfigureAwait(false);
+                if (targetRepos.Count == 0)
+                {
+                    Notify("暂无可检查更新的已安装插件仓库", "检查更新", NotificationType.Info);
+                    return;
+                }
 
+                await pm.ReloadReposAsync(targetRepos).ConfigureAwait(false);
+                var failedRepoCount = targetRepos.Count(r => r.State == PluginRepositoryState.Fail || !string.IsNullOrEmpty(r.LastError));
+
+                List<AvailablePluginUpdate> eligible;
                 List<AvailablePluginUpdate> readyUpdates;
                 using (this.stateLock.EnterScope())
                 {
                     this.catalogDirty = true;
                     this.catalogQuery.InvalidateAll();
                     var refreshedCatalog = this.EnsureCatalogLocked(pm);
-                    var eligible = refreshedCatalog.Updatable
-                                                   .Where(u => PluginCapabilities.IsEligibleForBatchUpdate(u, prof, includeDisabled))
-                                                   .ToList();
+                    eligible = refreshedCatalog.Updatable
+                                               .Where(u => PluginCapabilities.IsEligibleForBatchUpdate(u, prof, includeDisabled))
+                                               .ToList();
 
                     readyUpdates = eligible
                                    .Where(u => PluginCapabilities.IsReadyForBatchUpdate(refreshedCatalog, u, pm, prof, includeDisabled))
@@ -839,6 +849,25 @@ internal sealed class PluginInstallerBackend : IDisposable
                 if (readyUpdates.Count > 0)
                 {
                     this.RunBatchUpdate(pm, readyUpdates, printChatLog: true);
+                    if (failedRepoCount > 0)
+                        Notify($"有 {failedRepoCount} 个仓库刷新失败，已先更新其余可更新插件", "检查更新", NotificationType.Warning);
+                }
+                else if (eligible.Count > 0)
+                {
+                    var anyBusy = eligible.Any(u =>
+                        pm.OperationTracker.IsPluginBusy(PluginOperationKeys.GetLockKeyForRegular(u.InstalledPlugin.InternalName)));
+                    if (anyBusy)
+                        Notify($"发现 {eligible.Count} 个可用更新，但对应插件正在操作中，请稍后重试", "检查更新", NotificationType.Info);
+                    else
+                        Notify($"发现 {eligible.Count} 个可用更新，但当前无法执行更新", "检查更新", NotificationType.Warning);
+                }
+                else if (failedRepoCount == targetRepos.Count)
+                {
+                    Notify("所有仓库刷新失败，无法检查更新", "检查更新", NotificationType.Error);
+                }
+                else if (failedRepoCount > 0)
+                {
+                    Notify($"有 {failedRepoCount} 个仓库刷新失败，其余仓库插件均为最新版本", "检查更新", NotificationType.Warning);
                 }
                 else
                 {
@@ -1403,8 +1432,9 @@ internal sealed class PluginInstallerBackend : IDisposable
     /// </summary>
     /// <param name="oldUrl">原仓库地址。</param>
     /// <param name="newUrl">新仓库地址。</param>
+    /// <param name="migrateInstalledPlugins">是否将原仓库下已安装的非开发版插件更新来源迁移到新地址。</param>
     /// <returns>命令执行结果。</returns>
-    public CommandResult UpdateRepoUrl(string oldUrl, string newUrl)
+    public CommandResult UpdateRepoUrl(string oldUrl, string newUrl, bool migrateInstalledPlugins = false)
     {
         if (!TryValidateRepoUrl(newUrl, out var normalizedNewUrl, out var error))
             return FailPrecondition(error);
@@ -1418,7 +1448,8 @@ internal sealed class PluginInstallerBackend : IDisposable
         if (target == null)
             return FailPrecondition("未找到要修改的仓库");
 
-        if (!string.Equals(trimmedOld, normalizedNewUrl, StringComparison.OrdinalIgnoreCase) &&
+        var urlChanged = !string.Equals(trimmedOld, normalizedNewUrl, StringComparison.OrdinalIgnoreCase);
+        if (urlChanged &&
             this.configuration.RepoList.Any(r =>
                 !ReferenceEquals(r, target) &&
                 string.Equals(r.Url?.Trim(), normalizedNewUrl, StringComparison.OrdinalIgnoreCase)))
@@ -1426,9 +1457,77 @@ internal sealed class PluginInstallerBackend : IDisposable
             return FailPrecondition("目标仓库地址已存在");
         }
 
-        target.Url = normalizedNewUrl;
-        ReplaceRepoUrlInList(this.configuration.PinnedRepoUrls, trimmedOld, normalizedNewUrl);
-        ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
+        if (urlChanged && this.HasActiveOperations)
+            return FailPrecondition("当前有插件操作正在进行，请等待完成后再修改仓库地址");
+
+        if (urlChanged && migrateInstalledPlugins)
+        {
+            var pm = this.GetPluginManager();
+            if (pm != null)
+            {
+                var matchingPlugins = pm.InstalledPlugins
+                                        .Where(p => !p.IsDev &&
+                                                    string.Equals(p.Manifest.InstalledFromUrl?.Trim(), trimmedOld, StringComparison.OrdinalIgnoreCase))
+                                        .ToList();
+
+                var migrated = 0;
+                var failedNames = new List<string>();
+                foreach (var plugin in matchingPlugins)
+                {
+                    try
+                    {
+                        plugin.UpdateInstalledFromUrl(normalizedNewUrl);
+                        migrated++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warning(ex, "迁移插件 {InternalName} 更新来源失败", plugin.Manifest.InternalName);
+                        failedNames.Add(plugin.Manifest.Name);
+                    }
+                }
+
+                if (failedNames.Count > 0 && migrated == 0)
+                {
+                    var failMsg = $"以下插件来源保存失败，未修改仓库地址：{string.Join("、", failedNames)}";
+                    Notify(failMsg, "仓库地址未修改", NotificationType.Error);
+                    return FailPrecondition(failMsg);
+                }
+
+                if (failedNames.Count > 0)
+                {
+                    // 保留原仓库配置使失败插件仍有有效来源，并追加新仓库配置覆盖已迁移插件。
+                    this.configuration.RepoList.Add(new PluginRepoSettings
+                    {
+                        Url = normalizedNewUrl,
+                        IsEnabled = target.IsEnabled,
+                    });
+                    Notify(
+                        $"已迁移 {migrated} 个插件并保留原仓库配置；以下插件来源保存失败：{string.Join("、", failedNames)}",
+                        "仓库地址部分迁移",
+                        NotificationType.Warning);
+                }
+                else
+                {
+                    target.Url = normalizedNewUrl;
+                    ReplaceRepoUrlInList(this.configuration.PinnedRepoUrls, trimmedOld, normalizedNewUrl);
+                    ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
+                    if (migrated > 0)
+                        Notify($"已将 {migrated} 个已安装插件的更新来源迁移到新地址", "仓库地址已修改", NotificationType.Info);
+                }
+            }
+            else
+            {
+                target.Url = normalizedNewUrl;
+                ReplaceRepoUrlInList(this.configuration.PinnedRepoUrls, trimmedOld, normalizedNewUrl);
+                ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
+            }
+        }
+        else
+        {
+            target.Url = normalizedNewUrl;
+            ReplaceRepoUrlInList(this.configuration.PinnedRepoUrls, trimmedOld, normalizedNewUrl);
+            ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
+        }
 
         this.configuration.QueueSave();
         this.MarkCatalogDirty();
@@ -2856,7 +2955,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                     if (installed.State is PluginState.Loaded or PluginState.Unloaded)
                         Notify($"安装了“{manifest.Name}”。", "插件已安装", NotificationType.Success);
                     else
-                        Notify($"安装“{manifest.Name}”失败。", "插件未安装", NotificationType.Error);
+                        Notify($"已安装“{manifest.Name}”，但加载失败，请查看日志。", "插件加载失败", NotificationType.Error);
                 }
                 catch (OperationCanceledException)
                 {
@@ -2865,9 +2964,25 @@ internal sealed class PluginInstallerBackend : IDisposable
                 catch (Exception ex)
                 {
                     Log.Error(ex, "安装插件 {InternalName} 失败", internalName);
-                    var (category, message) = PluginOperationTracker.ClassifyException(ex);
-                    opHandle.MarkFailed(category, message);
-                    Notify($"安装“{manifest.Name}”失败：{message}", "插件未安装", NotificationType.Error);
+                    var opSnapshot = opHandle.GetSnapshot();
+                    if (opSnapshot.Stage == PluginOperationStage.Failed)
+                    {
+                        if (opSnapshot.ErrorCategory == PluginErrorCategory.LoadFailed)
+                        {
+                            Notify($"已安装“{manifest.Name}”，但加载失败，请查看日志。", "插件加载失败", NotificationType.Error);
+                        }
+                        else
+                        {
+                            var message = string.IsNullOrWhiteSpace(opSnapshot.ErrorMessage) ? "发生未知错误" : opSnapshot.ErrorMessage;
+                            Notify($"安装“{manifest.Name}”失败：{message}", "插件未安装", NotificationType.Error);
+                        }
+                    }
+                    else
+                    {
+                        var (category, message) = PluginOperationTracker.ClassifyException(ex, opSnapshot.Stage);
+                        opHandle.MarkFailed(category, message);
+                        Notify($"安装“{manifest.Name}”失败：{message}", "插件未安装", NotificationType.Error);
+                    }
                 }
             }
         });
