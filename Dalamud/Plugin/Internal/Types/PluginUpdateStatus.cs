@@ -62,6 +62,16 @@ internal class PluginUpdateStatus
     public bool HasChangelog { get; init; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the plugin was loaded and persisted as enabled after updating.
+    /// </summary>
+    public bool EnabledAfterUpdate { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether updating succeeded but enabling the plugin afterward failed.
+    /// </summary>
+    public bool EnableAfterUpdateFailed { get; set; }
+
+    /// <summary>
     /// Get a localized version of the update status.
     /// </summary>
     /// <param name="status">Status to localize.</param>

@@ -1,20 +1,18 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Numerics;
+using System.Text;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
-using Dalamud.Interface.ImGuiNotification;
-using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
-using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
@@ -23,7 +21,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginListView
 {
-    private const float BaseRowHeight = 68f;
+    private const float BaseRowHeight = 74f;
     private const float BaseIconSize = 52f;
     private const float BaseRepoBarWidth = 4f;
     private const float BaseRepoBarPad = 6f;
@@ -108,6 +106,8 @@ internal sealed class PluginListView
     /// <param name="operationsByPluginKey">按 PluginKey 索引的当前操作快照字典。</param>
     /// <param name="busyLockKeys">当前处于活跃操作状态的 LockKey 集合。</param>
     /// <param name="clickedPluginKey">本帧被点击选中的插件键。</param>
+    /// <param name="onSearchAllPluginsRequested">空搜索时点击跨视图“在所有插件中搜索”回调。</param>
+    /// <param name="onOpenRepositoriesRequested">仓库分组菜单点击“管理仓库”回调。</param>
     /// <returns>若本帧有插件行被点击选中则为 <see langword="true"/>。</returns>
     public bool Draw(
         PluginListResult result,
@@ -120,7 +120,9 @@ internal sealed class PluginListView
         string? selectedPluginKey,
         IReadOnlyDictionary<string, PluginOperationSnapshot> operationsByPluginKey,
         IReadOnlySet<string> busyLockKeys,
-        out string? clickedPluginKey)
+        out string? clickedPluginKey,
+        Action? onSearchAllPluginsRequested = null,
+        Action? onOpenRepositoriesRequested = null)
     {
         clickedPluginKey = null;
 
@@ -131,7 +133,13 @@ internal sealed class PluginListView
         if (rows.Count == 0)
         {
             this.savedScrollY = 0f;
-            DrawEmptyState(groupKind, categoryKind, searchText, hasActiveFilters);
+            DrawEmptyState(
+                groupKind,
+                categoryKind,
+                searchText,
+                hasActiveFilters,
+                result.CrossViewSearchMatchCount,
+                onSearchAllPluginsRequested);
             return false;
         }
 
@@ -167,7 +175,7 @@ internal sealed class PluginListView
                     {
                         var group = repoGroups![entry.RepoGroupIndex];
                         repoStatusMap.TryGetValue(group.RepoUrl, out var statusDto);
-                        this.DrawRepoGroupHeaderRow(group, statusDto, repoGroups, rowHeight, scale, drawList);
+                        this.DrawRepoGroupHeaderRow(group, statusDto, rowHeight, scale, drawList);
                     }
                     else
                     {
@@ -179,10 +187,12 @@ internal sealed class PluginListView
                         var isBusy = busyLockKeys.Contains(row.LockKey);
 
                         if (this.DrawPluginRow(
+                            entry.RowIndex,
                             row,
                             op,
                             isBusy,
                             repoUrlForBar,
+                            useSoilGrouping,
                             row.PluginKey == selectedPluginKey,
                             showInstalledTag,
                             rowHeight,
@@ -214,8 +224,8 @@ internal sealed class PluginListView
         // 记录当前滚动位置（供窄窗返回时恢复）
         this.savedScrollY = ImGui.GetScrollY();
 
-        // 仓库侧边条右键菜单（统一在列表末尾弹出，避免 clipper 跳过导致菜单消失）
-        this.DrawRepoContextMenuPopup(repoGroups, result.Repos, result.SafeMode);
+        // 仓库侧边条右键菜单 / ··· 菜单（统一在列表末尾弹出，避免 clipper 跳过导致菜单消失）
+        this.DrawRepoContextMenuPopup(repoGroups, result.Repos, result.SafeMode, onOpenRepositoriesRequested);
 
         return rowClickOccurred;
     }
@@ -276,14 +286,16 @@ internal sealed class PluginListView
         PluginCategoryManager.GroupKind groupKind,
         PluginCategoryManager.CategoryKind categoryKind,
         string searchText,
-        bool hasActiveFilters)
+        bool hasActiveFilters,
+        int crossViewSearchMatchCount,
+        Action? onSearchAllPluginsRequested)
     {
         string text;
         if (groupKind == PluginCategoryManager.GroupKind.Installed)
         {
             text = categoryKind switch
             {
-                PluginCategoryManager.CategoryKind.All => "尚未安装任何插件\n可从“所有插件”标签页安装",
+                PluginCategoryManager.CategoryKind.All => "尚未安装任何插件\n可从左侧“全部”中安装",
                 PluginCategoryManager.CategoryKind.IsTesting => "当前没有正在测试的插件\n可在插件右键菜单中选择接收测试版",
                 PluginCategoryManager.CategoryKind.UpdateablePlugins => "当前没有可更新的插件",
                 PluginCategoryManager.CategoryKind.EnabledPlugins => "没有已启用的插件",
@@ -313,12 +325,27 @@ internal sealed class PluginListView
             foreach (var line in text.Split('\n'))
                 ImGuiHelpers.CenteredText(line);
         }
+
+        if (!string.IsNullOrWhiteSpace(searchText) && crossViewSearchMatchCount > 0 && onSearchAllPluginsRequested != null)
+        {
+            ImGuiHelpers.ScaledDummy(14);
+            var btnLabel = $"在“全部”中搜索 · {crossViewSearchMatchCount} 个结果";
+            var btnWidth = ImGui.CalcTextSize(btnLabel).X + (ImGui.GetStyle().FramePadding.X * 2f) + (16f * ImGuiHelpers.GlobalScale);
+            var availX = ImGui.GetContentRegionAvail().X;
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, (availX - btnWidth) * 0.5f));
+
+            using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.TankBlue.WithAlpha(0.65f)))
+            using (ImRaii.PushColor(ImGuiCol.ButtonHovered, ImGuiColors.TankBlue.WithAlpha(0.85f)))
+            {
+                if (ImGui.Button(btnLabel, new Vector2(btnWidth, 0f)))
+                    onSearchAllPluginsRequested();
+            }
+        }
     }
 
     private static void CopyRepoUrl(string repoUrl)
     {
-        ImGui.SetClipboardText(repoUrl);
-        Service<NotificationManager>.Get().AddNotification("复制了仓库链接到剪贴板。", "已复制", NotificationType.Success);
+        InstallerClipboard.Copy(repoUrl, "仓库链接");
     }
 
     private void EnsureDisplayEntries(
@@ -378,7 +405,6 @@ internal sealed class PluginListView
     private void DrawRepoGroupHeaderRow(
         RepoGroupDto group,
         RepoStatusDto? statusDto,
-        IReadOnlyList<RepoGroupDto> allGroups,
         float rowHeight,
         float scale,
         ImDrawListPtr drawList)
@@ -408,20 +434,67 @@ internal sealed class PluginListView
         var barW = BaseRepoBarWidth * scale;
         drawList.AddRectFilled(cardMin, new Vector2(cardMin.X + barW, cardMax.Y), barColorU32, 2f * scale);
 
-        // 右侧复制按钮宽度
-        var copyBtnWidth = ImGui.GetFrameHeight() + (6f * scale);
-        var mainClickWidth = MathF.Max(20f, availWidth - copyBtnWidth - (8f * scale));
+        var isDevGroup = string.Equals(group.RepoUrl, PluginInstallerBackend.DevPluginRepoKey, StringComparison.Ordinal);
+        var displayName = !string.IsNullOrEmpty(group.DisplayName)
+            ? group.DisplayName
+            : PluginInstallerFormatting.FormatRepoDisplayName(group.RepoUrl);
 
-        // 右侧复制链接图标按钮
-        var copyBtnPos = new Vector2(cardMax.X - copyBtnWidth + (2f * scale), cardMin.Y + ((cardHeight - ImGui.GetFrameHeight()) * 0.5f));
-        ImGui.SetCursorScreenPos(copyBtnPos);
-        if (ImGuiComponents.IconButton("##copy_repo", FontAwesomeIcon.Copy))
-            CopyRepoUrl(group.RepoUrl);
+        // 显式折叠/展开箭头按钮
+        var frameH = ImGui.GetFrameHeight();
+        var iconBtnSize = new Vector2(frameH) / scale;
+        var btnY = cardMin.Y + ((cardHeight - frameH) * 0.5f);
+        var arrowBtnPos = new Vector2(cardMin.X + barW + (4f * scale), btnY);
+        var arrowBtnW = frameH;
+        ImGui.SetCursorScreenPos(arrowBtnPos);
+        if (ImGuiComponents.IconButton(
+            "##hdr_arrow",
+            isCollapsed ? FontAwesomeIcon.ChevronRight : FontAwesomeIcon.ChevronDown,
+            Vector4.Zero,
+            null,
+            null,
+            iconBtnSize))
+        {
+            if (!this.collapsedRepoGroups.Remove(group.RepoUrl))
+                this.collapsedRepoGroups.Add(group.RepoUrl);
+            this.collapsedVersion++;
+        }
+
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("复制仓库链接");
+            ImGui.SetTooltip(isCollapsed ? "展开分组" : "折叠分组");
 
-        // 左侧主体点击切换折叠/展开，右键打开仓库菜单
-        ImGui.SetCursorScreenPos(cardMin);
+        var arrowEndX = arrowBtnPos.X + arrowBtnW + (4f * scale);
+
+        // 右侧按钮组：[··· 菜单]（以及非本地分组的 [复制]）
+        var btnSpacing = 4f * scale;
+        var menuBtnW = frameH;
+        var copyBtnW = isDevGroup ? 0f : menuBtnW;
+        var rightBtnsTotalW = menuBtnW + (isDevGroup ? 0f : copyBtnW + btnSpacing) + (6f * scale);
+        var menuBtnPos = new Vector2(cardMax.X - menuBtnW - (4f * scale), btnY);
+
+        ImGui.SetCursorScreenPos(menuBtnPos);
+        if (ImGuiComponents.IconButton("##repo_menu_btn", FontAwesomeIcon.EllipsisH, null, null, null, iconBtnSize))
+        {
+            this.activeRepoMenuUrl = group.RepoUrl;
+            this.openRepoMenuNextFrame = true;
+        }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("仓库菜单");
+
+        if (!isDevGroup)
+        {
+            var copyBtnPos = new Vector2(menuBtnPos.X - copyBtnW - btnSpacing, btnY);
+            ImGui.SetCursorScreenPos(copyBtnPos);
+            if (ImGuiComponents.IconButton("##copy_repo", FontAwesomeIcon.Copy, null, null, null, iconBtnSize))
+                CopyRepoUrl(group.RepoUrl);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"复制仓库链接\n{group.RepoUrl}");
+        }
+
+        var mainClickWidth = MathF.Max(20f, cardMax.X - rightBtnsTotalW - arrowEndX);
+
+        // 中间主体点击切换折叠/展开，右键打开仓库菜单
+        ImGui.SetCursorScreenPos(new Vector2(arrowEndX, cardMin.Y));
         if (ImGui.InvisibleButton("##hdr_toggle", new Vector2(mainClickWidth, cardHeight)))
         {
             if (!this.collapsedRepoGroups.Remove(group.RepoUrl))
@@ -439,26 +512,20 @@ internal sealed class PluginListView
         {
             var pinText = statusDto?.PinMode switch
             {
-                RepoPinMode.Top => "（已置顶）",
-                RepoPinMode.Bottom => "（已置底）",
+                RepoPinMode.Top => " （已置顶）",
+                RepoPinMode.Bottom => " （已置底）",
                 _ => string.Empty,
             };
-            ImGui.SetTooltip($"{group.RepoUrl} {pinText}\n点击{(isCollapsed ? "展开" : "折叠")}分组 · 右键打开操作菜单");
+            var tipUrl = isDevGroup ? displayName : group.RepoUrl;
+            ImGui.SetTooltip($"{tipUrl}{pinText}");
         }
 
-        // 绘制图标、标题与数量徽标
-        var textClipMax = new Vector2(copyBtnPos.X - (6f * scale), cardMax.Y);
-        drawList.PushClipRect(cardMin + new Vector2(barW + (6f * scale), 0f), textClipMax, true);
+        // 绘制置顶/置底图标、友好仓库名与数量徽标
+        var textClipMax = new Vector2(cardMax.X - rightBtnsTotalW - (4f * scale), cardMax.Y);
+        drawList.PushClipRect(new Vector2(arrowEndX, cardMin.Y), textClipMax, true);
 
         var textCenterY = cardMin.Y + ((cardHeight - ImGui.GetTextLineHeight()) * 0.5f);
-        var x = cardMin.X + barW + (8f * scale);
-
-        using (ImRaii.PushFont(InterfaceManager.IconFont))
-        {
-            var chevron = (isCollapsed ? FontAwesomeIcon.ChevronRight : FontAwesomeIcon.ChevronDown).ToIconString();
-            drawList.AddText(new Vector2(x, textCenterY), barColorU32, chevron);
-            x += ImGui.CalcTextSize(chevron).X + (6f * scale);
-        }
+        var x = arrowEndX + (2f * scale);
 
         if (statusDto?.PinMode == RepoPinMode.Top)
         {
@@ -485,9 +552,9 @@ internal sealed class PluginListView
         var badgeSize = ImGui.CalcTextSize(badgeText);
         var badgePos = new Vector2(textClipMax.X - badgeSize.X - (4f * scale), textCenterY);
 
-        var urlClipMax = new Vector2(MathF.Max(x + 20f, badgePos.X - (10f * scale)), cardMax.Y);
-        drawList.PushClipRect(new Vector2(x, cardMin.Y), urlClipMax, true);
-        drawList.AddText(new Vector2(x, textCenterY), barColorU32, group.RepoUrl);
+        var nameClipMax = new Vector2(MathF.Max(x + 20f, badgePos.X - (10f * scale)), cardMax.Y);
+        drawList.PushClipRect(new Vector2(x, cardMin.Y), nameClipMax, true);
+        drawList.AddText(new Vector2(x, textCenterY), barColorU32, displayName);
         drawList.PopClipRect();
 
         if (badgePos.X > x + (30f * scale))
@@ -501,23 +568,22 @@ internal sealed class PluginListView
         // 推进光标到下一固定行位置
         ImGui.SetCursorScreenPos(new Vector2(rowMin.X, rowMax.Y));
         ImGui.Dummy(new Vector2(availWidth, 0f));
-
-        // 未使用参数的静态分析抑制：保留参数便于未来扩展
-        _ = allGroups;
     }
 
     private bool DrawPluginRow(
+        int rowIndex,
         PluginRowDto row,
         PluginOperationSnapshot? operation,
         bool isBusy,
         string? repoUrlForBar,
+        bool isGroupedByRepo,
         bool isSelected,
         bool showInstalledTag,
         float rowHeight,
         float scale,
         ImDrawListPtr drawList)
     {
-        using var id = ImRaii.PushId(row.PluginKey);
+        using var id = ImRaii.PushId($"{row.PluginKey}#{rowIndex}");
 
         var availWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         var rowMin = ImGui.GetCursorScreenPos();
@@ -584,7 +650,7 @@ internal sealed class PluginListView
             }
 
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"{repoUrlForBar}\n左键复制链接 · 右键打开仓库操作菜单");
+                ImGui.SetTooltip($"{repoUrlForBar}\n点击复制链接");
         }
 
         // 计算右侧操作区宽度（确保与中间文字不重叠）
@@ -608,7 +674,7 @@ internal sealed class PluginListView
         var midLeftX = iconPos.X + iconSizePx + (10f * scale);
         var midRightX = rightStartX - (8f * scale);
         if (midRightX > midLeftX + (16f * scale))
-            this.DrawRowMiddleText(row, showInstalledTag, midLeftX, midRightX, rowMin.Y, rowHeight, scale, drawList);
+            this.DrawRowMiddleText(row, showInstalledTag, isGroupedByRepo, midLeftX, midRightX, rowMin.Y, rowHeight, scale, drawList);
 
         // 绘制右侧高频操作区（进行中进度 / 失败重试 / 开关 / 打开 / 设置 / 更新 / 安装）
         if (rowMax.X - rightPad > rightStartX + (20f * scale))
@@ -628,7 +694,7 @@ internal sealed class PluginListView
         float scale)
     {
         if (operation != null && OperationBarView.IsActiveStage(operation.Stage))
-            return MathF.Min(195f * scale, rowContentWidth * 0.44f);
+            return MathF.Min(230f * scale, rowContentWidth * 0.48f);
 
         if (operation is { Stage: PluginOperationStage.Failed })
             return MathF.Min(205f * scale, rowContentWidth * 0.46f);
@@ -640,6 +706,8 @@ internal sealed class PluginListView
         if (row.IsInstalled)
         {
             var width = frameH * 1.55f; // ToggleButton
+            if (!row.IsToggleChecked && row.CanDelete)
+                width += style.ItemSpacing.X + iconBtnW;
             if (row.IsLoaded && row.HasMainUi)
                 width += style.ItemSpacing.X + iconBtnW;
             if (row.IsLoaded && row.HasConfigUi)
@@ -648,6 +716,13 @@ internal sealed class PluginListView
                 width += style.ItemSpacing.X + (56f * scale);
 
             return MathF.Min(width + (4f * scale), rowContentWidth * 0.48f);
+        }
+
+        if (!string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
+        {
+            const string conflictText = "他源已装";
+            var conflictW = ImGui.CalcTextSize(conflictText).X + (style.FramePadding.X * 2f) + (6f * scale);
+            return MathF.Min(conflictW, MathF.Min(110f * scale, rowContentWidth * 0.36f));
         }
 
         var installText = $"安装 v{row.VersionText}";
@@ -718,6 +793,7 @@ internal sealed class PluginListView
     private void DrawRowMiddleText(
         PluginRowDto row,
         bool showInstalledTag,
+        bool isGroupedByRepo,
         float leftX,
         float rightX,
         float rowTopY,
@@ -726,10 +802,11 @@ internal sealed class PluginListView
         ImDrawListPtr drawList)
     {
         var lineH = ImGui.GetTextLineHeight();
-        var lineGap = 4f * scale;
-        var totalTextH = (lineH * 2f) + lineGap;
-        var line1Y = rowTopY + ((rowHeight - totalTextH) * 0.5f);
+        var lineGap = 2f * scale;
+        var totalTextH = (lineH * 3f) + (lineGap * 2f);
+        var line1Y = rowTopY + MathF.Max(4f * scale, (rowHeight - totalTextH) * 0.5f);
         var line2Y = line1Y + lineH + lineGap;
+        var line3Y = line2Y + lineH + lineGap;
 
         var clipMin = new Vector2(leftX, rowTopY);
         var clipMax = new Vector2(rightX, rowTopY + rowHeight);
@@ -765,37 +842,169 @@ internal sealed class PluginListView
         if (showInstalledTag && row.IsInstalled)
             x = DrawTag(drawList, "已安装", ImGuiColors.HealerGreen, x, line1Y, scale, rightX);
 
+        if (!row.IsInstalled && !string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
+            x = DrawTag(drawList, "其他源已安装", ImGuiColors.DalamudGrey2, x, line1Y, scale, rightX);
+
+        if (row.IsIncompatible)
+            x = DrawTag(drawList, "不兼容", ImGuiColors.ErrorForeground, x, line1Y, scale, rightX);
+        else if (row.IsOutdated)
+            x = DrawTag(drawList, "过时", ImGuiColors.ErrorForeground, x, line1Y, scale, rightX);
+
         if (row.IsNew && !row.IsInstalled)
             x = DrawTag(drawList, "新插件", ImGuiColors.TankBlue, x, line1Y, scale, rightX);
 
         if (row.ScheduledForDeletion)
-            x = DrawTag(drawList, "计划删除", ImGuiColors.WarningForeground, x, line1Y, scale, rightX);
+            DrawTag(drawList, "计划删除", ImGuiColors.WarningForeground, x, line1Y, scale, rightX);
 
-        if (row.IsIncompatible)
-            DrawTag(drawList, "不兼容", ImGuiColors.ErrorForeground, x, line1Y, scale, rightX);
+        // 第二/三行：警告优先，否则按「版本号 · [来自 仓库（仅平铺）] · 作者 · 简介」最多两行自动换行
+        var hasWarning = !string.IsNullOrEmpty(row.WarningText);
+        var bodyText = hasWarning ? CollapseWhitespace(row.WarningText!) : BuildSummaryLine(row, isGroupedByRepo);
+        var bodyColor = ImGui.GetColorU32(hasWarning ? ImGuiColors.ErrorForeground : ImGuiColors.DalamudGrey2);
+        var fullLineWidth = MathF.Max(1f, rightX - leftX);
 
-        // 第二行：警告文案优先，否则显示作者 + 首行简介
-        if (!string.IsNullOrEmpty(row.WarningText))
+        if (!string.IsNullOrEmpty(bodyText))
         {
-            var warningLine = PluginInstallerFormatting.ExtractFirstLine(row.WarningText, 140);
-            drawList.AddText(new Vector2(leftX, line2Y), ImGui.GetColorU32(ImGuiColors.ErrorForeground), warningLine);
-        }
-        else
-        {
-            var summary = BuildSummaryLine(row);
-            drawList.AddText(new Vector2(leftX, line2Y), ImGui.GetColorU32(ImGuiColors.DalamudGrey2), summary);
+            var (line2Text, line3Text) = SplitTwoLines(bodyText, fullLineWidth);
+            if (!string.IsNullOrEmpty(line2Text))
+                drawList.AddText(new Vector2(leftX, line2Y), bodyColor, line2Text);
+            if (!string.IsNullOrEmpty(line3Text))
+                drawList.AddText(new Vector2(leftX, line3Y), bodyColor, line3Text);
         }
 
         drawList.PopClipRect();
 
-        // 若第二行是警告且鼠标悬停在第二行文本区域，展示完整警告内容
-        if (!string.IsNullOrEmpty(row.WarningText))
+        // 若正显示警告且鼠标悬停在第二/三行文本区域，展示完整警告内容
+        if (hasWarning)
         {
             var mousePos = ImGui.GetMousePos();
-            if (ImGui.IsItemHovered() && mousePos.Y >= line2Y && mousePos.Y <= line2Y + lineH)
+            if (ImGui.IsItemHovered() && mousePos.Y >= line2Y && mousePos.Y <= line3Y + lineH)
                 ImGui.SetTooltip(row.WarningText);
         }
     }
+
+    private static string CollapseWhitespace(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        var pendingSpace = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            if (char.IsWhiteSpace(ch))
+            {
+                if (sb.Length > 0)
+                    pendingSpace = true;
+            }
+            else
+            {
+                if (pendingSpace)
+                {
+                    sb.Append(' ');
+                    pendingSpace = false;
+                }
+
+                sb.Append(ch);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static (string Line1, string Line2) SplitTwoLines(string text, float maxWidth)
+    {
+        if (string.IsNullOrEmpty(text))
+            return (string.Empty, string.Empty);
+
+        if (ImGui.CalcTextSize(text).X <= maxWidth)
+            return (text, string.Empty);
+
+        var fit1 = FindMaxFitLength(text, maxWidth, ensureAtLeastOneCodePoint: true);
+        var split1 = fit1;
+
+        // 英文单词尽量在末尾合理范围内的空格处断行；CJK 按字符断行
+        if (fit1 > 0 && fit1 < text.Length &&
+            !char.IsWhiteSpace(text[fit1]) &&
+            !char.IsWhiteSpace(text[fit1 - 1]) &&
+            !IsCjkChar(text[fit1]) &&
+            !IsCjkChar(text[fit1 - 1]))
+        {
+            var minBreak = Math.Max(1, fit1 / 2);
+            for (var i = fit1 - 1; i >= minBreak; i--)
+            {
+                if (char.IsWhiteSpace(text[i]))
+                {
+                    split1 = i;
+                    break;
+                }
+            }
+        }
+
+        var line1 = text[..split1].TrimEnd();
+        var rest = text[split1..].TrimStart();
+        if (rest.Length == 0)
+            return (line1, string.Empty);
+
+        var line2 = TruncateToFitWithEllipsis(rest, maxWidth);
+        return (line1, line2);
+    }
+
+    private static string TruncateToFitWithEllipsis(string text, float maxWidth)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 0f)
+            return string.Empty;
+
+        if (ImGui.CalcTextSize(text).X <= maxWidth)
+            return text;
+
+        const string ellipsis = "…";
+        var ellipsisWidth = ImGui.CalcTextSize(ellipsis).X;
+        var availWidth = maxWidth - ellipsisWidth;
+        if (availWidth <= 0f)
+            return ellipsis;
+
+        var fit = FindMaxFitLength(text, availWidth, ensureAtLeastOneCodePoint: false);
+        return fit <= 0 ? ellipsis : $"{text[..fit].TrimEnd()}{ellipsis}";
+    }
+
+    private static int FindMaxFitLength(string text, float maxWidth, bool ensureAtLeastOneCodePoint)
+    {
+        if (text.Length == 0 || maxWidth <= 0f)
+            return 0;
+
+        var low = 0;
+        var high = text.Length;
+        var best = 0;
+
+        while (low <= high)
+        {
+            var mid = (low + high) / 2;
+            var candidateWidth = mid == 0 ? 0f : ImGui.CalcTextSize(text[..mid]).X;
+            if (candidateWidth <= maxWidth)
+            {
+                best = mid;
+                low = mid + 1;
+            }
+            else
+            {
+                high = mid - 1;
+            }
+        }
+
+        if (best > 0 && best < text.Length && char.IsLowSurrogate(text[best]))
+            best--;
+
+        if (ensureAtLeastOneCodePoint && best == 0 && text.Length > 0)
+            best = char.IsHighSurrogate(text[0]) && text.Length > 1 ? 2 : 1;
+
+        return best;
+    }
+
+    private static bool IsCjkChar(char c) =>
+        c is (>= '\u2E80' and <= '\u9FFF')
+          or (>= '\u3000' and <= '\u303F')
+          or (>= '\u3040' and <= '\u30FF')
+          or (>= '\uAC00' and <= '\uD7AF')
+          or (>= '\uF900' and <= '\uFAFF')
+          or (>= '\uFF00' and <= '\uFFEF');
 
     private static float DrawSmallIconBadge(
         ImDrawListPtr drawList,
@@ -836,19 +1045,64 @@ internal sealed class PluginListView
         return x + tagW + (4f * scale);
     }
 
-    private static string BuildSummaryLine(PluginRowDto row)
+    private static string FormatCompactRowProgressText(PluginOperationSnapshot operation, float maxWidth)
     {
+        if (operation.Stage == PluginOperationStage.Downloading && operation.Download is { } progress)
+        {
+            var received = PluginInstallerFormatting.FormatBytes(progress.BytesReceived);
+            var rate = PluginInstallerFormatting.FormatTransferRate(progress.BytesPerSecond);
+            var sizePart = progress.TotalBytes is > 0
+                ? $"{received}/{PluginInstallerFormatting.FormatBytes(progress.TotalBytes.Value)}"
+                : received;
+
+            var withRate = rate.Length > 0 ? $"{sizePart} · {rate}" : sizePart;
+            if (ImGui.CalcTextSize(withRate).X <= maxWidth)
+                return withRate;
+
+            if (rate.Length > 0 && ImGui.CalcTextSize(sizePart).X <= maxWidth)
+                return sizePart;
+
+            return TruncateToFitWithEllipsis(sizePart, maxWidth);
+        }
+
+        var text = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
+        return TruncateToFitWithEllipsis(text, maxWidth);
+    }
+
+    private static string BuildSummaryLine(PluginRowDto row, bool isGroupedByRepo)
+    {
+        var parts = new List<string>(4);
+
+        if (!string.IsNullOrWhiteSpace(row.VersionText))
+            parts.Add($"v{row.VersionText}");
+
+        if (!isGroupedByRepo)
+        {
+            if (row.IsDev)
+            {
+                parts.Add("本地插件");
+            }
+            else
+            {
+                var repoName = !string.IsNullOrEmpty(row.RepoDisplayName)
+                    ? row.RepoDisplayName
+                    : PluginInstallerFormatting.FormatRepoDisplayName(row.RepoUrl);
+                if (!string.IsNullOrWhiteSpace(repoName))
+                    parts.Add($"来自 {repoName}");
+            }
+        }
+
         var author = string.IsNullOrWhiteSpace(row.Author) ? "未知作者" : row.Author;
         if (!string.IsNullOrWhiteSpace(row.DevNickname))
             author = $"{author}（{row.DevNickname}）";
+        parts.Add(author);
 
         if (!string.IsNullOrWhiteSpace(row.PunchlineFirstLine))
-            return $"{author} · {row.PunchlineFirstLine}";
+            parts.Add(row.PunchlineFirstLine);
+        else if (!row.IsDev && row.DownloadCount > 0)
+            parts.Add($"{row.DownloadCount:N0} 次下载");
 
-        if (!row.IsDev && row.DownloadCount > 0)
-            return $"{author} · {row.DownloadCount:N0} 次下载";
-
-        return author;
+        return string.Join(" · ", parts);
     }
 
     private void DrawRowRightActions(
@@ -869,29 +1123,36 @@ internal sealed class PluginListView
         // 活跃操作：行内迷你进度条 + 真实进度文案 + 取消按钮
         if (operation != null && OperationBarView.IsActiveStage(operation.Stage))
         {
-            var barH = 18f * scale;
+            var barH = 16f * scale;
             var textH = ImGui.GetTextLineHeight();
-            var topY = rowTopY + ((rowHeight - (barH + textH + (2f * scale))) * 0.5f);
-            var cancelW = operation.CanCancel ? ImGui.GetFrameHeight() : 0f;
+            var topRowH = MathF.Max(barH, frameH);
+            var totalH = topRowH + textH + (2f * scale);
+            var topY = rowTopY + ((rowHeight - totalH) * 0.5f);
+            var cancelW = operation.CanCancel ? frameH : 0f;
             var barW = MathF.Max(48f * scale, availW - cancelW - (cancelW > 0f ? style.ItemSpacing.X : 0f));
 
-            ImGui.SetCursorScreenPos(new Vector2(startX, topY));
-            var progressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
+            ImGui.SetCursorScreenPos(new Vector2(startX, topY + ((topRowH - barH) * 0.5f)));
             OperationBarView.DrawOperationProgressBar(operation, new Vector2(barW, barH));
 
             if (operation.CanCancel)
             {
-                ImGui.SetCursorScreenPos(new Vector2(startX + barW + style.ItemSpacing.X, topY + ((barH - frameH) * 0.5f)));
-                if (ImGuiComponents.IconButton("##cancel_op", FontAwesomeIcon.Times))
+                var cancelSize = frameH / scale;
+                ImGui.SetCursorScreenPos(new Vector2(startX + barW + style.ItemSpacing.X, topY + ((topRowH - frameH) * 0.5f)));
+                if (ImGuiComponents.IconButton("##cancel_op", FontAwesomeIcon.Times, new Vector2(cancelSize, cancelSize)))
                     this.backend.CancelOperation(operation.OperationId);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("取消操作");
             }
 
-            ImGui.SetCursorScreenPos(new Vector2(startX, topY + barH + (2f * scale)));
-            ImGui.PushClipRect(new Vector2(startX, topY + barH), new Vector2(endX, rowTopY + rowHeight), true);
-            ImGui.TextColored(ImGuiColors.DalamudGrey2, progressText);
+            var textY = topY + topRowH + (2f * scale);
+            var fullProgressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
+            var compactProgressText = FormatCompactRowProgressText(operation, availW);
+            ImGui.SetCursorScreenPos(new Vector2(startX, textY));
+            ImGui.PushClipRect(new Vector2(startX, textY), new Vector2(endX, rowTopY + rowHeight), true);
+            ImGui.TextColored(ImGuiColors.DalamudGrey2, compactProgressText);
             ImGui.PopClipRect();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(fullProgressText);
             return;
         }
 
@@ -940,8 +1201,8 @@ internal sealed class PluginListView
                 {
                     var reason = isBusy
                         ? "操作进行中，请稍候"
-                        : !string.IsNullOrEmpty(row.ProfileDisabledReason)
-                            ? row.ProfileDisabledReason
+                        : !string.IsNullOrEmpty(row.ToggleDisabledReason)
+                            ? row.ToggleDisabledReason
                             : !string.IsNullOrEmpty(row.WarningText)
                                 ? row.WarningText
                                 : "当前无法切换此插件状态";
@@ -950,19 +1211,46 @@ internal sealed class PluginListView
             }
             else if (ImGuiComponents.ToggleButton("##row_toggle", ref isEnabled))
             {
-                if (isEnabled && row.CanUpdate && !row.IsDev)
-                {
-                    this.modalsView.ShowUpdateBeforeEnableModal(row.PluginKey, row.DisplayName);
-                }
-                else
-                {
-                    var cmd = this.backend.SubmitSetEnabled(row.PluginKey, isEnabled);
-                    if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
-                        this.modalsView.ShowError(cmd.ErrorMessage);
-                }
+                var cmd = this.backend.SubmitSetEnabled(row.PluginKey, isEnabled);
+                if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                    this.modalsView.ShowError(cmd.ErrorMessage);
             }
 
             var btnW = frameH + (style.FramePadding.X * 2f * 0.5f);
+
+            // 已关闭插件外显删除/取消计划删除按钮
+            if (!row.IsToggleChecked && row.CanDelete)
+            {
+                cursorX -= style.ItemSpacing.X + btnW;
+                if (cursorX >= startX)
+                {
+                    ImGui.SetCursorScreenPos(new Vector2(cursorX, centerY));
+                    using (ImRaii.Disabled(isBusy))
+                    using (ImRaii.PushColor(ImGuiCol.Text, row.ScheduledForDeletion ? ImGuiColors.WarningForeground : null))
+                    {
+                        if (ImGuiComponents.IconButton("##row_delete", FontAwesomeIcon.TrashAlt))
+                        {
+                            var cmd = this.backend.SubmitUninstall(row.PluginKey);
+                            if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                                this.modalsView.ShowError(cmd.ErrorMessage);
+                        }
+                    }
+
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    {
+                        var tip = isBusy
+                            ? "操作进行中，请稍候"
+                            : row.IsDev
+                                ? "移除本地插件"
+                                : row.ScheduledForDeletion
+                                    ? "取消计划删除"
+                                    : row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed
+                                        ? "删除插件"
+                                        : "下次重启时删除";
+                        ImGui.SetTooltip(tip);
+                    }
+                }
+            }
 
             // 设置按钮
             if (row.IsLoaded && row.HasConfigUi)
@@ -1020,7 +1308,21 @@ internal sealed class PluginListView
             return;
         }
 
-        // 未安装插件：[安装] 按钮
+        // 未安装插件：跨源同名冲突提示或 [安装] 按钮
+        if (!string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
+        {
+            const string conflictLabel = "他源已装";
+            var conflictW = MathF.Min(availW, ImGui.CalcTextSize(conflictLabel).X + (style.FramePadding.X * 2f));
+            var conflictX = MathF.Max(startX, endX - conflictW);
+            ImGui.SetCursorScreenPos(new Vector2(conflictX, centerY));
+            using (ImRaii.Disabled())
+                ImGui.Button(conflictLabel, new Vector2(conflictW, frameH));
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip($"已从 {row.InstalledFromOtherRepoName} 安装，卸载后可切换来源");
+            return;
+        }
+
         var installLabel = $"安装 v{row.VersionText}";
         var installW = ImGui.CalcTextSize(installLabel).X + (style.FramePadding.X * 2f);
         if (installW > availW)
@@ -1042,7 +1344,8 @@ internal sealed class PluginListView
             }
         }
 
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+        if ((isBusy || !row.CanInstall || installLabel == "安装") &&
+            ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             ImGui.SetTooltip(isBusy
                 ? "操作进行中，请稍候"
@@ -1081,6 +1384,12 @@ internal sealed class PluginListView
             if (ImGui.MenuItem(row.IsHidden ? "取消隐藏" : "隐藏"))
                 this.backend.SetPluginHidden(row.PluginKey, !row.IsHidden);
 
+            ImGui.Separator();
+
+            this.DrawCopyPluginInfoMenuItem(row.PluginKey);
+
+            ImGui.Separator();
+
             if (ImGui.MenuItem("重置数据"))
                 this.modalsView.ShowResetConfigModal(row.PluginKey, row.DisplayName);
 
@@ -1090,7 +1399,7 @@ internal sealed class PluginListView
         // 已安装插件右键菜单（不调用 GetPluginDetail 以免覆写右侧详情单槽缓存）
         if (this.configuration.DoPluginTest && !row.IsDev)
         {
-            var optIn = this.configuration.PluginTestingOptIns?.Exists(x => x.InternalName == row.InternalName) ?? row.IsTesting;
+            var optIn = row.IsTestingOptIn;
             using (ImRaii.Disabled(row.IsTestingExclusive))
             {
                 if (ImGui.MenuItem("接收测试版", optIn))
@@ -1115,6 +1424,10 @@ internal sealed class PluginListView
 
         ImGui.Separator();
 
+        this.DrawCopyPluginInfoMenuItem(row.PluginKey);
+
+        ImGui.Separator();
+
         if (this.configuration.DevMode == true && ImGui.MenuItem("打开插件文件夹"))
             this.backend.OpenPluginFolder(row.PluginKey, "plugin");
 
@@ -1130,10 +1443,21 @@ internal sealed class PluginListView
             this.modalsView.ShowResetConfigModal(row.PluginKey, row.DisplayName, row.IsTesting);
     }
 
+    private void DrawCopyPluginInfoMenuItem(string pluginKey)
+    {
+        if (ImGui.MenuItem("复制插件信息"))
+        {
+            var info = this.backend.BuildPluginInfoText(pluginKey);
+            if (!string.IsNullOrEmpty(info))
+                InstallerClipboard.Copy(info, "插件信息");
+        }
+    }
+
     private void DrawRepoContextMenuPopup(
         IReadOnlyList<RepoGroupDto>? repoGroups,
         IReadOnlyList<RepoStatusDto> repos,
-        bool safeMode)
+        bool safeMode,
+        Action? onOpenRepositoriesRequested)
     {
         const string popupId = "##XlInstallerRepoCtxPopup";
 
@@ -1150,7 +1474,7 @@ internal sealed class PluginListView
         var repoUrl = this.activeRepoMenuUrl;
         var isCollapsed = this.collapsedRepoGroups.Contains(repoUrl);
 
-        if (ImGui.MenuItem(isCollapsed ? "展开该来源" : "折叠该来源的全部插件"))
+        if (ImGui.MenuItem(isCollapsed ? "展开分组" : "折叠分组"))
         {
             if (!this.collapsedRepoGroups.Remove(repoUrl))
                 this.collapsedRepoGroups.Add(repoUrl);
@@ -1190,11 +1514,26 @@ internal sealed class PluginListView
                 }
             }
 
-            if (ImGui.MenuItem(pinMode == RepoPinMode.Top ? "取消置顶该插件库" : "置顶该插件库"))
+            if (ImGui.MenuItem(repoRefreshing ? "正在刷新该仓库……" : "刷新该仓库", false, !repoRefreshing))
+                this.backend.RefreshSingleRepo(repoUrl);
+
+            if (onOpenRepositoriesRequested != null && ImGui.MenuItem("管理仓库"))
+                onOpenRepositoriesRequested();
+
+            ImGui.Separator();
+
+            if (ImGui.MenuItem(pinMode == RepoPinMode.Top ? "取消置顶" : "置顶仓库"))
                 this.backend.SetRepoPin(repoUrl, pinMode == RepoPinMode.Top ? RepoPinMode.None : RepoPinMode.Top);
 
-            if (ImGui.MenuItem(pinMode == RepoPinMode.Bottom ? "取消置底该插件库" : "置底该插件库"))
+            if (ImGui.MenuItem(pinMode == RepoPinMode.Bottom ? "取消置底" : "置底仓库"))
                 this.backend.SetRepoPin(repoUrl, pinMode == RepoPinMode.Bottom ? RepoPinMode.None : RepoPinMode.Bottom);
+
+            ImGui.Separator();
+        }
+        else if (onOpenRepositoriesRequested != null)
+        {
+            if (ImGui.MenuItem("管理仓库"))
+                onOpenRepositoriesRequested();
 
             ImGui.Separator();
         }

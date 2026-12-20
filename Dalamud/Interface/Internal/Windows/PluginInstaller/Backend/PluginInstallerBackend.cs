@@ -44,6 +44,7 @@ internal sealed class PluginInstallerBackend : IDisposable
     private bool disposed;
     private bool dalamudUpdateCheckStarted;
     private bool changelogLoadingStarted;
+    private int checkingUpdatesAll;
     private string? staleDalamudNewVersion;
 
     /// <summary>
@@ -100,6 +101,11 @@ internal sealed class PluginInstallerBackend : IDisposable
     /// Gets the plugin operation tracker if <see cref="PluginManager"/> is available.
     /// </summary>
     public PluginOperationTracker? OperationTracker => this.GetPluginManager()?.OperationTracker;
+
+    /// <summary>
+    /// Gets a value indicating whether an all-plugin update check refresh is currently in progress.
+    /// </summary>
+    public bool IsCheckingUpdatesAll => Volatile.Read(ref this.checkingUpdatesAll) != 0;
 
     /// <summary>
     /// Gets the newer Dalamud version discovered on the active track, if any.
@@ -263,6 +269,73 @@ internal sealed class PluginInstallerBackend : IDisposable
                 this.configuration,
                 this.recentUpdateResults);
         }
+    }
+
+    /// <summary>
+    /// 构建指定插件的多行基础信息文本，用于列表或详情快捷复制（不修改详情单槽缓存）。
+    /// </summary>
+    /// <param name="pluginKey">插件唯一键。</param>
+    /// <returns>格式化后的插件信息文本，未找到时返回 <see langword="null"/>。</returns>
+    public string? BuildPluginInfoText(string pluginKey)
+    {
+        if (string.IsNullOrEmpty(pluginKey))
+            return null;
+
+        var pm = this.GetPluginManager();
+        if (pm == null)
+            return null;
+
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            if (currentCatalog.InstalledByKey.TryGetValue(pluginKey, out var plugin))
+            {
+                var update = plugin.IsDev ? null : currentCatalog.UpdatesByPlugin.GetValueOrDefault(plugin);
+                var channelLabel = plugin.IsDev
+                    ? "本地插件"
+                    : plugin.IsTesting
+                        ? "测试版"
+                        : "正式版";
+                var sourceDisplay = plugin.IsDev
+                    ? "本地插件"
+                    : PluginInstallerFormatting.FormatRepoDisplayName(plugin.Manifest.InstalledFromUrl);
+                var sourceUrlOrPath = plugin.IsDev
+                    ? plugin.DllFile.FullName
+                    : plugin.Manifest.InstalledFromUrl;
+
+                return PluginInstallerFormatting.FormatPluginCopyInfo(
+                    plugin.Manifest.Name,
+                    plugin.InternalName,
+                    plugin.EffectiveVersion.ToString(),
+                    update?.EffectiveVersion.ToString(),
+                    channelLabel,
+                    sourceDisplay,
+                    sourceUrlOrPath,
+                    plugin.Manifest.DalamudApiLevel);
+            }
+
+            if (currentCatalog.AvailableByKey.TryGetValue(pluginKey, out var manifest))
+            {
+                var repoUrl = manifest.SourceRepo.PluginMasterUrl;
+                var useTesting = PluginCapabilities.GetDefaultUseTesting(manifest, pm);
+                var version = useTesting ? manifest.TestingAssemblyVersion : manifest.AssemblyVersion;
+                var versionText = version?.ToString() ?? string.Empty;
+                var channelLabel = useTesting ? "测试版" : "正式版";
+                var apiLevel = (useTesting ? manifest.TestingDalamudApiLevel : null) ?? manifest.DalamudApiLevel;
+
+                return PluginInstallerFormatting.FormatPluginCopyInfo(
+                    manifest.Name,
+                    manifest.InternalName,
+                    versionText,
+                    availableUpdateVersion: null,
+                    channelLabel,
+                    PluginInstallerFormatting.FormatRepoDisplayName(repoUrl),
+                    repoUrl,
+                    apiLevel);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -500,6 +573,7 @@ internal sealed class PluginInstallerBackend : IDisposable
 
         RemotePluginManifest? manifest;
         PluginCapabilities caps;
+        string? conflictingRepoUrl;
         using (this.stateLock.EnterScope())
         {
             var currentCatalog = this.EnsureCatalogLocked(pm);
@@ -510,7 +584,14 @@ internal sealed class PluginInstallerBackend : IDisposable
             if (currentCatalog.IsRepoRefreshing(repoUrl))
                 return FailPrecondition("该仓库正在刷新，请稍候");
 
+            conflictingRepoUrl = PluginCapabilities.FindConflictingInstalledRepoUrl(currentCatalog, manifest);
             caps = PluginCapabilities.ForAvailable(currentCatalog, manifest, pm, useTesting);
+        }
+
+        if (conflictingRepoUrl != null)
+        {
+            var sourceName = PluginInstallerFormatting.FormatRepoDisplayName(conflictingRepoUrl);
+            return FailPrecondition($"已从“{sourceName}”安装同名插件，请先卸载后再从其他仓库安装");
         }
 
         if (!caps.CanInstall)
@@ -524,7 +605,16 @@ internal sealed class PluginInstallerBackend : IDisposable
     /// </summary>
     /// <param name="pluginKey">插件键。</param>
     /// <returns>命令提交结果。</returns>
-    public CommandResult SubmitUpdate(string pluginKey)
+    public CommandResult SubmitUpdate(string pluginKey) => this.SubmitUpdateCore(pluginKey, enableAfterUpdate: false);
+
+    /// <summary>
+    /// 提交单个已安装插件的更新任务，并在更新成功后自动启用该插件。
+    /// </summary>
+    /// <param name="pluginKey">插件键。</param>
+    /// <returns>命令提交结果。</returns>
+    public CommandResult SubmitUpdateAndEnable(string pluginKey) => this.SubmitUpdateCore(pluginKey, enableAfterUpdate: true);
+
+    private CommandResult SubmitUpdateCore(string pluginKey, bool enableAfterUpdate)
     {
         var pm = this.GetPluginManager();
         if (pm == null)
@@ -563,7 +653,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                 null,
                 _ =>
                 {
-                    var retryResult = this.SubmitUpdate(pluginKey);
+                    var retryResult = this.SubmitUpdateCore(pluginKey, enableAfterUpdate);
                     if (!retryResult.Success && !string.IsNullOrEmpty(retryResult.ErrorMessage))
                         Notify($"重试更新失败：{retryResult.ErrorMessage}", "更新失败", NotificationType.Error);
 
@@ -576,14 +666,19 @@ internal sealed class PluginInstallerBackend : IDisposable
 
         var opHandle = handle!;
         var operationId = opHandle.OperationId;
-
         _ = Task.Run(async () =>
         {
             using (opHandle)
             {
                 try
                 {
-                    var result = await pm.UpdateSinglePluginAsync(update, true, false, opHandle, opHandle.Token)
+                    var result = await pm.UpdateSinglePluginAsync(
+                                         update,
+                                         true,
+                                         false,
+                                         opHandle,
+                                         opHandle.Token,
+                                         enableAfterUpdate)
                                          .ConfigureAwait(false);
 
                     using (this.stateLock.EnterScope())
@@ -609,7 +704,20 @@ internal sealed class PluginInstallerBackend : IDisposable
                     }
 
                     if (result.Status == PluginUpdateStatus.StatusKind.Success)
-                        Notify($"已更新“{plugin.Name}”。", "插件已更新", NotificationType.Success);
+                    {
+                        if (result.EnableAfterUpdateFailed)
+                        {
+                            Notify($"已更新“{plugin.Name}”，但启用失败。", "启用失败", NotificationType.Warning);
+                        }
+                        else if (result.EnabledAfterUpdate)
+                        {
+                            Notify($"已更新并启用“{plugin.Name}”。", "插件已更新并启用", NotificationType.Success);
+                        }
+                        else
+                        {
+                            Notify($"已更新“{plugin.Name}”。", "插件已更新", NotificationType.Success);
+                        }
+                    }
                     else if (result.Status == PluginUpdateStatus.StatusKind.AlreadyUpToDate)
                         Notify($"“{plugin.Name}”已是最新版本。", "无需更新", NotificationType.Info);
                     else if (result.Status == PluginUpdateStatus.StatusKind.Canceled)
@@ -652,7 +760,7 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 提交全部可更新插件的批量更新任务（跳过正在刷新的仓库）。
+    /// 提交全部可更新插件的批量更新任务；若当前无就绪更新，则先定向刷新已安装插件所属仓库后再检查并更新。
     /// </summary>
     /// <param name="includeDisabled">是否包含已禁用插件。</param>
     /// <returns>命令提交结果。</returns>
@@ -667,30 +775,88 @@ internal sealed class PluginInstallerBackend : IDisposable
 
         var prof = this.GetProfileManager();
         List<AvailablePluginUpdate> toUpdate;
-        var hasEligibleButRefreshing = false;
         using (this.stateLock.EnterScope())
         {
             var currentCatalog = this.EnsureCatalogLocked(pm);
-            var eligible = currentCatalog.Updatable
-                                         .Where(u => PluginCapabilities.IsEligibleForBatchUpdate(u, prof, includeDisabled))
-                                         .ToList();
-
-            toUpdate = eligible
-                       .Where(u => PluginCapabilities.IsReadyForBatchUpdate(currentCatalog, u, pm, prof, includeDisabled))
-                       .ToList();
-            hasEligibleButRefreshing = eligible.Count > 0 && toUpdate.Count == 0;
+            toUpdate = currentCatalog.Updatable
+                                     .Where(u => PluginCapabilities.IsEligibleForBatchUpdate(u, prof, includeDisabled))
+                                     .Where(u => PluginCapabilities.IsReadyForBatchUpdate(currentCatalog, u, pm, prof, includeDisabled))
+                                     .ToList();
         }
 
-        if (hasEligibleButRefreshing)
-            return FailPrecondition("所属仓库正在刷新，请稍候");
-
-        if (toUpdate.Count == 0)
+        if (toUpdate.Count > 0)
         {
-            Notify("未找到任何更新", "未找到更新", NotificationType.Info);
+            this.RunBatchUpdate(pm, toUpdate, printChatLog: true);
             return new CommandResult(true);
         }
 
-        this.RunBatchUpdate(pm, toUpdate, printChatLog: true);
+        if (Interlocked.CompareExchange(ref this.checkingUpdatesAll, 1, 0) != 0)
+            return new CommandResult(true);
+
+        this.RaiseStateChanged();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var installedRepoUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var plugin in pm.InstalledPlugins)
+                {
+                    if (plugin.IsDev)
+                        continue;
+
+                    var url = plugin.Manifest.InstalledFromUrl;
+                    if (!string.IsNullOrWhiteSpace(url))
+                        installedRepoUrls.Add(url);
+                }
+
+                var targetRepos = new List<PluginRepository>();
+                foreach (var repo in pm.Repos)
+                {
+                    if (repo.IsEnabled && installedRepoUrls.Contains(repo.PluginMasterUrl))
+                        targetRepos.Add(repo);
+                }
+
+                if (targetRepos.Count > 0)
+                    await pm.ReloadReposAsync(targetRepos).ConfigureAwait(false);
+
+                List<AvailablePluginUpdate> readyUpdates;
+                using (this.stateLock.EnterScope())
+                {
+                    this.catalogDirty = true;
+                    this.catalogQuery.InvalidateAll();
+                    var refreshedCatalog = this.EnsureCatalogLocked(pm);
+                    var eligible = refreshedCatalog.Updatable
+                                                   .Where(u => PluginCapabilities.IsEligibleForBatchUpdate(u, prof, includeDisabled))
+                                                   .ToList();
+
+                    readyUpdates = eligible
+                                   .Where(u => PluginCapabilities.IsReadyForBatchUpdate(refreshedCatalog, u, pm, prof, includeDisabled))
+                                   .ToList();
+                }
+
+                if (readyUpdates.Count > 0)
+                {
+                    this.RunBatchUpdate(pm, readyUpdates, printChatLog: true);
+                }
+                else
+                {
+                    Notify("所有插件均已是最新版本", "检查更新", NotificationType.Info);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "检查并更新全部插件失败");
+                var (_, message) = PluginOperationTracker.ClassifyException(ex);
+                Notify($"检查更新失败：{message}", "检查更新", NotificationType.Error);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref this.checkingUpdatesAll, 0);
+                this.RaiseStateChanged();
+            }
+        });
+
         return new CommandResult(true);
     }
 
@@ -756,7 +922,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                     {
                         opHandle.MarkCompleted();
                         Notify(
-                            enabled ? $"已启用插件“{plugin.Manifest.Name}”。" : $"禁用了“{plugin.Manifest.Name}”。",
+                            enabled ? $"已启用“{plugin.Manifest.Name}”" : $"已禁用“{plugin.Manifest.Name}”",
                             enabled ? "插件已启用" : "插件已禁用",
                             NotificationType.Success);
                     }
@@ -798,6 +964,51 @@ internal sealed class PluginInstallerBackend : IDisposable
         if (plugin == null)
             return FailPrecondition("未找到指定插件");
 
+        if (plugin is LocalDevPlugin devPlugin)
+        {
+            if (devPlugin.State is PluginState.Loading or PluginState.Unloading)
+                return FailPrecondition("本地插件正在加载或卸载，请稍候");
+
+            var devLockKey = GetLockKey(devPlugin);
+            if (!pm.OperationTracker.TryBegin(
+                    devLockKey,
+                    pluginKey,
+                    devPlugin.Name,
+                    PluginOperationKind.Uninstall,
+                    null,
+                    null,
+                    out var devHandle))
+            {
+                return FailPrecondition("此插件正在操作中");
+            }
+
+            var devOpHandle = devHandle!;
+            _ = Task.Run(async () =>
+            {
+                using (devOpHandle)
+                {
+                    try
+                    {
+                        await pm.RemoveDevPluginAsync(devPlugin).ConfigureAwait(false);
+                        devOpHandle.MarkCompleted();
+                        this.MarkCatalogDirty();
+                        this.RaiseStateChanged();
+                        Notify($"已移除本地插件“{devPlugin.Name}”。", "已移除", NotificationType.Info);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "移除本地插件 {InternalName} 失败", devPlugin.InternalName);
+                        var (category, message) = PluginOperationTracker.ClassifyException(ex);
+                        devOpHandle.MarkFailed(category, message);
+                        this.RaiseStateChanged();
+                        Notify($"移除本地插件“{devPlugin.Name}”失败：{message}", "移除失败", NotificationType.Error);
+                    }
+                }
+            });
+
+            return new CommandResult(true, OperationId: devOpHandle.OperationId);
+        }
+
         if (plugin.State == PluginState.Loaded)
             return FailPrecondition("请先禁用此插件再删除");
 
@@ -818,12 +1029,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         {
             try
             {
-                if (plugin.IsDev)
-                {
-                    if (plugin.DllFile.Exists)
-                        plugin.DllFile.Delete();
-                }
-                else if (plugin.State is PluginState.Unloaded or PluginState.DependencyResolutionFailed)
+                if (plugin.State is PluginState.Unloaded or PluginState.DependencyResolutionFailed)
                 {
                     plugin.ScheduleDeletion(true);
                 }
@@ -1147,20 +1353,224 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 刷新单个插件仓库。
+    /// 获取仓库管理视图概览数据。
     /// </summary>
-    /// <param name="repoUrl">仓库地址。</param>
-    public void RefreshRepo(string repoUrl)
+    /// <returns>仓库管理概览 DTO。</returns>
+    public RepoManagementOverviewDto GetRepoManagementOverview()
     {
         var pm = this.GetPluginManager();
-        if (pm == null || string.IsNullOrWhiteSpace(repoUrl))
+        if (pm == null)
+            return new RepoManagementOverviewDto([], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+        var prof = this.GetProfileManager();
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            return PluginCatalogQuery.BuildRepoManagementOverview(currentCatalog, pm, prof, this.configuration);
+        }
+    }
+
+    /// <summary>
+    /// 添加新的插件仓库并同步。
+    /// </summary>
+    /// <param name="url">仓库地址。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult AddRepo(string url)
+    {
+        if (!TryValidateRepoUrl(url, out var normalizedUrl, out var error))
+            return FailPrecondition(error);
+
+        var exists = this.configuration.RepoList.Any(r =>
+            string.Equals(r.Url?.Trim(), normalizedUrl, StringComparison.OrdinalIgnoreCase));
+        if (exists)
+            return FailPrecondition("该仓库地址已存在");
+
+        this.configuration.RepoList.Add(new PluginRepoSettings
+        {
+            Url = normalizedUrl,
+            IsEnabled = true,
+        });
+        this.configuration.QueueSave();
+        this.MarkCatalogDirty();
+        this.RaiseStateChanged();
+        this.SyncReposAndNotify();
+        return new CommandResult(true);
+    }
+
+    /// <summary>
+    /// 修改指定插件仓库的地址并同步置顶/置底引用。
+    /// </summary>
+    /// <param name="oldUrl">原仓库地址。</param>
+    /// <param name="newUrl">新仓库地址。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult UpdateRepoUrl(string oldUrl, string newUrl)
+    {
+        if (!TryValidateRepoUrl(newUrl, out var normalizedNewUrl, out var error))
+            return FailPrecondition(error);
+
+        var trimmedOld = oldUrl?.Trim() ?? string.Empty;
+        if (trimmedOld.Length == 0)
+            return FailPrecondition("原仓库地址不能为空");
+
+        var target = this.configuration.RepoList.FirstOrDefault(r =>
+            string.Equals(r.Url?.Trim(), trimmedOld, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+            return FailPrecondition("未找到要修改的仓库");
+
+        if (!string.Equals(trimmedOld, normalizedNewUrl, StringComparison.OrdinalIgnoreCase) &&
+            this.configuration.RepoList.Any(r =>
+                !ReferenceEquals(r, target) &&
+                string.Equals(r.Url?.Trim(), normalizedNewUrl, StringComparison.OrdinalIgnoreCase)))
+        {
+            return FailPrecondition("目标仓库地址已存在");
+        }
+
+        target.Url = normalizedNewUrl;
+        ReplaceRepoUrlInList(this.configuration.PinnedRepoUrls, trimmedOld, normalizedNewUrl);
+        ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
+
+        this.configuration.QueueSave();
+        this.MarkCatalogDirty();
+        this.RaiseStateChanged();
+        this.SyncReposAndNotify();
+        return new CommandResult(true);
+    }
+
+    /// <summary>
+    /// 移除指定插件仓库并清理置顶/置底引用。
+    /// </summary>
+    /// <param name="url">仓库地址。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult RemoveRepo(string url)
+    {
+        var trimmed = url?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return FailPrecondition("仓库地址不能为空");
+
+        var removedCount = this.configuration.RepoList.RemoveAll(r =>
+            string.Equals(r.Url?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+        if (removedCount == 0)
+            return FailPrecondition("未找到要移除的仓库");
+
+        RemoveRepoUrlFromList(this.configuration.PinnedRepoUrls, trimmed);
+        RemoveRepoUrlFromList(this.configuration.BottomPinnedRepoUrls, trimmed);
+
+        this.configuration.QueueSave();
+        this.MarkCatalogDirty();
+        this.RaiseStateChanged();
+        this.SyncReposAndNotify();
+        return new CommandResult(true);
+    }
+
+    /// <summary>
+    /// 启用或禁用指定插件仓库。
+    /// </summary>
+    /// <param name="url">仓库地址。</param>
+    /// <param name="enabled">目标启用状态。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult SetRepoEnabled(string url, bool enabled)
+    {
+        var trimmed = url?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return FailPrecondition("仓库地址不能为空");
+
+        var target = this.configuration.RepoList.FirstOrDefault(r =>
+            string.Equals(r.Url?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+        if (target == null)
+            return FailPrecondition("未找到指定仓库");
+
+        if (target.IsEnabled == enabled)
+            return new CommandResult(true);
+
+        target.IsEnabled = enabled;
+        this.configuration.QueueSave();
+        this.MarkCatalogDirty();
+        this.RaiseStateChanged();
+        this.SyncReposAndNotify();
+        return new CommandResult(true);
+    }
+
+    /// <summary>
+    /// 补回缺失的预置插件仓库并触发增量同步。
+    /// </summary>
+    /// <returns>实际新增的预置仓库数量。</returns>
+    public int RestoreMissingPresetRepos()
+    {
+        var existing = this.configuration.RepoList
+                           .Select(r => r.Url?.Trim() ?? string.Empty)
+                           .Where(u => u.Length > 0)
+                           .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var added = 0;
+        foreach (var presetUrl in PluginRepository.PresetRepos)
+        {
+            if (existing.Add(presetUrl))
+            {
+                this.configuration.RepoList.Add(new PluginRepoSettings
+                {
+                    Url = presetUrl,
+                    IsEnabled = true,
+                });
+                added++;
+            }
+        }
+
+        if (added > 0)
+        {
+            this.configuration.QueueSave();
+            this.MarkCatalogDirty();
+            this.RaiseStateChanged();
+            this.SyncReposAndNotify();
+            Notify($"已补回 {added} 个预置插件仓库", "插件仓库", NotificationType.Success);
+        }
+        else
+        {
+            Notify("所有预置插件仓库均已存在", "插件仓库", NotificationType.Info);
+        }
+
+        return added;
+    }
+
+    /// <summary>
+    /// 刷新单个插件仓库。
+    /// </summary>
+    /// <param name="url">仓库地址。</param>
+    public void RefreshSingleRepo(string url)
+    {
+        var pm = this.GetPluginManager();
+        if (pm == null || string.IsNullOrWhiteSpace(url))
             return;
 
-        var repo = pm.Repos.FirstOrDefault(r => string.Equals(r.PluginMasterUrl, repoUrl, StringComparison.OrdinalIgnoreCase));
+        var repo = pm.Repos.FirstOrDefault(r => string.Equals(r.PluginMasterUrl, url, StringComparison.OrdinalIgnoreCase));
         if (repo == null)
             return;
 
         _ = pm.ReloadRepoAsync(repo);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// 重试所有当前处于失败状态的已启用插件仓库。
+    /// </summary>
+    public void RetryAllFailedRepos()
+    {
+        var pm = this.GetPluginManager();
+        if (pm == null)
+            return;
+
+        var failedRepos = pm.Repos.Where(r => r.State == PluginRepositoryState.Fail).ToArray();
+
+        if (failedRepos.Length == 0)
+        {
+            Notify("当前没有失败的插件仓库", "插件仓库", NotificationType.Info);
+            return;
+        }
+
+        foreach (var repo in failedRepos)
+            _ = pm.ReloadRepoAsync(repo);
+
+        Notify($"已重新请求刷新 {failedRepos.Length} 个失败仓库", "插件仓库", NotificationType.Info);
         this.InvalidateListAndDetail();
         this.RaiseStateChanged();
     }
@@ -1171,8 +1581,32 @@ internal sealed class PluginInstallerBackend : IDisposable
     public void ScanDevPlugins()
     {
         var pm = this.GetPluginManager();
-        if (pm != null)
-            _ = pm.ScanDevPluginsAsync();
+        if (pm == null)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await pm.ScanDevPluginsAsync().ConfigureAwait(false);
+                if (!result.HasConfiguredPaths)
+                    Notify("尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径", "扫描本地插件", NotificationType.Info);
+                else if (result.AddedCount > 0)
+                    Notify($"发现 {result.AddedCount} 个新的本地插件", "扫描本地插件", NotificationType.Success);
+                else
+                    Notify("未发现新的本地插件", "扫描本地插件", NotificationType.Info);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "扫描本地开发版插件失败");
+                Notify("扫描本地插件失败，请查看日志。", "扫描本地插件", NotificationType.Error);
+            }
+            finally
+            {
+                this.InvalidateListAndDetail();
+                this.RaiseStateChanged();
+            }
+        });
     }
 
     /// <summary>
@@ -1604,22 +2038,318 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 获取插件在各个非默认配置合集中的归属状态。
+    /// 获取所有自定义合集及缺失插件候选概览。
     /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <returns>合集归属列表。</returns>
-    public IReadOnlyList<PluginProfileMembershipDto> GetPluginProfiles(string pluginKey)
+    /// <returns>合集管理概览 DTO。</returns>
+    public PresetOverviewDto GetPresetOverview()
     {
+        var pm = this.GetPluginManager();
         var prof = this.GetProfileManager();
-        var plugin = this.FindLocalPlugin(pluginKey);
-        if (prof == null || plugin == null)
-            return [];
+        if (pm == null || prof == null)
+            return new PresetOverviewDto([], false, 0, null, null);
 
-        return PluginCatalogQuery.BuildProfileMemberships(prof, plugin.EffectiveWorkingPluginId);
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            return PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm);
+        }
     }
 
     /// <summary>
-    /// 将插件加入或移出指定配置合集。
+    /// 获取供合集编辑器使用的已安装插件摘要列表（不影响主列表单槽查询缓存）。
+    /// </summary>
+    /// <returns>按显示名排序的已安装插件摘要列表。</returns>
+    public IReadOnlyList<PresetInstalledPluginDto> GetInstalledPluginsForPresets()
+    {
+        var pm = this.GetPluginManager();
+        if (pm == null)
+            return [];
+
+        var prof = this.GetProfileManager();
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            var list = new List<PresetInstalledPluginDto>(currentCatalog.Installed.Count);
+            foreach (var plugin in currentCatalog.Installed)
+            {
+                var isWanted = prof != null
+                    ? prof.GetWantStateFast(plugin.EffectiveWorkingPluginId)
+                    : plugin.IsWantedByAnyProfile;
+
+                list.Add(new PresetInstalledPluginDto(
+                    plugin.EffectiveWorkingPluginId,
+                    plugin.InternalName,
+                    plugin.Manifest.Name,
+                    plugin.Manifest.Author ?? string.Empty,
+                    plugin.EffectiveVersion.ToString(),
+                    plugin.IsLoaded,
+                    isWanted,
+                    plugin.IsDev));
+            }
+
+            list.Sort((a, b) => StringComparer.CurrentCulture.Compare(a.DisplayName, b.DisplayName));
+            return list;
+        }
+    }
+
+    /// <summary>
+    /// 导出指定合集的分享码字符串。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <returns>分享码字符串；未找到合集时返回 <see langword="null"/>。</returns>
+    public string? ExportProfileShareCode(Guid presetGuid)
+    {
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        return profile?.Model.SerializeForShare();
+    }
+
+    /// <summary>
+    /// 获取全局合集功能总开关状态。
+    /// </summary>
+    /// <returns>若已启用则返回 <see langword="true"/>。</returns>
+    public bool GetProfilesEnabled() => this.configuration.ProfilesEnabled;
+
+    /// <summary>
+    /// 设置全局合集功能总开关状态。
+    /// </summary>
+    /// <param name="enabled">是否启用合集功能。</param>
+    public void SetProfilesEnabled(bool enabled)
+    {
+        if (this.configuration.ProfilesEnabled == enabled)
+            return;
+
+        this.configuration.ProfilesEnabled = enabled;
+        this.configuration.QueueSave();
+        this.RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// 创建一个新的空白合集。
+    /// </summary>
+    /// <param name="name">可选合集名称。</param>
+    /// <returns>新建合集的 GUID；管理器未就绪时返回 <see langword="null"/>。</returns>
+    public Guid? CreateBlankPreset(string? name = null)
+    {
+        var prof = this.GetProfileManager();
+        if (prof == null)
+            return null;
+
+        var created = prof.AddNewProfile(name);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return created.Guid;
+    }
+
+    /// <summary>
+    /// 根据当前期望启用的已安装插件创建合集快照。
+    /// </summary>
+    /// <param name="name">可选合集名称。</param>
+    /// <returns>新建合集的 GUID；管理器未就绪时返回 <see langword="null"/>。</returns>
+    public Guid? CreatePresetFromCurrentlyEnabled(string? name = null)
+    {
+        var pm = this.GetPluginManager();
+        var prof = this.GetProfileManager();
+        if (pm == null || prof == null)
+            return null;
+
+        List<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)> snapshot = [];
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            foreach (var plugin in currentCatalog.Installed)
+            {
+                if (prof.GetWantStateFast(plugin.EffectiveWorkingPluginId))
+                    snapshot.Add((plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true));
+            }
+        }
+
+        var created = prof.CreateProfileFromPlugins(name, snapshot);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return created.Guid;
+    }
+
+    /// <summary>
+    /// 手动应用指定合集。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="exclusive">是否以独占模式应用（禁用合集外的插件）。</param>
+    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
+    public void ApplyPreset(Guid presetGuid, bool exclusive = false, Action<string>? onError = null)
+    {
+        this.RunProfileMutation(
+            async prof =>
+            {
+                var profile = FindProfile(prof, presetGuid)
+                    ?? throw new InvalidOperationException("未找到指定合集");
+                var applyResult = await prof.ApplyProfileAsync(profile, exclusive, "ApplyPreset").ConfigureAwait(false);
+                if (applyResult.Failed > 0 || applyResult.Skipped > 0)
+                {
+                    Notify(
+                        $"合集“{profile.Name}”已部分应用（成功 {applyResult.Succeeded}，跳过 {applyResult.Skipped}，失败 {applyResult.Failed}）。",
+                        "合集已部分应用",
+                        NotificationType.Warning);
+                }
+                else if (applyResult.Succeeded > 0)
+                {
+                    Notify(
+                        $"已应用合集“{profile.Name}”，变更 {applyResult.Succeeded} 个插件。",
+                        "合集已应用",
+                        NotificationType.Success);
+                }
+                else
+                {
+                    Notify(
+                        $"已应用合集“{profile.Name}”，相关插件已处于目标状态。",
+                        "合集已应用",
+                        NotificationType.Info);
+                }
+            },
+            "应用合集",
+            "无法应用合集",
+            onError);
+    }
+
+    /// <summary>
+    /// 停用指定合集声明的插件。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
+    public void DeactivatePreset(Guid presetGuid, Action<string>? onError = null)
+    {
+        this.RunProfileMutation(
+            async prof =>
+            {
+                var profile = FindProfile(prof, presetGuid)
+                    ?? throw new InvalidOperationException("未找到指定合集");
+                var applyResult = await prof.DeactivateProfileAsync(profile, "DeactivatePreset").ConfigureAwait(false);
+                if (applyResult.Failed > 0 || applyResult.Skipped > 0)
+                {
+                    Notify(
+                        $"合集“{profile.Name}”已部分停用（成功 {applyResult.Succeeded}，跳过 {applyResult.Skipped}，失败 {applyResult.Failed}）。",
+                        "合集已部分停用",
+                        NotificationType.Warning);
+                }
+                else
+                {
+                    Notify($"已停用合集“{profile.Name}”。", "合集已停用", NotificationType.Info);
+                }
+            },
+            "停用合集",
+            "无法停用合集",
+            onError);
+    }
+
+    /// <summary>
+    /// 为指定合集批量提交缺失插件的安装任务。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="selectedPluginKeyByInternalName">可选的内部名到所选来源插件键映射。</param>
+    public void InstallMissingPluginsForPreset(
+        Guid presetGuid,
+        IReadOnlyDictionary<string, string>? selectedPluginKeyByInternalName = null)
+    {
+        var pm = this.GetPluginManager();
+        var prof = this.GetProfileManager();
+        if (pm == null || prof == null)
+        {
+            Notify("插件管理器尚未就绪", "安装缺失插件", NotificationType.Error);
+            return;
+        }
+
+        if (pm.SafeMode)
+        {
+            Notify("安全模式下无法安装插件", "安装缺失插件", NotificationType.Error);
+            return;
+        }
+
+        var selectedLookup = selectedPluginKeyByInternalName != null
+            ? new Dictionary<string, string>(selectedPluginKeyByInternalName, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        PresetItemDto? preset;
+        Dictionary<string, bool> defaultUseTestingByKey = new(StringComparer.Ordinal);
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            preset = PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm)
+                                       .Presets
+                                       .FirstOrDefault(p => p.Guid == presetGuid);
+            if (preset != null)
+            {
+                foreach (var missing in preset.MissingPlugins)
+                {
+                    foreach (var candidate in missing.Candidates)
+                    {
+                        if (currentCatalog.AvailableByKey.TryGetValue(candidate.PluginKey, out var manifest))
+                            defaultUseTestingByKey[candidate.PluginKey] = PluginCapabilities.GetDefaultUseTesting(manifest, pm);
+                    }
+                }
+            }
+        }
+
+        if (preset == null)
+        {
+            Notify("未找到指定合集", "安装缺失插件", NotificationType.Error);
+            return;
+        }
+
+        var submitted = 0;
+        var skipped = 0;
+        foreach (var missing in preset.MissingPlugins)
+        {
+            if (missing.Candidates.Count == 0)
+            {
+                skipped++;
+                continue;
+            }
+
+            MissingPluginCandidateDto? chosen = null;
+            if (missing.Candidates.Count == 1)
+            {
+                if (selectedLookup != null &&
+                    selectedLookup.TryGetValue(missing.InternalName, out var selectedKey))
+                {
+                    chosen = missing.Candidates.FirstOrDefault(c =>
+                        string.Equals(c.PluginKey, selectedKey, StringComparison.Ordinal));
+                }
+                else
+                {
+                    chosen = missing.Candidates[0];
+                }
+            }
+            else if (selectedLookup != null &&
+                     selectedLookup.TryGetValue(missing.InternalName, out var selectedKey))
+            {
+                chosen = missing.Candidates.FirstOrDefault(c =>
+                    string.Equals(c.PluginKey, selectedKey, StringComparison.Ordinal));
+            }
+
+            if (chosen == null)
+            {
+                skipped++;
+                continue;
+            }
+
+            var useTesting = defaultUseTestingByKey.GetValueOrDefault(chosen.PluginKey);
+            var cmd = this.SubmitInstall(chosen.RepoUrl, missing.InternalName, useTesting);
+            if (cmd.Success)
+                submitted++;
+            else
+                skipped++;
+        }
+
+        if (submitted > 0 && skipped > 0)
+            Notify($"已提交 {submitted} 个缺失插件安装任务，跳过 {skipped} 个。", "安装缺失插件", NotificationType.Warning);
+        else if (submitted > 0)
+            Notify($"已提交 {submitted} 个缺失插件安装任务。", "安装缺失插件", NotificationType.Success);
+        else
+            Notify("没有可安装的缺失插件。", "安装缺失插件", NotificationType.Info);
+    }
+
+    /// <summary>
+    /// 将插件加入或移出指定自定义合集。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>
     /// <param name="profileGuid">目标合集 GUID。</param>
@@ -1631,41 +2361,22 @@ internal sealed class PluginInstallerBackend : IDisposable
         if (prof == null || plugin == null)
             return;
 
-        Profile? targetProfile;
-        using (prof.GetSyncScope())
-            targetProfile = prof.Profiles.FirstOrDefault(p => p.Guid == profileGuid);
+        var targetProfile = FindProfile(prof, profileGuid);
         if (targetProfile == null)
             return;
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                if (add)
-                {
-                    await targetProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true)
-                                       .ConfigureAwait(false);
-                }
-                else
-                {
-                    await targetProfile.RemoveAsync(plugin.EffectiveWorkingPluginId).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "{Action}插件 {InternalName} 合集失败", add ? "添加到" : "移出", plugin.InternalName);
-                Notify($"无法{(add ? "将插件添加到" : "从")}此合集{(add ? string.Empty : "移除插件")}", "合集操作失败", NotificationType.Error);
-            }
-            finally
-            {
-                this.InvalidateListAndDetail();
-                this.RaiseStateChanged();
-            }
-        });
+        var (installedIds, _) = this.GetInstalledIdSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
+        if (add)
+            targetProfile.AddOrUpdatePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, installedIds);
+        else
+            targetProfile.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIds);
+
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
     }
 
     /// <summary>
-    /// 将指定插件从所有自定义合集中移除，并保留在默认合集中。
+    /// 将指定插件从所有自定义合集中移除。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>
     public void RemovePluginFromAllCustomProfiles(string pluginKey)
@@ -1675,337 +2386,242 @@ internal sealed class PluginInstallerBackend : IDisposable
         if (prof == null || plugin == null)
             return;
 
-        Profile[] customProfiles;
-        using (prof.GetSyncScope())
+        var (installedIds, _) = this.GetInstalledIdSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
+        foreach (var profile in prof.Profiles)
+            profile.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIds);
+
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// 设置指定合集的角色登录自动应用开关。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="enabled">是否启用角色登录自动应用。</param>
+    /// <param name="onError">可选错误回调。</param>
+    public void SetProfileCharacterAutoApply(Guid presetGuid, bool enabled, Action<string>? onError = null)
+    {
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
         {
-            customProfiles = prof.Profiles
-                                 .Where(p => !p.IsDefaultProfile && p.WantsPlugin(plugin.EffectiveWorkingPluginId) != null)
-                                 .ToArray();
+            ReportProfileError("未找到指定合集", "无法修改自动应用设置", onError);
+            return;
         }
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await prof.DefaultProfile
-                          .AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, plugin.IsLoaded, false)
-                          .ConfigureAwait(false);
-
-                foreach (var profile in customProfiles)
-                {
-                    await profile.RemoveAsync(plugin.EffectiveWorkingPluginId, false).ConfigureAwait(false);
-                }
-
-                await prof.ApplyAllWantStatesAsync("从合集中移除").ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "从所有自定义合集移除插件 {InternalName} 失败", plugin.InternalName);
-                Notify("处理合集失败，请查看日志。", "合集操作失败", NotificationType.Error);
-            }
-            finally
-            {
-                this.InvalidateListAndDetail();
-                this.RaiseStateChanged();
-            }
-        });
+        profile.SetCharacterAutoApply(enabled);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
     }
 
     /// <summary>
-    /// 启用或禁用指定配置合集。
+    /// 设置指定合集内某插件的目标启用状态（若尚未在合集中则自动添加）。
     /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="enabled">目标启用状态。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void SetProfileEnabled(Guid profileGuid, bool enabled, Action<string>? onError = null)
-    {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-                if (profile.IsEnabled == enabled)
-                    return;
-
-                await profile.SetStateAsync(enabled).ConfigureAwait(false);
-            },
-            enabled ? "启用合集" : "禁用合集",
-            "无法更改插件状态",
-            onError);
-    }
-
-    /// <summary>
-    /// 向指定配置合集中添加插件或更新其启用状态。
-    /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
+    /// <param name="presetGuid">目标合集 GUID。</param>
     /// <param name="workingPluginId">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
     /// <param name="enabled">在合集中的目标启用状态。</param>
-    /// <param name="apply">是否立即应用所有合集状态。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void AddOrUpdatePluginInProfile(
-        Guid profileGuid,
+    /// <param name="onError">可选错误回调。</param>
+    public void SetProfilePluginState(
+        Guid presetGuid,
         Guid workingPluginId,
-        string internalName,
+        string? internalName,
         bool enabled,
-        bool apply = true,
         Action<string>? onError = null)
     {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-                await profile.AddOrUpdateAsync(workingPluginId, internalName, enabled, apply).ConfigureAwait(false);
-            },
-            "更新合集插件",
-            "无法更改插件状态",
-            onError);
-    }
-
-    /// <summary>
-    /// 从指定配置合集中移除插件。
-    /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="workingPluginId">插件工作 ID。</param>
-    /// <param name="apply">是否立即应用所有合集状态。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void RemovePluginFromProfile(
-        Guid profileGuid,
-        Guid workingPluginId,
-        bool apply = true,
-        Action<string>? onError = null)
-    {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-                await profile.RemoveAsync(workingPluginId, apply).ConfigureAwait(false);
-            },
-            "移除合集插件",
-            "无法移除插件",
-            onError);
-    }
-
-    /// <summary>
-    /// 删除指定配置合集并应用最新合集状态。
-    /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void DeleteProfile(Guid profileGuid, Action<string>? onError = null)
-    {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-                await prof.DeleteProfileAsync(profile).ConfigureAwait(false);
-                await prof.ApplyAllWantStatesAsync("Delete profile").ConfigureAwait(false);
-            },
-            "删除合集",
-            "无法更改插件状态",
-            onError);
-    }
-
-    /// <summary>
-    /// 将一组插件批量加入指定配置合集，并统一应用一次合集状态。
-    /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="plugins">待添加的插件工作 ID 与内部名称列表。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void AddPluginsToProfile(
-        Guid profileGuid,
-        IReadOnlyList<(Guid WorkingPluginId, string InternalName)> plugins,
-        Action<string>? onError = null)
-    {
-        if (plugins.Count == 0)
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法更新合集插件", onError);
             return;
+        }
 
-        var snapshot = plugins.ToArray();
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-
-                foreach (var (workingPluginId, internalName) in snapshot)
-                {
-                    await profile.AddOrUpdateAsync(workingPluginId, internalName, true, apply: false)
-                                 .ConfigureAwait(false);
-                }
-
-                await prof.ApplyAllWantStatesAsync("Finish adding plugins").ConfigureAwait(false);
-            },
-            "批量添加合集插件",
-            "无法更改插件状态",
-            onError);
+        var (installedIds, resolvedInternalName) = this.GetInstalledIdSetAndName(workingPluginId, internalName);
+        profile.AddOrUpdatePlugin(workingPluginId, resolvedInternalName, enabled, installedIds);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
     }
 
     /// <summary>
-    /// 切换指定配置合集是否仅对指定角色启用，并应用最新合集状态。
+    /// 从指定合集中移除插件（不触发全局运行态应用）。
     /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="enableForCharacters">是否仅对指定角色启用。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void SetProfileCharacterFilter(
-        Guid profileGuid,
-        bool enableForCharacters,
-        Action<string>? onError = null)
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="onError">可选错误回调。</param>
+    /// <param name="internalName">可选插件内部名称（用于同时清理过期工作 ID 的条目）。</param>
+    public void RemovePluginFromProfile(
+        Guid presetGuid,
+        Guid workingPluginId,
+        Action<string>? onError = null,
+        string? internalName = null)
     {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法移除插件", onError);
+            return;
+        }
 
-                using (profile.GetSyncScope())
-                {
-                    if (profile.Model is not ProfileModelV1 modelV1 || modelV1.EnableForCharacters == enableForCharacters)
-                        return;
-
-                    modelV1.EnableForCharacters = enableForCharacters;
-                }
-
-                this.configuration.QueueSave();
-                prof.NotifyProfileDataChanged();
-                await prof.ApplyAllWantStatesAsync("Toggle enable for characters").ConfigureAwait(false);
-            },
-            "切换合集角色过滤",
-            "无法更改插件状态",
-            onError);
+        var (installedIds, resolvedInternalName) = this.GetInstalledIdSetAndName(workingPluginId, internalName);
+        profile.RemovePlugin(workingPluginId, resolvedInternalName, installedIds);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
     }
 
     /// <summary>
-    /// 向指定配置合集的角色过滤列表中添加角色，并应用最新合集状态。
+    /// 删除指定自定义合集。
     /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="onError">可选错误回调。</param>
+    public void DeleteProfile(Guid presetGuid, Action<string>? onError = null)
+    {
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法删除合集", onError);
+            return;
+        }
+
+        prof.DeleteProfile(profile);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// 重命名指定合集。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
+    /// <param name="newName">新名称。</param>
+    /// <param name="onError">可选错误回调。</param>
+    public void RenameProfile(Guid presetGuid, string newName, Action<string>? onError = null)
+    {
+        var trimmed = newName?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            ReportProfileError("合集名称不能为空", "无法重命名合集", onError);
+            return;
+        }
+
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法重命名合集", onError);
+            return;
+        }
+
+        profile.Name = trimmed;
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+    }
+
+    /// <summary>
+    /// 复制指定合集。
+    /// </summary>
+    /// <param name="presetGuid">源合集 GUID。</param>
+    /// <param name="onError">可选错误回调。</param>
+    /// <returns>新合集 GUID；失败时返回 <see langword="null"/>。</returns>
+    public Guid? CloneProfile(Guid presetGuid, Action<string>? onError = null)
+    {
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法复制合集", onError);
+            return null;
+        }
+
+        var cloned = prof.CloneProfile(profile);
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return cloned.Guid;
+    }
+
+    /// <summary>
+    /// 从序列化字符串导入合集。
+    /// </summary>
+    /// <param name="data">合集导出数据。</param>
+    /// <param name="onError">可选错误回调。</param>
+    /// <returns>导入后的合集 GUID；失败时返回 <see langword="null"/>。</returns>
+    public Guid? ImportProfile(string data, Action<string>? onError = null)
+    {
+        var prof = this.GetProfileManager();
+        if (prof == null)
+        {
+            ReportProfileError("合集管理器尚未就绪", "无法导入合集", onError);
+            return null;
+        }
+
+        var imported = prof.ImportProfile(data);
+        if (imported == null)
+        {
+            ReportProfileError("导入数据无效或不受支持", "无法导入合集", onError);
+            return null;
+        }
+
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return imported.Guid;
+    }
+
+    /// <summary>
+    /// 向指定合集的角色限制列表添加角色。
+    /// </summary>
+    /// <param name="presetGuid">目标合集 GUID。</param>
     /// <param name="characterName">角色名。</param>
     /// <param name="contentId">角色 ContentId。</param>
     /// <param name="serverName">服务器名。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
+    /// <param name="onError">可选错误回调。</param>
     public void AddProfileCharacter(
-        Guid profileGuid,
+        Guid presetGuid,
         string characterName,
         ulong contentId,
         string serverName,
         Action<string>? onError = null)
     {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法添加角色", onError);
+            return;
+        }
 
-                var added = false;
-                using (profile.GetSyncScope())
-                {
-                    if (profile.Model is ProfileModelV1 modelV1)
-                    {
-                        modelV1.EnabledCharacters ??= [];
-                        if (modelV1.EnabledCharacters.All(x => x.ContentId != contentId))
-                        {
-                            modelV1.EnabledCharacters.Add(new ProfileModelV1.ProfileModelV1Character(characterName, contentId, serverName));
-                            added = true;
-                        }
-                    }
-                }
-
-                if (!added)
-                    return;
-
-                this.configuration.QueueSave();
-                prof.NotifyProfileDataChanged();
-                await prof.ApplyAllWantStatesAsync("Add character").ConfigureAwait(false);
-            },
-            "添加合集角色",
-            "无法更改插件状态",
-            onError);
+        if (profile.AddEnabledCharacter(characterName, contentId, serverName))
+        {
+            this.InvalidateListAndDetail();
+            this.RaiseStateChanged();
+        }
     }
 
     /// <summary>
-    /// 从指定配置合集的角色过滤列表中移除角色，并应用最新合集状态。
+    /// 从指定合集的角色限制列表移除角色。
     /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
+    /// <param name="presetGuid">目标合集 GUID。</param>
     /// <param name="contentId">角色 ContentId。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
+    /// <param name="onError">可选错误回调。</param>
     public void RemoveProfileCharacter(
-        Guid profileGuid,
+        Guid presetGuid,
         ulong contentId,
         Action<string>? onError = null)
     {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
+        var prof = this.GetProfileManager();
+        var profile = prof != null ? FindProfile(prof, presetGuid) : null;
+        if (prof == null || profile == null)
+        {
+            ReportProfileError("未找到指定合集", "无法移除角色", onError);
+            return;
+        }
 
-                var removed = false;
-                using (profile.GetSyncScope())
-                {
-                    if (profile.Model is ProfileModelV1 modelV1 && modelV1.EnabledCharacters != null)
-                    {
-                        var target = modelV1.EnabledCharacters.FirstOrDefault(x => x.ContentId == contentId);
-                        if (target != null)
-                            removed = modelV1.EnabledCharacters.Remove(target);
-                    }
-                }
-
-                if (!removed)
-                    return;
-
-                this.configuration.QueueSave();
-                prof.NotifyProfileDataChanged();
-                await prof.ApplyAllWantStatesAsync("Remove character").ConfigureAwait(false);
-            },
-            "移除合集角色",
-            "无法更改插件状态",
-            onError);
-    }
-
-    /// <summary>
-    /// 将合集内缺失的插件条目绑定到指定的已安装插件工作 ID 并应用状态。
-    /// </summary>
-    /// <param name="profileGuid">目标合集 GUID。</param>
-    /// <param name="internalName">插件内部名称。</param>
-    /// <param name="workingPluginId">目标已安装插件的工作 ID。</param>
-    /// <param name="onError">可选错误回调；未提供时发送通知。</param>
-    public void MatchPluginInProfile(
-        Guid profileGuid,
-        string internalName,
-        Guid workingPluginId,
-        Action<string>? onError = null)
-    {
-        this.RunProfileMutation(
-            async prof =>
-            {
-                var profile = FindProfile(prof, profileGuid)
-                    ?? throw new InvalidOperationException("未找到指定合集");
-
-                var matched = false;
-                using (profile.GetSyncScope())
-                {
-                    if (profile.Model is ProfileModelV1 modelV1)
-                    {
-                        var entry = modelV1.Plugins.FirstOrDefault(x => string.Equals(x.InternalName, internalName, StringComparison.Ordinal));
-                        if (entry != null)
-                        {
-                            entry.WorkingPluginId = workingPluginId;
-                            matched = true;
-                        }
-                    }
-                }
-
-                if (!matched)
-                    throw new InvalidOperationException($"未在合集中找到插件“{internalName}”");
-
-                this.configuration.QueueSave();
-                prof.NotifyProfileDataChanged();
-                await prof.ApplyAllWantStatesAsync("Match plugin").ConfigureAwait(false);
-            },
-            "匹配合集插件",
-            "无法更改插件状态",
-            onError);
+        if (profile.RemoveEnabledCharacter(contentId))
+        {
+            this.InvalidateListAndDetail();
+            this.RaiseStateChanged();
+        }
     }
 
     private static async Task<bool> SetPluginEnabledCoreAsync(
@@ -2016,18 +2632,10 @@ internal sealed class PluginInstallerBackend : IDisposable
         PluginOperationTracker.OperationHandle handle,
         Guid? batchId)
     {
-        Profile? profile;
-        using (prof.GetSyncScope())
-        {
-            profile = prof.Profiles.FirstOrDefault(x => x.WantsPlugin(plugin.EffectiveWorkingPluginId) != null);
-            if (enabled)
-                profile ??= prof.DefaultProfile;
-        }
-
         if (enabled)
         {
-            await profile!.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, false)
-                          .ConfigureAwait(false);
+            await prof.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, apply: false)
+                      .ConfigureAwait(false);
             return await pm.ApplyPluginRunningStateAsync(
                 plugin,
                 true,
@@ -2046,20 +2654,97 @@ internal sealed class PluginInstallerBackend : IDisposable
             batchId,
             handle.Token)
                               .ConfigureAwait(false);
-        if (applied && profile != null)
+        if (applied)
         {
-            await profile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false)
-                         .ConfigureAwait(false);
+            await prof.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false)
+                      .ConfigureAwait(false);
         }
 
         return applied;
     }
 
-    private static Profile? FindProfile(ProfileManager prof, Guid profileGuid)
+    private static bool TryValidateRepoUrl(string? rawUrl, out string normalizedUrl, out string errorMessage)
     {
-        using (prof.GetSyncScope())
-            return prof.Profiles.FirstOrDefault(p => p.Guid == profileGuid);
+        normalizedUrl = rawUrl?.Trim() ?? string.Empty;
+        if (normalizedUrl.Length == 0)
+        {
+            errorMessage = "仓库地址不能为空";
+            return false;
+        }
+
+        if (!Uri.TryCreate(normalizedUrl, UriKind.Absolute, out var uri) ||
+            (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+             !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            errorMessage = "仓库地址必须是有效的 HTTP 或 HTTPS URL";
+            return false;
+        }
+
+        errorMessage = string.Empty;
+        return true;
     }
+
+    private static void ReplaceRepoUrlInList(List<string> list, string oldUrl, string newUrl)
+    {
+        var updated = false;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i], oldUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                list[i] = newUrl;
+                updated = true;
+            }
+        }
+
+        if (!updated)
+            return;
+
+        // 去重（保持原有顺序）
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        list.RemoveAll(item => !seen.Add(item));
+    }
+
+    private static void RemoveRepoUrlFromList(List<string> list, string url) =>
+        list.RemoveAll(item => string.Equals(item, url, StringComparison.OrdinalIgnoreCase));
+
+    private static void ReportProfileError(string message, string title, Action<string>? onError)
+    {
+        if (onError != null)
+            onError(message);
+        else
+            Notify(message, title, NotificationType.Error);
+    }
+
+    private void SyncReposAndNotify()
+    {
+        var pm = this.GetPluginManager();
+        if (pm == null)
+            return;
+
+        var syncTask = pm.SyncReposFromConfigAsync(true);
+        _ = this.ObserveSyncReposTaskAsync(syncTask);
+    }
+
+    private async Task ObserveSyncReposTaskAsync(Task syncTask)
+    {
+        try
+        {
+            await syncTask.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "同步插件仓库配置失败");
+            Notify("同步插件仓库失败，请查看日志。", "插件仓库", NotificationType.Error);
+        }
+        finally
+        {
+            this.MarkCatalogDirty();
+            this.RaiseStateChanged();
+        }
+    }
+
+    private static Profile? FindProfile(ProfileManager prof, Guid profileGuid) =>
+        prof.Profiles.FirstOrDefault(p => p.Guid == profileGuid);
 
     private static string GetLockKey(LocalPlugin plugin) =>
         plugin.IsDev
@@ -2360,6 +3045,34 @@ internal sealed class PluginInstallerBackend : IDisposable
         }
 
         return this.catalog;
+    }
+
+    private (HashSet<Guid>? InstalledIds, string? InternalName) GetInstalledIdSetAndName(
+        Guid workingPluginId,
+        string? internalName)
+    {
+        var pm = this.GetPluginManager();
+        if (pm == null)
+            return (null, internalName);
+
+        using (this.stateLock.EnterScope())
+        {
+            var currentCatalog = this.EnsureCatalogLocked(pm);
+            var ids = new HashSet<Guid>(currentCatalog.Installed.Count);
+            var resolvedName = internalName;
+            foreach (var plugin in currentCatalog.Installed)
+            {
+                ids.Add(plugin.EffectiveWorkingPluginId);
+                if (resolvedName == null &&
+                    workingPluginId != Guid.Empty &&
+                    plugin.EffectiveWorkingPluginId == workingPluginId)
+                {
+                    resolvedName = plugin.Manifest.InternalName;
+                }
+            }
+
+            return (ids, resolvedName);
+        }
     }
 
     private LocalPlugin? FindLocalPlugin(string pluginKey)

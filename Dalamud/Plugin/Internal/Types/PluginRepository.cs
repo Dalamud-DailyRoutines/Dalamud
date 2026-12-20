@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
@@ -60,8 +59,7 @@ internal class PluginRepository
     private readonly HttpClient httpClient;
     private readonly Lock       reloadLock = new();
 
-    private EntityTagHeaderValue? eTag;
-    private Task?                 activeReloadTask;
+    private Task? activeReloadTask;
 
     /// <summary>
     ///     创建插件仓库实例
@@ -131,14 +129,6 @@ internal class PluginRepository
         {
             using var response = await this.GetPluginMaster(this.PluginMasterUrl);
 
-            if (response.StatusCode == HttpStatusCode.NotModified)
-            {
-                this.LastError             = null;
-                this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
-                this.State                 = PluginRepositoryState.Success;
-                return;
-            }
-
             response.EnsureSuccessStatusCode();
 
             var data         = await response.Content.ReadAsStringAsync();
@@ -153,7 +143,6 @@ internal class PluginRepository
             var validManifests = pluginMaster.Where(this.IsValidManifest).ToList().AsReadOnly();
 
             this.PluginMaster          = validManifests;
-            this.eTag                  = response.Headers.ETag;
             this.LastError             = null;
             this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
             this.State                 = PluginRepositoryState.Success;
@@ -207,9 +196,6 @@ internal class PluginRepository
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-
-        if (this.eTag != null)
-            request.Headers.IfNoneMatch.Add(this.eTag);
 
         using var requestCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
 

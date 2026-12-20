@@ -138,7 +138,7 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
             ShowInHelp = true,
         });
 
-        this.framework.Update += this.FrameworkOnUpdate;
+        this.framework.Update -= this.FrameworkOnUpdate;
     }
 
     private enum PluginCommandOperation
@@ -167,50 +167,59 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         this.cmd.RemoveHandler(LegacyCommandDisable);
         this.cmd.RemoveHandler(LegacyCommandToggle);
 
-        this.framework.Update += this.FrameworkOnUpdate;
+        this.framework.Update -= this.FrameworkOnUpdate;
     }
 
     private void HandleProfileOperation(string profileName, PluginCommandOperation operation)
     {
         var profile = this.profileManager.Profiles.FirstOrDefault(
             x => x.Name == profileName);
-        if (profile == null || profile.IsDefaultProfile)
+        if (profile == null)
             return;
 
+        bool enable;
         switch (operation)
         {
             case PluginCommandOperation.Enable:
-                if (!profile.IsEnabled)
-                    Task.Run(() => profile.SetStateAsync(true, false)).GetAwaiter().GetResult();
+                enable = true;
                 break;
             case PluginCommandOperation.Disable:
-                if (profile.IsEnabled)
-                    Task.Run(() => profile.SetStateAsync(false, false)).GetAwaiter().GetResult();
+                enable = false;
                 break;
             case PluginCommandOperation.Toggle:
-                Task.Run(() => profile.SetStateAsync(!profile.IsEnabled, false)).GetAwaiter().GetResult();
+                var (installedById, installedByInternalName) = ProfileManager.BuildInstalledLookups(this.pluginManager.InstalledPlugins);
+                var enabledDeclared = profile.Plugins
+                                             .Where(e => e.IsEnabled)
+                                             .Select(e => ProfileManager.ResolveInstalledPlugin(e, installedById, installedByInternalName))
+                                             .Where(p => p != null)
+                                             .ToArray();
+                var allLoaded = enabledDeclared.Length > 0 && enabledDeclared.All(p => p!.IsLoaded);
+                enable = !allLoaded;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
         }
 
         this.chat.Print(
-            profile.IsEnabled
+            enable
                 ? Loc.Localize("ProfileCommandsEnabling", "Enabling collection \"{0}\"...").Format(profile.Name)
                 : Loc.Localize("ProfileCommandsDisabling", "Disabling collection \"{0}\"...").Format(profile.Name));
 
-        Task.Run(() => this.profileManager.ApplyAllWantStatesAsync("Command")).ContinueWith(t =>
-        {
-            if (!t.IsCompletedSuccessfully && t.Exception != null)
+        Task.Run(() => enable
+                           ? this.profileManager.ApplyProfileAsync(profile, exclusive: false, "Command")
+                           : this.profileManager.DeactivateProfileAsync(profile, "Command"))
+            .ContinueWith(t =>
             {
-                Log.Error(t.Exception, "Could not apply profiles through commands");
-                this.chat.PrintError(Loc.Localize("ProfileCommandsApplyFailed", "Failed to apply your collections. Please check the console for errors."));
-            }
-            else
-            {
-                this.chat.Print(Loc.Localize("ProfileCommandsApplySuccess", "Collections applied."));
-            }
-        });
+                if (!t.IsCompletedSuccessfully && t.Exception != null)
+                {
+                    Log.Error(t.Exception, "Could not apply profiles through commands");
+                    this.chat.PrintError(Loc.Localize("ProfileCommandsApplyFailed", "Failed to apply your collections. Please check the console for errors."));
+                }
+                else
+                {
+                    this.chat.Print(Loc.Localize("ProfileCommandsApplySuccess", "Collections applied."));
+                }
+            });
     }
 
     private bool HandlePluginOperation(Guid workingPluginId, PluginCommandOperation operation)
@@ -238,12 +247,20 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 return false;
         }
 
-        void Continuation(Task t, string onSuccess, string onError)
+        void Continuation(Task<bool> t, string onSuccess, string onBusy, string onError)
         {
-            if (!t.IsCompletedSuccessfully && t.Exception != null)
+            if (!t.IsCompletedSuccessfully)
             {
-                Log.Error(t.Exception, "Plugin command operation failed for plugin {PluginName}", plugin.Name);
+                if (t.Exception != null)
+                    Log.Error(t.Exception, "Plugin command operation failed for plugin {PluginName}", plugin.Name);
+
                 this.chat.PrintError(onError);
+                return;
+            }
+
+            if (!t.Result)
+            {
+                this.chat.PrintError(onBusy);
                 return;
             }
 
@@ -261,26 +278,6 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
             _ => operation,
         };
 
-        var profilesThatWantThisPlugin = this.profileManager.Profiles
-                                             .Where(x => x.WantsPlugin(plugin.EffectiveWorkingPluginId) != null)
-                                             .ToArray();
-
-        switch (profilesThatWantThisPlugin.Length)
-        {
-            case 0:
-                Log.Error("Plugin \"{InternalName}\" ({Guid}) is not in any collection, cannot be toggled",
-                          plugin.InternalName,
-                          plugin.EffectiveWorkingPluginId);
-                return true;
-            case > 1:
-                Log.Error("Plugin \"{InternalName}\" ({Guid}) is in multiple collections, cannot be toggled",
-                          plugin.InternalName,
-                          plugin.EffectiveWorkingPluginId);
-                return true;
-        }
-
-        var applicableProfile = profilesThatWantThisPlugin.First();
-
         switch (operation)
         {
             case PluginCommandOperation.Enable:
@@ -288,20 +285,26 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 this.chat.Print(Loc.Localize("PluginCommandsEnabling", "Enabling plugin \"{0}\"...").Format(plugin.Name));
                 Task.Run(async () =>
                     {
-                        if (operation == PluginCommandOperation.EnableEphemeral)
+                        var previousWant = false;
+                        if (operation == PluginCommandOperation.Enable)
                         {
-                            applicableProfile.SetEphemeralOverride(plugin.EffectiveWorkingPluginId, true);
-                        }
-                        else
-                        {
-                            await applicableProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, false);
+                            previousWant = this.profileManager.GetWantStateFast(plugin.EffectiveWorkingPluginId);
+                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, apply: false);
                         }
 
-                        await plugin.LoadAsync(PluginLoadReason.Installer);
+                        var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, true, PluginLoadReason.Installer);
+                        if (!applied && operation == PluginCommandOperation.Enable && !previousWant)
+                        {
+                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
+                        }
+
+                        return applied;
                     })
-                    .ContinueWith(t => Continuation(t,
-                                                    Loc.Localize("PluginCommandsEnableSuccess", "Plugin \"{0}\" enabled.").Format(plugin.Name),
-                                                    Loc.Localize("PluginCommandsEnableFailed", "Failed to enable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
+                    .ContinueWith(t => Continuation(
+                        t,
+                        Loc.Localize("PluginCommandsEnableSuccess", "Plugin \"{0}\" enabled.").Format(plugin.Name),
+                        Loc.Localize("PluginCommandsBusy", "Plugin \"{0}\" is busy with another operation. Please try again later.").Format(plugin.Name),
+                        Loc.Localize("PluginCommandsEnableFailed", "Failed to enable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
                     .ConfigureAwait(false);
                 break;
             case PluginCommandOperation.Disable:
@@ -309,20 +312,19 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 this.chat.Print(Loc.Localize("PluginCommandsDisabling", "Disabling plugin \"{0}\"...").Format(plugin.Name));
                 Task.Run(async () =>
                     {
-                        await plugin.UnloadAsync();
+                        var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, false, PluginLoadReason.Installer);
+                        if (applied && operation == PluginCommandOperation.Disable)
+                        {
+                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
+                        }
 
-                        if (operation == PluginCommandOperation.DisableEphemeral)
-                        {
-                            applicableProfile.SetEphemeralOverride(plugin.EffectiveWorkingPluginId, false);
-                        }
-                        else
-                        {
-                            await applicableProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
-                        }
+                        return applied;
                     })
-                    .ContinueWith(t => Continuation(t,
-                                      Loc.Localize("PluginCommandsDisableSuccess", "Plugin \"{0}\" disabled.").Format(plugin.Name),
-                                      Loc.Localize("PluginCommandsDisableFailed", "Failed to disable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
+                    .ContinueWith(t => Continuation(
+                        t,
+                        Loc.Localize("PluginCommandsDisableSuccess", "Plugin \"{0}\" disabled.").Format(plugin.Name),
+                        Loc.Localize("PluginCommandsBusy", "Plugin \"{0}\" is busy with another operation. Please try again later.").Format(plugin.Name),
+                        Loc.Localize("PluginCommandsDisableFailed", "Failed to disable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
                     .ConfigureAwait(false);
                 break;
             default:
@@ -450,16 +452,6 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (targetPlugin == null)
         {
             this.chat.PrintError(Loc.Localize("PluginCommandsNotFound", "Plugin \"{0}\" not found.").Format(name));
-            return null;
-        }
-
-        var isInSingleProfile = this.profileManager.Profiles
-                                              .Count(x => x.WantsPlugin(targetPlugin.EffectiveWorkingPluginId) != null) == 1;
-
-        if (!isInSingleProfile)
-        {
-            this.chat.PrintError(Loc.Localize("PluginCommandsNotInDefaultProfile", "Plugin \"{0}\" is multiple collections and cannot be toggled individually. Manage the collections instead.")
-                                    .Format(targetPlugin.Name));
             return null;
         }
 

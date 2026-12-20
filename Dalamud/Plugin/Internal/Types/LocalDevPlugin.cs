@@ -64,6 +64,11 @@ internal sealed class LocalDevPlugin : LocalPlugin
     }
 
     /// <summary>
+    /// Gets the configured load location path for this dev plugin.
+    /// </summary>
+    public string ConfiguredLocationPath => this.locationSettings.Path;
+
+    /// <summary>
     /// Gets or sets a value indicating whether this dev plugin should start on boot.
     /// </summary>
     public bool StartOnBoot

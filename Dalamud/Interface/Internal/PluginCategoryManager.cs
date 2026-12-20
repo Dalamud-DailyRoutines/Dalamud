@@ -40,7 +40,12 @@ internal class PluginCategoryManager
         /// <summary>
         /// UI group: changelog of plugins.
         /// </summary>
-        Changelog
+        Changelog,
+
+        /// <summary>
+        /// UI group: management pages (presets, repositories, changelogs).
+        /// </summary>
+        Management
     }
 
     /// <summary>
@@ -119,6 +124,11 @@ internal class PluginCategoryManager
         FavoritePlugins = 19,
 
         /// <summary>
+        /// Plugin repositories management.
+        /// </summary>
+        Repositories = 20,
+
+        /// <summary>
         /// Plugins tagged as "other".
         /// </summary>
         Other = FIRST_TAG_BASED_CATEGORY_ID + 0,
@@ -168,7 +178,7 @@ internal class PluginCategoryManager
         new(CategoryKind.IsTesting, "special.isTesting", "测试版", CategoryInfo.AppearCondition.DoPluginTest),
         new(CategoryKind.AvailableForTesting, "special.availableForTesting", "可测试", CategoryInfo.AppearCondition.DoPluginTest),
         new(CategoryKind.Hidden, "special.hidden", "已隐藏", CategoryInfo.AppearCondition.AnyHiddenPlugins),
-        new(CategoryKind.DevInstalled, "special.devInstalled", "已安装开发版插件"),
+        new(CategoryKind.DevInstalled, "special.devInstalled", "本地插件"),
         new(CategoryKind.IconTester, "special.devIconTester", "图像与图标测试"),
         new(CategoryKind.DalamudChangelogs, "special.dalamud", "Dalamud"),
         new(CategoryKind.PluginChangelogs, "special.plugins", "插件"),
@@ -178,6 +188,7 @@ internal class PluginCategoryManager
         new(CategoryKind.DisabledPlugins, "special.disabled", "已禁用"),
         new(CategoryKind.IncompatiblePlugins, "special.incompatible", "不兼容"),
         new(CategoryKind.FavoritePlugins, "special.favorite", "收藏"),
+        new(CategoryKind.Repositories, "special.repositories", "插件仓库"),
 
         // Tag-driven categories
         new(CategoryKind.Other, "other", "其他"),
@@ -201,18 +212,24 @@ internal class PluginCategoryManager
         new
         (
             GroupKind.Installed,
-            "已安装插件",
+            "已安装",
             CategoryKind.All,
-            CategoryKind.IsTesting,
             CategoryKind.UpdateablePlugins,
             CategoryKind.EnabledPlugins,
             CategoryKind.DisabledPlugins,
-            CategoryKind.IncompatiblePlugins,
             CategoryKind.FavoritePlugins,
-            CategoryKind.PluginProfiles
+            CategoryKind.IncompatiblePlugins,
+            CategoryKind.IsTesting
         ),
-        new(GroupKind.Available, "所有插件", CategoryKind.All),
-        new(GroupKind.Changelog, "更新日志", CategoryKind.All, CategoryKind.DalamudChangelogs, CategoryKind.PluginChangelogs)
+        new(GroupKind.Available, "插件库", CategoryKind.All),
+        new
+        (
+            GroupKind.Management,
+            "管理",
+            CategoryKind.PluginProfiles,
+            CategoryKind.Repositories,
+            CategoryKind.PluginChangelogs
+        )
 
         // order important, used for drawing
     ];

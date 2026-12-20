@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Globalization;
 
 using Dalamud.Plugin.Internal;
+using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 
@@ -12,6 +14,101 @@ internal static class PluginInstallerFormatting
     private const long BytesPerKilobyte = 1024;
     private const long BytesPerMegabyte = BytesPerKilobyte * 1024;
     private const long BytesPerGigabyte = BytesPerMegabyte * 1024;
+
+    private static readonly string[] StripSuffixes =
+    [
+        "/pluginmaster.json",
+        "/master.json",
+        "/index.json",
+    ];
+
+    private static readonly Dictionary<string, string> KnownRepoDisplayNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json"] = "Daily Routines",
+        ["https://plugins.atmoomen.top/pluginmaster.json"] = "AtmoOmen",
+        ["https://gp.xuolu.com/love.json"] = "Nyy",
+        ["https://raw.githubusercontent.com/extrant/DalamudPlugins/main/pluginmaster.json"] = "Siren",
+        ["https://plogon.meowrs.com/cn"] = "MeowZWR (CN)",
+        ["https://plogon.meowrs.com/pants"] = "MeowZWR (Pants)",
+        ["https://raw.githubusercontent.com/RedAsteroid/DalamudPlugins/main/pluginmaster.json"] = "大刺猬",
+        ["https://raw.githubusercontent.com/NiGuangOwO/DalamudPlugins/main/pluginmaster.json"] = "逆光喵",
+        ["https://raw.githubusercontent.com/Karlin-Z/DalamudPlugins/refs/heads/main/pluginmaster.json"] = "Karlin",
+        ["https://raw.githubusercontent.com/BlackCleaverLoli/MissFisher/refs/heads/main/MissFisher.json"] = "小戴 (MissFisher)",
+        ["https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"] = "Nukoooo",
+    };
+
+    /// <summary>
+    /// 将仓库地址格式化为适合界面展示的友好名称。
+    /// </summary>
+    /// <param name="repoUrl">仓库地址或特殊来源键。</param>
+    /// <returns>友好仓库显示名称。</returns>
+    public static string FormatRepoDisplayName(string? repoUrl)
+    {
+        if (string.IsNullOrWhiteSpace(repoUrl))
+            return "未知仓库";
+
+        var trimmed = repoUrl.Trim();
+        if (string.Equals(trimmed, SpecialPluginSource.DevPlugin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, PluginInstallerBackend.DevPluginRepoKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return "本地插件";
+        }
+
+        if (KnownRepoDisplayNames.TryGetValue(trimmed, out var knownName))
+            return knownName;
+
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+            (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (string.Equals(uri.Host, "raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segments.Length >= 2)
+                    return $"{segments[0]}/{segments[1]}";
+            }
+
+            var path = uri.AbsolutePath;
+            foreach (var suffix in StripSuffixes)
+            {
+                if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    path = path[..^suffix.Length];
+                    break;
+                }
+            }
+
+            path = path.TrimEnd('/');
+            return path.Length == 0 ? uri.Host : $"{uri.Host}{path}";
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>
+    /// 将 UTC 时间戳格式化为简短的中文相对时间文本。
+    /// </summary>
+    /// <param name="utcTime">目标 UTC 时间；为空时表示从未刷新。</param>
+    /// <param name="nowUtc">可选参考当前时间，为空时使用 <see cref="DateTimeOffset.UtcNow"/>。</param>
+    /// <returns>相对时间描述。</returns>
+    public static string FormatRelativeTime(DateTimeOffset? utcTime, DateTimeOffset? nowUtc = null)
+    {
+        if (utcTime == null)
+            return "从未刷新";
+
+        var elapsed = (nowUtc ?? DateTimeOffset.UtcNow) - utcTime.Value;
+        if (elapsed < TimeSpan.FromMinutes(1))
+            return "刚刚";
+
+        if (elapsed < TimeSpan.FromHours(1))
+            return $"{(int)elapsed.TotalMinutes} 分钟前";
+
+        if (elapsed < TimeSpan.FromDays(1))
+            return $"{(int)elapsed.TotalHours} 小时前";
+
+        return $"{(int)elapsed.TotalDays} 天前";
+    }
 
     /// <summary>
     /// 将字节数格式化为人类可读的容量字符串。
@@ -64,7 +161,7 @@ internal static class PluginInstallerFormatting
             PluginOperationStage.Unloading   => "正在卸载旧版本",
             PluginOperationStage.Installing  => "正在安装",
             PluginOperationStage.Loading     => "正在加载",
-            PluginOperationStage.Completed   => "安装完成",
+            PluginOperationStage.Completed   => "已完成",
             PluginOperationStage.Failed      => "操作失败",
             PluginOperationStage.Canceled    => "已取消",
             _                                => string.Empty,
@@ -111,6 +208,65 @@ internal static class PluginInstallerFormatting
             return line[..maxLength].ToString();
 
         return newlineIndex < 0 ? text : line.ToString();
+    }
+
+    /// <summary>
+    /// 将插件基础信息格式化为适合剪贴板复制的多行中文文本。
+    /// </summary>
+    /// <param name="displayName">插件显示名称。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="versionText">当前版本文本。</param>
+    /// <param name="availableUpdateVersion">可用更新版本文本（无更新时为空）。</param>
+    /// <param name="channelLabel">渠道显示名称。</param>
+    /// <param name="sourceDisplay">来源显示名称。</param>
+    /// <param name="sourceUrlOrPath">来源仓库地址或本地路径（可选）。</param>
+    /// <param name="apiLevel">Dalamud API 等级（非正数时不输出该行）。</param>
+    /// <returns>以换行符分隔的插件信息文本。</returns>
+    public static string FormatPluginCopyInfo(
+        string displayName,
+        string internalName,
+        string versionText,
+        string? availableUpdateVersion,
+        string channelLabel,
+        string sourceDisplay,
+        string? sourceUrlOrPath,
+        int apiLevel)
+    {
+        var versionValue = FormatVersionWithPrefix(versionText);
+        if (!string.IsNullOrWhiteSpace(availableUpdateVersion))
+            versionValue = $"{versionValue}（可更新至 {FormatVersionWithPrefix(availableUpdateVersion)}）";
+
+        var lines = new List<string>(6)
+        {
+            $"名称：{displayName}",
+            $"内部名：{internalName}",
+            $"版本：{versionValue}",
+            $"渠道：{channelLabel}",
+        };
+
+        if (apiLevel > 0)
+            lines.Add($"API 等级：{apiLevel}");
+
+        var trimmedSourceDisplay = sourceDisplay?.Trim() ?? string.Empty;
+        var trimmedSourceUrlOrPath = sourceUrlOrPath?.Trim();
+        var sourceLine = !string.IsNullOrWhiteSpace(trimmedSourceUrlOrPath) &&
+                         !string.Equals(trimmedSourceUrlOrPath, trimmedSourceDisplay, StringComparison.OrdinalIgnoreCase)
+            ? $"来源：{trimmedSourceDisplay} ({trimmedSourceUrlOrPath})"
+            : $"来源：{trimmedSourceDisplay}";
+        lines.Add(sourceLine);
+
+        return string.Join('\n', lines);
+    }
+
+    private static string FormatVersionWithPrefix(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+            return "未知";
+
+        var trimmed = version.Trim();
+        return trimmed.StartsWith('v') || trimmed.StartsWith('V')
+            ? trimmed
+            : $"v{trimmed}";
     }
 
     private static string FormatDownloadingProgressText(DownloadProgress? download)

@@ -118,8 +118,26 @@ internal sealed class PluginCatalog
         foreach (var manifest in available)
         {
             var source = manifest.SourceRepo.PluginMasterUrl;
-            availableBySource.TryAdd(new PluginSourceKey(source, manifest.InternalName), manifest);
-            availableByKey.TryAdd(PluginOperationKeys.GetRemotePluginKey(source, manifest.InternalName), manifest);
+            var sourceKey = new PluginSourceKey(source, manifest.InternalName);
+            var remoteKey = PluginOperationKeys.GetRemotePluginKey(source, manifest.InternalName);
+            var isCurrentApi = manifest.DalamudApiLevel == PluginManager.DalamudApiLevel ||
+                               manifest.TestingDalamudApiLevel == PluginManager.DalamudApiLevel;
+
+            if (!availableBySource.TryGetValue(sourceKey, out var existingBySource) ||
+                (isCurrentApi &&
+                 existingBySource.DalamudApiLevel != PluginManager.DalamudApiLevel &&
+                 existingBySource.TestingDalamudApiLevel != PluginManager.DalamudApiLevel))
+            {
+                availableBySource[sourceKey] = manifest;
+            }
+
+            if (!availableByKey.TryGetValue(remoteKey, out var existingByKey) ||
+                (isCurrentApi &&
+                 existingByKey.DalamudApiLevel != PluginManager.DalamudApiLevel &&
+                 existingByKey.TestingDalamudApiLevel != PluginManager.DalamudApiLevel))
+            {
+                availableByKey[remoteKey] = manifest;
+            }
         }
 
         foreach (var plugin in installed)

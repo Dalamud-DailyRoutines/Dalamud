@@ -20,7 +20,6 @@ internal sealed class InstallerModalsView : IDisposable
     private static readonly ModuleLog Log = ModuleLog.Create<InstallerModalsView>();
 
     private const string ErrorModalTitle = "安装器错误###XlInstallerErrorModal";
-    private const string UpdateModalTitle = "可用更新###XlInstallerUpdateModal";
     private const string TestingWarningModalTitle = "警告###InstallerTestingWarning";
     private const string ResetConfigModalTitle = "警告###InstallerDeletePluginConfigWarning";
     private const string FeedbackModalTitle = "发送反馈###XlInstallerFeedbackModal";
@@ -34,11 +33,6 @@ internal sealed class InstallerModalsView : IDisposable
     private bool errorModalOpen = true;
     private bool errorModalVisible;
     private string errorModalMessage = string.Empty;
-
-    private bool updateModalOpen = true;
-    private bool openUpdateModalNextFrame;
-    private string? updateModalPluginKey;
-    private string updateModalPluginName = string.Empty;
 
     private bool testingWarningModalOpen = true;
     private bool openTestingWarningNextFrame;
@@ -82,22 +76,6 @@ internal sealed class InstallerModalsView : IDisposable
             return;
 
         this.pendingErrors.Enqueue(message);
-    }
-
-    /// <summary>
-    /// 请求打开“启用前发现可用更新”确认弹窗。
-    /// </summary>
-    /// <param name="pluginKey">插件唯一键。</param>
-    /// <param name="pluginName">插件显示名。</param>
-    public void ShowUpdateBeforeEnableModal(string pluginKey, string pluginName)
-    {
-        if (this.disposed)
-            return;
-
-        this.updateModalPluginKey = pluginKey;
-        this.updateModalPluginName = pluginName ?? string.Empty;
-        this.updateModalOpen = true;
-        this.openUpdateModalNextFrame = true;
     }
 
     /// <summary>
@@ -167,7 +145,6 @@ internal sealed class InstallerModalsView : IDisposable
             return;
 
         this.DrawErrorModal();
-        this.DrawUpdateModal();
         this.DrawTestingWarningModal();
         this.DrawResetConfigModal();
         this.DrawFeedbackModal();
@@ -186,7 +163,6 @@ internal sealed class InstallerModalsView : IDisposable
 
         this.feedbackPluginKey = null;
         this.feedbackMessage = null;
-        this.updateModalPluginKey = null;
         this.resetConfigPluginKey = null;
     }
 
@@ -250,67 +226,6 @@ internal sealed class InstallerModalsView : IDisposable
 
         if (!modalDrawn && !openNow)
             this.errorModalVisible = false;
-    }
-
-    private void DrawUpdateModal()
-    {
-        if (this.updateModalPluginKey == null)
-            return;
-
-        if (this.openUpdateModalNextFrame)
-        {
-            ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(UpdateModalTitle);
-            this.openUpdateModalNextFrame = false;
-            this.updateModalOpen = true;
-        }
-
-        if (ImGui.BeginPopupModal(UpdateModalTitle, ref this.updateModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
-        {
-            ImGui.TextWrapped($"插件“{this.updateModalPluginName}”有可用更新\n是否在启用前更新？\n更新将修复错误和不兼容问题，并可能添加新功能");
-            ImGui.Spacing();
-
-            var buttonWidth = 120f * ImGuiHelpers.GlobalScale;
-            var buttonHeight = 36f * ImGuiHelpers.GlobalScale;
-            var spacing = ImGui.GetStyle().ItemSpacing.X;
-            ImGui.SetCursorPosX(MathF.Max(0f, (ImGui.GetWindowWidth() - ((buttonWidth * 2f) + spacing)) * 0.5f));
-
-            var pluginKey = this.updateModalPluginKey;
-            var caps = this.backend.GetPluginCapabilities(pluginKey);
-            using (ImRaii.Disabled(!caps.CanUpdate))
-            {
-                if (ImGui.Button("更新插件", new Vector2(buttonWidth, buttonHeight)))
-                {
-                    ImGui.CloseCurrentPopup();
-                    this.updateModalPluginKey = null;
-
-                    var result = this.backend.SubmitUpdate(pluginKey);
-                    if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-                        this.ShowError(result.ErrorMessage);
-                }
-            }
-
-            ImGui.SameLine();
-
-            using (ImRaii.Disabled(!caps.CanEnable))
-            {
-                if (ImGui.Button("仅启用", new Vector2(buttonWidth, buttonHeight)))
-                {
-                    ImGui.CloseCurrentPopup();
-                    this.updateModalPluginKey = null;
-
-                    var result = this.backend.SubmitSetEnabled(pluginKey, true);
-                    if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-                        this.ShowError(result.ErrorMessage);
-                }
-            }
-
-            ImGui.EndPopup();
-        }
-        else if (!this.updateModalOpen)
-        {
-            this.updateModalPluginKey = null;
-        }
     }
 
     private void DrawTestingWarningModal()
@@ -422,7 +337,7 @@ internal sealed class InstallerModalsView : IDisposable
 
         if (ImGui.BeginPopupModal(FeedbackModalTitle, ref this.feedbackModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            ImGui.Text($"可在此处向插件“{this.feedbackPluginName}”的开发者发送反馈。");
+            ImGui.Text($"向“{this.feedbackPluginName}”的开发者发送反馈");
 
             if (!string.IsNullOrEmpty(this.feedbackMessage))
                 ImGui.TextWrapped(this.feedbackMessage);
@@ -460,13 +375,11 @@ internal sealed class InstallerModalsView : IDisposable
             using (ImRaii.Disabled())
                 ImGui.Checkbox("包含最后的错误信息", ref this.feedbackIncludeException);
 
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "此选项可以为插件开发者提供关于具体问题的有用反馈");
-
             ImGui.Spacing();
 
             ImGui.TextColored(
                 ImGuiColors.DalamudGrey,
-                "所有插件开发者都将能够看到反馈内容\n请勿包含任何个人或敏感信息\n如选择包含最后的错误信息，可能会包含诸如 Windows 用户名等信息\n\n收集的反馈不会存储在服务端，而是直接转发到 Discord");
+                "所有插件开发者均可看到反馈内容，请勿包含个人或敏感信息。\n附带的错误信息可能包含 Windows 用户名等本地路径信息。");
 
             var buttonWidth = 120f * ImGuiHelpers.GlobalScale;
             var buttonHeight = 36f * ImGuiHelpers.GlobalScale;
@@ -479,7 +392,7 @@ internal sealed class InstallerModalsView : IDisposable
                     this.feedbackKeepDraft = true;
                     this.openFeedbackNextFrame = true;
                     ImGui.CloseCurrentPopup();
-                    this.ShowError("未提供联系信息，需要联系信息来回复问题，或请求额外信息以解决问题");
+                    this.ShowError("请填写联系信息以便开发者回复");
                 }
                 else
                 {

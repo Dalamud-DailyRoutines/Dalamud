@@ -96,8 +96,7 @@ internal readonly record struct PluginCapabilities(
         ArgumentNullException.ThrowIfNull(config);
 
         var update = plugin.IsDev ? null : catalog.UpdatesByPlugin.GetValueOrDefault(plugin);
-        var summary = prof?.GetPluginProfileSummary(plugin.EffectiveWorkingPluginId);
-        var profileDisabledReason = pm.SafeMode ? "安全模式下无法启用插件" : summary?.DisabledReason;
+        var toggleDisabledReason = pm.SafeMode ? "安全模式下无法启用插件" : null;
 
         var isDevUnsupported = plugin.State is PluginState.UnloadError or PluginState.DependencyResolutionFailed &&
                                config.DevMode.GetValueOrDefault(false) &&
@@ -109,8 +108,7 @@ internal readonly record struct PluginCapabilities(
                             !plugin.IsBanned &&
                             !(plugin.IsOrphaned && !plugin.IsLoaded) &&
                             plugin.State is not (PluginState.Loading or PluginState.Unloading) &&
-                            !isDevUnsupported &&
-                            profileDisabledReason == null;
+                            !isDevUnsupported;
 
         var isToggleChecked = IsPluginToggleChecked(plugin.State);
         var canEnable = canToggleBase && !isToggleChecked;
@@ -121,7 +119,9 @@ internal readonly record struct PluginCapabilities(
                         !pm.SafeMode &&
                         !catalog.IsRepoRefreshing(update.UpdateManifest.SourceRepo.PluginMasterUrl);
 
-        var canDelete = plugin.State != PluginState.Loaded;
+        var canDelete = plugin.IsDev
+            ? plugin.State is not (PluginState.Loading or PluginState.Unloading)
+            : plugin.State != PluginState.Loaded;
 
         return new PluginCapabilities(
             CanInstall: false,
@@ -130,7 +130,7 @@ internal readonly record struct PluginCapabilities(
             CanEnable: canEnable,
             CanDisable: canDisable,
             CanDelete: canDelete,
-            ToggleDisabledReason: profileDisabledReason);
+            ToggleDisabledReason: toggleDisabledReason);
     }
 
     /// <summary>
@@ -151,9 +151,10 @@ internal readonly record struct PluginCapabilities(
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(pm);
 
+        var hasConflict = FindConflictingInstalledRepoUrl(catalog, manifest) != null;
         var defaultUseTesting = useTestingOverride ?? GetDefaultUseTesting(manifest, pm);
-        var canInstall = EvaluateAvailableVersionInstallable(catalog, manifest, pm, defaultUseTesting);
-        var canInstallTesting = EvaluateAvailableVersionInstallable(catalog, manifest, pm, useTesting: true);
+        var canInstall = !hasConflict && EvaluateAvailableVersionInstallable(catalog, manifest, pm, defaultUseTesting);
+        var canInstallTesting = !hasConflict && EvaluateAvailableVersionInstallable(catalog, manifest, pm, useTesting: true);
 
         return new PluginCapabilities(
             CanInstall: canInstall,
@@ -163,6 +164,33 @@ internal readonly record struct PluginCapabilities(
             CanDisable: false,
             CanDelete: false,
             ToggleDisabledReason: null);
+    }
+
+    /// <summary>
+    /// 查找已安装的非开发插件中是否已存在同内部名但来自不同仓库的插件，返回其安装来源仓库地址。
+    /// </summary>
+    /// <param name="catalog">当前目录。</param>
+    /// <param name="manifest">待校验的远程插件清单。</param>
+    /// <returns>若存在跨源冲突则返回已安装来源仓库 URL；否则返回 <see langword="null"/>。</returns>
+    public static string? FindConflictingInstalledRepoUrl(PluginCatalog catalog, RemotePluginManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var targetRepoUrl = manifest.SourceRepo.PluginMasterUrl;
+        foreach (var installed in catalog.Installed)
+        {
+            if (installed.IsDev)
+                continue;
+
+            if (string.Equals(installed.InternalName, manifest.InternalName, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(installed.Manifest.InstalledFromUrl, targetRepoUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                return installed.Manifest.InstalledFromUrl;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -199,7 +227,7 @@ internal readonly record struct PluginCapabilities(
             ? manifest.TestingDalamudApiLevel.Value
             : manifest.DalamudApiLevel;
 
-        return effectiveApiLevel < PluginManager.DalamudApiLevel;
+        return effectiveApiLevel != PluginManager.DalamudApiLevel;
     }
 
     /// <summary>
@@ -354,6 +382,7 @@ internal sealed record RepoStatusDto
 internal sealed record RepoGroupDto
 (
     string RepoUrl,
+    string DisplayName,
     int    StartIndex,
     int    Count,
     int    EnableableCount,
@@ -404,7 +433,7 @@ internal sealed record PluginRowDto
     bool                HasWarning,
     bool                IsToggleChecked,
     string?             WarningText,
-    string?             ProfileDisabledReason,
+    string?             ToggleDisabledReason,
     bool                CanToggle,
     bool                CanInstall,
     bool                CanInstallTesting,
@@ -414,8 +443,11 @@ internal sealed record PluginRowDto
     bool                HasConfigUi,
     string?             DevNickname,
     RecentUpdateOutcome RecentUpdate,
-    string?             Dip17Channel       = null,
-    string?             DevPluginDirectory = null
+    string              RepoDisplayName            = "",
+    string?             InstalledFromOtherRepoName = null,
+    string?             Dip17Channel               = null,
+    string?             DevPluginDirectory         = null,
+    bool                IsTestingOptIn             = false
 );
 
 /// <summary>
@@ -439,7 +471,10 @@ internal sealed record PluginListResult
     int                                               FavoriteCount,
     int                                               TestingCount,
     int                                               DevCount,
-    int                                               ReadyUpdatableCount = 0
+    int                                                         ReadyUpdatableCount       = 0,
+    int                                                         CrossViewSearchMatchCount = 0,
+    int                                                         PresetCount               = 0,
+    IReadOnlyDictionary<PluginCategoryManager.CategoryKind, int>? AvailableCategoryCounts = null
 );
 
 /// <summary>
@@ -503,10 +538,14 @@ internal sealed record PluginDetailDto
     bool                                      DevStartOnBoot,
     bool                                      DevAutoReload,
     bool                                      DevNotifyErrors,
-    bool                                      IsInDefaultProfile,
+    IReadOnlyList<string>                     MemberPresetNames,
     IReadOnlyList<PluginProfileMembershipDto> Profiles,
     bool                                      HasLoadedCommands,
-    string?                                   FeedbackMessage = null
+    string                                    RepoDisplayName            = "",
+    string                                    ChannelLabel               = "",
+    string?                                   InstalledFromOtherRepoName = null,
+    string?                                   FeedbackMessage            = null,
+    IReadOnlyList<string>?                    Tags                       = null
 );
 
 /// <summary>
@@ -547,4 +586,121 @@ internal sealed record SetTestingOptInResult
     bool    Success,
     bool    ShouldWarnDowngrade,
     string? ErrorMessage = null
+);
+
+/// <summary>
+/// 仓库管理视图中的单个仓库条目 DTO。
+/// </summary>
+internal sealed record RepoManagementItemDto
+(
+    string                Url,
+    string                DisplayName,
+    bool                  IsEnabled,
+    PluginRepositoryState State,
+    string?               LastError,
+    DateTimeOffset?       LastSuccessfulRefresh,
+    int                   AvailablePluginCount,
+    int                   InstalledPluginCount,
+    int                   EnabledPluginCount,
+    int                   UpdatablePluginCount,
+    bool                  IsPinnedTop,
+    bool                  IsPinnedBottom,
+    bool                  IsPreset
+);
+
+/// <summary>
+/// 仓库管理视图整体概览 DTO。
+/// </summary>
+internal sealed record RepoManagementOverviewDto
+(
+    IReadOnlyList<RepoManagementItemDto> Repos,
+    int                                  TotalRepos,
+    int                                  EnabledRepos,
+    int                                  DisabledRepos,
+    int                                  FailedRepos,
+    int                                  RefreshingRepos,
+    int                                  TotalAvailablePlugins,
+    int                                  TotalInstalledFromRepos,
+    int                                  TotalEnabledFromRepos,
+    int                                  TotalUpdatablePlugins,
+    int                                  MissingPresetRepoCount
+);
+
+/// <summary>
+/// 合集编辑选择器中的已安装插件摘要 DTO。
+/// </summary>
+internal sealed record PresetInstalledPluginDto(
+    Guid WorkingPluginId,
+    string InternalName,
+    string DisplayName,
+    string Author,
+    string VersionText,
+    bool IsLoaded,
+    bool IsWanted,
+    bool IsDev);
+
+/// <summary>
+/// 合集中声明的单个插件条目 DTO。
+/// </summary>
+internal sealed record PresetPluginItemDto
+(
+    Guid   WorkingPluginId,
+    string InternalName,
+    string DisplayName,
+    bool   TargetEnabled,
+    bool   IsInstalled,
+    bool   IsCurrentlyLoaded,
+    bool   IsCurrentlyWanted
+);
+
+/// <summary>
+/// 合集缺失插件的可安装候选来源 DTO。
+/// </summary>
+internal sealed record MissingPluginCandidateDto
+(
+    string PluginKey,
+    string RepoUrl,
+    string RepoDisplayName,
+    string Version,
+    string DisplayName
+);
+
+/// <summary>
+/// 合集中未安装的缺失插件 DTO。
+/// </summary>
+internal sealed record MissingPresetPluginDto
+(
+    string                                   InternalName,
+    bool                                     TargetEnabled,
+    IReadOnlyList<MissingPluginCandidateDto> Candidates
+);
+
+/// <summary>
+/// 单个自定义合集 DTO。
+/// </summary>
+internal sealed record PresetItemDto
+(
+    Guid                                          Guid,
+    string                                        Name,
+    bool                                          AutoApplyForCharacters,
+    IReadOnlyList<(ulong ContentId, string Name)> EnabledCharacters,
+    int                                           DeclaredCount,
+    int                                           DeclaredEnabledCount,
+    int                                           InstalledEnabledCount,
+    int                                           MatchingRunningCount,
+    int                                           MissingCount,
+    IReadOnlyList<PresetPluginItemDto>            Plugins,
+    IReadOnlyList<MissingPresetPluginDto>         MissingPlugins
+);
+
+/// <summary>
+/// 合集管理视图整体概览 DTO。
+/// </summary>
+internal sealed record PresetOverviewDto
+(
+    IReadOnlyList<PresetItemDto> Presets,
+    bool                         IsBusy,
+    ulong                        CurrentCharacterContentId,
+    string?                      CurrentCharacterName,
+    string?                      CurrentCharacterServerName
 );

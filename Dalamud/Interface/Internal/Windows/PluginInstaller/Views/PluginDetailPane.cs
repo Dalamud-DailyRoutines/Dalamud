@@ -8,8 +8,6 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
-using Dalamud.Interface.ImGuiNotification;
-using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
@@ -17,7 +15,6 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
-using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
@@ -90,8 +87,8 @@ internal sealed class PluginDetailPane
             }
         }
 
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("访问插件主页");
+        if (!big && ImGui.IsItemHovered())
+            ImGui.SetTooltip("插件主页");
 
         return true;
     }
@@ -99,31 +96,43 @@ internal sealed class PluginDetailPane
     /// <summary>
     /// 绘制插件详情面板。
     /// </summary>
-    /// <param name="selectedPluginKey">当前选中的插件键；为空时显示空状态提示。</param>
+    /// <param name="selectedPluginKey">当前选中的插件键；为空时不绘制。</param>
     /// <param name="isNarrowMode">是否处于窄窗口单页详情模式。</param>
-    /// <param name="onBackRequested">窄窗口点击“返回列表”时的回调。</param>
+    /// <param name="onCloseRequested">点击“返回列表”或关闭详情按钮时的回调。</param>
     /// <param name="operationsByPluginKey">按 PluginKey 索引的当前操作快照字典。</param>
     /// <param name="busyLockKeys">当前处于活跃操作状态的 LockKey 集合。</param>
     public void Draw(
         string? selectedPluginKey,
         bool isNarrowMode,
-        Action? onBackRequested,
+        Action? onCloseRequested,
         IReadOnlyDictionary<string, PluginOperationSnapshot> operationsByPluginKey,
         IReadOnlySet<string> busyLockKeys)
     {
-        if (isNarrowMode)
-        {
-            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ArrowLeft, "返回列表"))
-                onBackRequested?.Invoke();
-
-            ImGui.Separator();
-        }
-
         if (string.IsNullOrEmpty(selectedPluginKey))
         {
             this.lastPluginKey = null;
-            DrawCenteredHint("选择一个插件查看详情");
             return;
+        }
+
+        if (isNarrowMode)
+        {
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ArrowLeft, "返回列表"))
+                onCloseRequested?.Invoke();
+
+            ImGui.Separator();
+        }
+        else if (onCloseRequested != null)
+        {
+            var closeSizePx = ImGui.GetFrameHeight();
+            var closeBtnSize = new Vector2(closeSizePx) / ImGuiHelpers.GlobalScale;
+            var availX = ImGui.GetContentRegionAvail().X;
+
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, availX - closeSizePx));
+            if (ImGuiComponents.IconButton("##detail_close", FontAwesomeIcon.Times, Vector4.Zero, null, null, closeBtnSize))
+                onCloseRequested();
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("关闭详情");
         }
 
         var detail = this.backend.GetPluginDetail(selectedPluginKey);
@@ -147,6 +156,8 @@ internal sealed class PluginDetailPane
         if (!scrollChild)
             return;
 
+        using var contentIndent = ImRaii.PushIndent(4f);
+
         // 仅在切换插件时重置滚动条，后台刷新时保持当前阅读位置
         if (this.resetScrollPending)
         {
@@ -165,6 +176,9 @@ internal sealed class PluginDetailPane
 
         this.DrawHeader(detail);
         ImGuiHelpers.ScaledDummy(6);
+
+        if (detail.Tags is { Count: > 0 } && DrawTagsSection(detail.Tags))
+            ImGuiHelpers.ScaledDummy(6);
 
         if (!string.IsNullOrEmpty(detail.Summary.WarningText))
         {
@@ -188,19 +202,6 @@ internal sealed class PluginDetailPane
         {
             this.DrawDevSection(detail);
             ImGuiHelpers.ScaledDummy(8);
-        }
-        else if (!string.IsNullOrEmpty(detail.WorkingPluginIdText) || !string.IsNullOrEmpty(detail.SanitizedNamespace))
-        {
-            if (ImGui.TreeNode("开发者标识符"))
-            {
-                if (!string.IsNullOrEmpty(detail.WorkingPluginIdText))
-                    ImGui.TextColored(ImGuiColors.DalamudGrey, $"插件生效标识符：{detail.WorkingPluginIdText}");
-                if (!string.IsNullOrEmpty(detail.SanitizedNamespace))
-                    ImGui.TextColored(ImGuiColors.DalamudGrey, $"命名空间：{detail.SanitizedNamespace}");
-                ImGui.TreePop();
-            }
-
-            ImGuiHelpers.ScaledDummy(6);
         }
 
         // 按需加载截图画廊
@@ -233,6 +234,19 @@ internal sealed class PluginDetailPane
                 ImGui.TreePop();
             }
         }
+
+        if (!detail.Summary.IsDev && (!string.IsNullOrEmpty(detail.WorkingPluginIdText) || !string.IsNullOrEmpty(detail.SanitizedNamespace)))
+        {
+            ImGuiHelpers.ScaledDummy(6);
+            if (ImGui.TreeNode("开发者标识符"))
+            {
+                if (!string.IsNullOrEmpty(detail.WorkingPluginIdText))
+                    ImGui.TextColored(ImGuiColors.DalamudGrey, $"插件生效标识符：{detail.WorkingPluginIdText}");
+                if (!string.IsNullOrEmpty(detail.SanitizedNamespace))
+                    ImGui.TextColored(ImGuiColors.DalamudGrey, $"命名空间：{detail.SanitizedNamespace}");
+                ImGui.TreePop();
+            }
+        }
     }
 
     private static void DrawCenteredHint(string text)
@@ -253,6 +267,55 @@ internal sealed class PluginDetailPane
         using var child = ImRaii.Child("##changelog_box"u8, new Vector2(-1, boxHeight), true, ImGuiWindowFlags.NoNavFocus | ImGuiWindowFlags.NoNavInputs);
         if (child)
             ImGui.TextWrapped(changelog);
+    }
+
+    private static bool DrawTagsSection(IReadOnlyList<string> tags)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var drawList = ImGui.GetWindowDrawList();
+        var padX = 6f * scale;
+        var padY = 2f * scale;
+        var gapX = 5f * scale;
+        var gapY = 4f * scale;
+        var rounding = 4f * scale;
+        var bgColor = ImGui.ColorConvertFloat4ToU32(ImGuiColors.DalamudGrey with { W = 0.20f });
+        var textColor = ImGui.GetColorU32(ImGuiColors.DalamudGrey2);
+
+        var startScreenPos = ImGui.GetCursorScreenPos();
+        var availWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var lineHeight = ImGui.GetTextLineHeight() + (padY * 2f);
+
+        var curX = 0f;
+        var curY = 0f;
+        var maxUsedWidth = 0f;
+        var drawnAny = false;
+
+        for (var i = 0; i < tags.Count; i++)
+        {
+            var tag = tags[i];
+            var textSize = ImGui.CalcTextSize(tag);
+            var chipW = textSize.X + (padX * 2f);
+
+            if (curX > 0f && curX + chipW > availWidth)
+            {
+                curX = 0f;
+                curY += lineHeight + gapY;
+            }
+
+            var min = new Vector2(startScreenPos.X + curX, startScreenPos.Y + curY);
+            var max = new Vector2(min.X + chipW, min.Y + lineHeight);
+            drawList.AddRectFilled(min, max, bgColor, rounding);
+            drawList.AddText(new Vector2(min.X + padX, min.Y + padY), textColor, tag);
+
+            maxUsedWidth = MathF.Max(maxUsedWidth, curX + chipW);
+            curX += chipW + gapX;
+            drawnAny = true;
+        }
+
+        if (drawnAny)
+            ImGui.Dummy(new Vector2(MathF.Min(availWidth, maxUsedWidth), curY + lineHeight));
+
+        return drawnAny;
     }
 
     private void DrawOperationBanner(PluginOperationSnapshot operation)
@@ -324,7 +387,6 @@ internal sealed class PluginDetailPane
     private void DrawHeader(PluginDetailDto detail)
     {
         var row = detail.Summary;
-        var scale = ImGuiHelpers.GlobalScale;
         var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
         var iconStart = ImGui.GetCursorPos();
 
@@ -370,6 +432,23 @@ internal sealed class PluginDetailPane
             ImGui.SameLine();
             ImGui.TextColored(ImGuiColors.DalamudGrey3, $"v{row.VersionText}");
 
+            var channelLabel = !string.IsNullOrEmpty(detail.ChannelLabel)
+                ? detail.ChannelLabel
+                : row.IsDev
+                    ? "本地插件"
+                    : row.IsTesting
+                        ? "测试版"
+                        : "正式版";
+            var channelColor = channelLabel switch
+            {
+                "本地插件" => KnownColor.MediumOrchid.Vector(),
+                "测试版" => ImGuiColors.DalamudYellow,
+                _ => ImGuiColors.HealerGreen,
+            };
+
+            ImGui.SameLine();
+            ImGui.TextColored(channelColor, $"[{channelLabel}]");
+
             if (row.IsDev)
             {
                 ImGui.SameLine();
@@ -377,7 +456,7 @@ internal sealed class PluginDetailPane
                 using (ImRaii.PushColor(ImGuiCol.Text, KnownColor.MediumOrchid.Vector()))
                     ImGui.Text(FontAwesomeIcon.Wrench.ToIconString());
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("手动添加的开发版插件");
+                    ImGui.SetTooltip("本地插件");
             }
 
             if (row.IsPinned)
@@ -405,10 +484,18 @@ internal sealed class PluginDetailPane
                 ImGui.SameLine();
                 ImGui.TextColored(ImGuiColors.DalamudYellow, "[仅限测试版]");
             }
-            else if (row.IsTesting)
+
+            if (!string.IsNullOrEmpty(row.InternalName))
             {
-                ImGui.SameLine();
-                ImGui.TextColored(ImGuiColors.DalamudYellow, "[测试版]");
+                ImGui.TextColored(ImGuiColors.DalamudGrey2, $"内部名：{row.InternalName}");
+                if (ImGui.IsItemHovered())
+                {
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    ImGui.SetTooltip("点击复制内部名");
+                }
+
+                if (ImGui.IsItemClicked())
+                    InstallerClipboard.Copy(row.InternalName, "内部名");
             }
 
             // 作者与下载量
@@ -420,7 +507,7 @@ internal sealed class PluginDetailPane
 
             ImGui.TextColored(ImGuiColors.DalamudGrey2, authorLine);
 
-            // 来源路径或可点击复制的仓库链接
+            // 来源路径或可点击复制的友好仓库名
             if (row.IsDev)
             {
                 var dllPath = string.IsNullOrEmpty(detail.DllPath) ? "开发版插件" : detail.DllPath;
@@ -428,22 +515,27 @@ internal sealed class PluginDetailPane
             }
             else
             {
-                ImGui.TextColored(ImGuiColors.DalamudGrey3, $"来源：{row.RepoUrl}");
+                var repoName = !string.IsNullOrEmpty(detail.RepoDisplayName)
+                    ? detail.RepoDisplayName
+                    : PluginInstallerFormatting.FormatRepoDisplayName(row.RepoUrl);
+                ImGui.TextColored(ImGuiColors.DalamudGrey3, $"来源：{repoName}");
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    ImGui.SetTooltip("点击复制仓库链接");
+                    ImGui.SetTooltip($"{row.RepoUrl}\n点击复制仓库链接");
                 }
 
                 if (ImGui.IsItemClicked())
-                {
-                    ImGui.SetClipboardText(row.RepoUrl);
-                    Service<NotificationManager>.Get().AddNotification("复制了仓库链接到剪贴板。", "已复制", NotificationType.Success);
-                }
+                    InstallerClipboard.Copy(row.RepoUrl, "仓库链接");
+            }
+
+            if (detail.MemberPresetNames.Count > 0)
+            {
+                ImGui.TextColored(
+                    ImGuiColors.TankBlue,
+                    $"所属合集：{string.Join("、", detail.MemberPresetNames)}");
             }
         }
-
-        _ = scale;
     }
 
     private void DrawWarningBanner(PluginDetailDto detail)
@@ -473,8 +565,8 @@ internal sealed class PluginDetailPane
                 {
                     var reason = isBusy
                         ? "操作进行中，请稍候"
-                        : !string.IsNullOrEmpty(row.ProfileDisabledReason)
-                            ? row.ProfileDisabledReason
+                        : !string.IsNullOrEmpty(row.ToggleDisabledReason)
+                            ? row.ToggleDisabledReason
                             : !string.IsNullOrEmpty(row.WarningText)
                                 ? row.WarningText
                                 : "当前无法切换此插件状态";
@@ -483,16 +575,9 @@ internal sealed class PluginDetailPane
             }
             else if (ImGuiComponents.ToggleButton("##detail_toggle", ref isEnabled))
             {
-                if (isEnabled && row.CanUpdate && !row.IsDev)
-                {
-                    this.modalsView.ShowUpdateBeforeEnableModal(row.PluginKey, row.DisplayName);
-                }
-                else
-                {
-                    var cmd = this.backend.SubmitSetEnabled(row.PluginKey, isEnabled);
-                    if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
-                        this.modalsView.ShowError(cmd.ErrorMessage);
-                }
+                var cmd = this.backend.SubmitSetEnabled(row.PluginKey, isEnabled);
+                if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                    this.modalsView.ShowError(cmd.ErrorMessage);
             }
 
             // 打开主界面 / 打开设置
@@ -510,7 +595,7 @@ internal sealed class PluginDetailPane
                     this.backend.OpenPluginConfigUi(row.PluginKey);
             }
 
-            // 更新按钮
+            // 更新按钮（禁用且有更新时旁附“更新并启用”）
             if (row.AvailableUpdateVersion != null && !row.IsDev)
             {
                 ImGui.SameLine();
@@ -524,13 +609,30 @@ internal sealed class PluginDetailPane
                             this.modalsView.ShowError(cmd.ErrorMessage);
                     }
                 }
+
+                if (!row.IsToggleChecked && row.CanUpdate && !isBusy)
+                {
+                    ImGui.SameLine();
+                    using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.HealerGreen.WithAlpha(0.45f)))
+                    {
+                        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play, "更新并启用"))
+                        {
+                            var cmd = this.backend.SubmitUpdateAndEnable(row.PluginKey);
+                            if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                                this.modalsView.ShowError(cmd.ErrorMessage);
+                        }
+                    }
+                }
             }
 
-            // 删除/取消计划删除
+            // 删除/取消计划删除（本地插件仅移除加载路径，不删磁盘 DLL）
             ImGui.SameLine();
             using (ImRaii.Disabled(!row.CanDelete || isBusy))
             {
-                if (ImGuiComponents.IconButton("##detail_delete", FontAwesomeIcon.TrashAlt))
+                var deleteClicked = row.IsDev
+                    ? ImGuiComponents.IconButtonWithText(FontAwesomeIcon.TrashAlt, "移除本地插件")
+                    : ImGuiComponents.IconButton("##detail_delete", FontAwesomeIcon.TrashAlt);
+                if (deleteClicked)
                 {
                     var cmd = this.backend.SubmitUninstall(row.PluginKey);
                     if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
@@ -538,12 +640,14 @@ internal sealed class PluginDetailPane
                 }
             }
 
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && (!row.IsDev || isBusy || !row.CanDelete))
             {
                 var tip = isBusy
                     ? "操作进行中，请稍候"
                     : !row.CanDelete
-                        ? "请先禁用此插件再删除"
+                        ? row.IsDev
+                            ? "本地插件正在加载或卸载"
+                            : "请先禁用此插件再删除"
                         : row.ScheduledForDeletion
                             ? "取消计划删除"
                             : row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed
@@ -560,35 +664,46 @@ internal sealed class PluginDetailPane
                 if (ImGuiComponents.IconButton("##detail_profiles", FontAwesomeIcon.Toolbox))
                     ImGui.OpenPopup(profilePopupId);
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("为此插件选择合集");
+                    ImGui.SetTooltip("选择合集");
 
                 this.DrawProfileChooserPopup(profilePopupId, detail);
             }
         }
         else
         {
-            // 未安装：安装按钮
-            using (ImRaii.Disabled(!row.CanInstall || isBusy))
-            using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.DalamudRed.Darken(0.3f).Fade(0.45f)))
+            var installedFromOther = detail.InstalledFromOtherRepoName;
+            if (!string.IsNullOrEmpty(installedFromOther))
             {
-                if (ImGui.Button($"安装 v{row.VersionText}"))
-                {
-                    var cmd = this.backend.SubmitInstall(row.RepoUrl, row.InternalName, row.IsTesting);
-                    if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
-                        this.modalsView.ShowError(cmd.ErrorMessage);
-                }
+                using (ImRaii.Disabled())
+                    ImGui.Button($"已从 {installedFromOther} 安装");
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip($"已从 {installedFromOther} 安装，请先卸载原插件");
             }
-
-            if (this.configuration.DoPluginTest && row.HasTestingAvailable && !row.IsTesting)
+            else
             {
-                ImGui.SameLine();
-                using (ImRaii.Disabled(!row.CanInstallTesting || isBusy))
+                // 未安装：安装按钮
+                using (ImRaii.Disabled(!row.CanInstall || isBusy))
+                using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.DalamudRed.Darken(0.3f).Fade(0.45f)))
                 {
-                    if (ImGui.Button("安装测试版"))
+                    if (ImGui.Button($"安装 v{row.VersionText}"))
                     {
-                        var cmd = this.backend.SubmitInstall(row.RepoUrl, row.InternalName, true);
+                        var cmd = this.backend.SubmitInstall(row.RepoUrl, row.InternalName, row.IsTesting);
                         if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
                             this.modalsView.ShowError(cmd.ErrorMessage);
+                    }
+                }
+
+                if (this.configuration.DoPluginTest && row.HasTestingAvailable && !row.IsTesting)
+                {
+                    ImGui.SameLine();
+                    using (ImRaii.Disabled(!row.CanInstallTesting || isBusy))
+                    {
+                        if (ImGui.Button("安装测试版"))
+                        {
+                            var cmd = this.backend.SubmitInstall(row.RepoUrl, row.InternalName, true);
+                            if (!cmd.Success && !string.IsNullOrEmpty(cmd.ErrorMessage))
+                                this.modalsView.ShowError(cmd.ErrorMessage);
+                        }
                     }
                 }
             }
@@ -597,6 +712,18 @@ internal sealed class PluginDetailPane
         // 通用辅助操作行
         if (DrawVisitRepoUrlButton(detail.RepoHomeUrl, true))
             ImGui.SameLine();
+
+        if (ImGuiComponents.IconButton("##detail_copy_info", FontAwesomeIcon.Copy))
+        {
+            var info = this.backend.BuildPluginInfoText(row.PluginKey);
+            if (!string.IsNullOrEmpty(info))
+                InstallerClipboard.Copy(info, "插件信息");
+        }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("复制信息");
+
+        ImGui.SameLine();
 
         if (detail.AcceptsFeedback && !row.IsOutdated)
         {
@@ -687,7 +814,7 @@ internal sealed class PluginDetailPane
         if (!popup)
             return;
 
-        var profiles = this.backend.GetPluginProfiles(detail.Summary.PluginKey);
+        var profiles = detail.Profiles;
         if (profiles.Count == 0)
         {
             ImGui.TextColored(ImGuiColors.DalamudGrey, "没有合集，请在“插件合集”中添加");
@@ -716,17 +843,17 @@ internal sealed class PluginDetailPane
         var greenColor = new Vector4(0x5C, 0xB8, 0x5C, 0xFF) / 0xFF;
         var redColor = new Vector4(0xD9, 0x53, 0x4F, 0xFF) / 0xFF;
 
-        using (ImRaii.Disabled(!detail.IsInDefaultProfile))
         {
             var col = detail.DevStartOnBoot ? greenColor : redColor;
             if (ImGuiComponents.IconButton("##dev_boot", FontAwesomeIcon.PowerOff, col, col, col))
                 this.backend.SetDevPluginOptions(detail.Summary.PluginKey, startOnBoot: !detail.DevStartOnBoot);
 
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip(detail.IsInDefaultProfile
-                    ? "启动时自动加载"
-                    : "此插件已加入一个或多个合集，请通过对应合集管理");
+                var tip = detail.MemberPresetNames.Count > 0
+                    ? $"启动时自动加载\n所属合集：{string.Join("、", detail.MemberPresetNames)}"
+                    : "启动时自动加载";
+                ImGui.SetTooltip(tip);
             }
         }
 
@@ -818,7 +945,25 @@ internal sealed class PluginDetailPane
         for (var i = 0; i < detail.Commands.Count; i++)
         {
             var cmd = detail.Commands[i];
-            ImGui.TextWrapped($"{cmd.Command} → {cmd.HelpMessage}");
+            if (string.IsNullOrEmpty(cmd.Command))
+                continue;
+
+            using var cmdId = ImRaii.PushId(i);
+            ImGui.TextColored(ImGuiColors.TankBlue, cmd.Command);
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                ImGui.SetTooltip($"点击复制指令：{cmd.Command}");
+            }
+
+            if (ImGui.IsItemClicked())
+                InstallerClipboard.Copy(cmd.Command, $"指令 {cmd.Command}");
+
+            if (!string.IsNullOrWhiteSpace(cmd.HelpMessage))
+            {
+                ImGui.SameLine();
+                ImGui.TextWrapped($"→ {cmd.HelpMessage}");
+            }
         }
     }
 
