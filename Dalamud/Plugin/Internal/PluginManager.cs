@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CheapLoc;
@@ -55,6 +56,9 @@ internal class PluginManager : IInternalDisposableService
     private const string StagingDirectoryName = ".staging";
     private const int MaxConcurrentRepoReloads = 10;
 
+    private static readonly TimeSpan RepoFreshDuration       = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RepoFailedRetryInterval = TimeSpan.FromMinutes(1);
+
     private static readonly ModuleLog Log = ModuleLog.Create<PluginManager>();
 
     private readonly Lock                                    pluginListLock   = new();
@@ -83,8 +87,6 @@ internal class PluginManager : IInternalDisposableService
 
     [ServiceManager.ServiceDependency]
     private readonly HappyHttpClient happyHttpClient = Service<HappyHttpClient>.Get();
-
-    private DateTimeOffset? lastRepoRefresh;
 
     static PluginManager()
     {
@@ -449,6 +451,8 @@ internal class PluginManager : IInternalDisposableService
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
+        // An update finishing while we are unloading would load its plugin again.
+        this.OperationTracker.CancelAll();
         this.UnloadAllPlugins().Wait();
     }
 
@@ -538,7 +542,9 @@ internal class PluginManager : IInternalDisposableService
 
             foreach (var url in enabledUrls)
             {
-                if (existingByUrl.TryGetValue(url, out var existing))
+                // URL paths may be case-sensitive, so a repository whose casing was corrected has to be fetched again.
+                if (existingByUrl.TryGetValue(url, out var existing) &&
+                    string.Equals(existing.PluginMasterUrl, url, StringComparison.Ordinal))
                 {
                     nextRepos.Add(existing);
                 }
@@ -589,39 +595,37 @@ internal class PluginManager : IInternalDisposableService
     /// <summary>
     /// Reload all plugin repositories in parallel. Each repository triggers a catalog refresh as soon as it completes.
     /// </summary>
-    /// <param name="force">Whether to refresh even if the last refresh finished within ten minutes.</param>
+    /// <param name="force">
+    /// Whether to refresh all repositories. If <see langword="false"/>, repositories that were refreshed successfully within
+    /// the last ten minutes are skipped, and failed ones are retried at most once per minute.
+    /// </param>
     /// <returns>Task that will resolve once all repos are reloaded.</returns>
     public async Task ReloadAllReposAsync(bool force = true)
     {
-        if (!force &&
-            this.HasLoadedRepos &&
-            this.Repos.Count > 0 &&
-            this.lastRepoRefresh is { } lastRefresh &&
-            DateTimeOffset.UtcNow - lastRefresh < TimeSpan.FromMinutes(10))
+        var repos = this.Repos.ToArray();
+        if (!force && this.HasLoadedRepos)
         {
-            return;
+            var now = DateTimeOffset.UtcNow;
+            repos = repos.Where(repo => repo.State == PluginRepositoryState.Success ?
+                                            now - repo.LastSuccessfulRefresh >= RepoFreshDuration :
+                                            repo.LastRefreshAttempt is not { } attempt || now - attempt >= RepoFailedRetryInterval)
+                         .ToArray();
+
+            if (repos.Length == 0)
+                return;
         }
 
-        var repos = this.Repos.ToArray();
         Log.Information("Reloading plugin repositories: all ({Count})", repos.Length);
 
         if (repos.Length == 0)
         {
             this.HasLoadedRepos = true;
-            this.lastRepoRefresh = DateTimeOffset.UtcNow;
             this.RefilterAvailablePlugins(true);
             return;
         }
 
-        try
-        {
-            var tasks = repos.Select(this.GetOrStartRepoReloadAsync).ToArray();
-            await Task.WhenAll(tasks);
-        }
-        finally
-        {
-            this.lastRepoRefresh = DateTimeOffset.UtcNow;
-        }
+        var tasks = repos.Select(this.GetOrStartRepoReloadAsync).ToArray();
+        await Task.WhenAll(tasks);
     }
 
     /// <summary>
@@ -691,6 +695,10 @@ internal class PluginManager : IInternalDisposableService
 
             foreach (var versionDir in pluginDir.GetDirectories())
             {
+                // Partially installed version that could not be cleaned up
+                if (File.Exists(Path.Combine(versionDir.FullName, BrokenMarkerFileName)))
+                    continue;
+
                 try
                 {
                     var dllFile = new FileInfo(Path.Combine(versionDir.FullName, $"{pluginDir.Name}.dll"));
@@ -1477,7 +1485,19 @@ internal class PluginManager : IInternalDisposableService
                     continue;
                 }
 
-                var versionDirs = pluginDir.GetDirectories();
+                // Remove partially installed versions first, so that they don't cause an older working version to be cleaned up.
+                foreach (var versionDir in pluginDir.GetDirectories())
+                {
+                    if (!File.Exists(Path.Combine(versionDir.FullName, BrokenMarkerFileName)))
+                        continue;
+
+                    Log.Warning("Cleaning up broken plugin version {Path}", versionDir.FullName);
+                    TryDeleteBrokenVersion(versionDir.FullName);
+                }
+
+                var versionDirs = pluginDir.GetDirectories()
+                                           .Where(dir => !File.Exists(Path.Combine(dir.FullName, BrokenMarkerFileName)))
+                                           .ToArray();
 
                 versionDirs = versionDirs
                               .OrderByDescending
@@ -1726,18 +1746,40 @@ internal class PluginManager : IInternalDisposableService
             HasChangelog   = !metadata.UpdateManifest.Changelog.IsNullOrWhitespace(),
         };
 
+        var isUpToDate  = false;
+        var isInstalled = false;
+
         // Check if this plugin is already up to date (=> AvailablePluginUpdate was stale)
         using (this.pluginListLock.EnterScope())
         {
             var matchedPlugin = this.installedPluginsList.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
 
-            if (matchedPlugin?.EffectiveVersion == metadata.EffectiveVersion)
+            if (matchedPlugin != null)
             {
-                Log.Information("Plugin {Name} is already up to date", plugin.Manifest.Name);
-                updateStatus.Status = PluginUpdateStatus.StatusKind.AlreadyUpToDate;
-                handle?.MarkCompleted();
-                return updateStatus;
+                isInstalled = true;
+                isUpToDate  = matchedPlugin.EffectiveVersion >= metadata.EffectiveVersion;
+
+                // The plugin may have been updated since the update was detected, so make sure to replace the current instance.
+                plugin = matchedPlugin;
             }
+        }
+
+        // Operation handles raise events, so they must not be touched while holding the plugin list lock.
+        if (!isInstalled)
+        {
+            Log.Warning("Plugin {Name} is no longer installed, skipping update", plugin.Manifest.Name);
+            updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
+            handle?.DisableRetry();
+            handle?.MarkFailed(PluginErrorCategory.PreconditionFailed, "插件已被删除，无法更新");
+            return updateStatus;
+        }
+
+        if (isUpToDate)
+        {
+            Log.Information("Plugin {Name} is already up to date", plugin.Manifest.Name);
+            updateStatus.Status = PluginUpdateStatus.StatusKind.AlreadyUpToDate;
+            handle?.MarkCompleted();
+            return updateStatus;
         }
 
         if (dryRun)
@@ -1838,6 +1880,8 @@ internal class PluginManager : IInternalDisposableService
                 return updateStatus;
             }
 
+            var wasLoaded   = plugin.IsLoaded;
+            var isCommitted = false;
             var needsUnload = plugin.State is PluginState.Loaded or PluginState.LoadError or PluginState.DependencyResolutionFailed;
             var commitStage = needsUnload ? PluginOperationStage.Unloading : PluginOperationStage.Installing;
             currentStage = commitStage;
@@ -1891,7 +1935,8 @@ internal class PluginManager : IInternalDisposableService
                     targetVersion,
                     plugin
                 );
-                stagedDir = null;
+                stagedDir   = null;
+                isCommitted = true;
                 handle.DisableRetry();
 
                 currentStage = PluginOperationStage.Loading;
@@ -1927,6 +1972,11 @@ internal class PluginManager : IInternalDisposableService
             {
                 Log.Error(ex, "Error during install/load (update) for {Name}", plugin.Name);
                 var (category, message) = ClassifyOperationException(currentStage, ex);
+
+                // The old version is still installed and untouched, so don't leave the user without the plugin.
+                if (wasLoaded && !isCommitted && await TryRestorePluginAsync(plugin))
+                    message = $"{message}（已恢复运行旧版本）";
+
                 handle.MarkFailed(category, message);
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
                 return updateStatus;
@@ -1962,15 +2012,18 @@ internal class PluginManager : IInternalDisposableService
         if (isReloading)
             await plugin.UnloadAsync();
 
+        ExceptionDispatchInfo? deleteError = null;
         for (var waitUntil = Environment.TickCount64 + 1000; Environment.TickCount64 < waitUntil;)
         {
             try
             {
                 this.PluginConfigs.Delete(plugin.Manifest.InternalName);
+                deleteError = null;
                 break;
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                deleteError = ExceptionDispatchInfo.Capture(ex);
                 await Task.Delay(100);
             }
         }
@@ -1980,6 +2033,9 @@ internal class PluginManager : IInternalDisposableService
             // Let's indicate "installer" here since this is supposed to be a fresh install
             await plugin.LoadAsync(PluginLoadReason.Installer);
         }
+
+        // The plugin is running again at this point, but the configuration was not (fully) deleted.
+        deleteError?.Throw();
     }
 
     /// <summary>
@@ -2267,6 +2323,44 @@ internal class PluginManager : IInternalDisposableService
         }
     }
 
+    private static void TryDeleteBrokenVersion(string path)
+    {
+        try
+        {
+            foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+            {
+                if (entry.Name == BrokenMarkerFileName)
+                    continue;
+
+                if (entry is DirectoryInfo directory)
+                    directory.Delete(true);
+                else
+                    entry.Delete();
+            }
+
+            // Delete the marker last, so that an interrupted cleanup doesn't make the remains look like a valid version.
+            Directory.Delete(path, true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not clean up broken plugin version {Path}", path);
+        }
+    }
+
+    private static async Task<bool> TryRestorePluginAsync(LocalPlugin plugin)
+    {
+        try
+        {
+            await plugin.LoadAsync(PluginLoadReason.Reload);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not load previous version of {Name} after a failed update", plugin.Name);
+            return false;
+        }
+    }
+
     private void EnsureTestingOptIn(string internalName)
     {
         lock (this.testingOptInLock)
@@ -2281,6 +2375,11 @@ internal class PluginManager : IInternalDisposableService
 
     private void CleanupOrphanedPluginStateEntries()
     {
+        // Plugins that are still waiting to be loaded on boot are not in the installed list yet.
+        // Dropping their entries would lose their disabled state.
+        if (!this.PluginsReady)
+            return;
+
         try
         {
             // Only remove entries from the plugin state store that are NOT currently tied to an active LocalPlugin
@@ -2461,7 +2560,8 @@ internal class PluginManager : IInternalDisposableService
             {
                 try
                 {
-                    File.WriteAllText(Path.Combine(pluginVersionsDir, BrokenMarkerFileName), string.Empty);
+                    // Only mark this version. The directory may contain an older version that still works.
+                    File.WriteAllText(Path.Combine(outputDir, BrokenMarkerFileName), string.Empty);
                 }
                 catch
                 {

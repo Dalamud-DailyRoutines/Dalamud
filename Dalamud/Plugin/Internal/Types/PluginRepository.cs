@@ -103,6 +103,11 @@ internal class PluginRepository
     public DateTimeOffset? LastSuccessfulRefresh { get; private set; }
 
     /// <summary>
+    /// Gets the time the last repository refresh was started, regardless of its outcome.
+    /// </summary>
+    public DateTimeOffset? LastRefreshAttempt { get; private set; }
+
+    /// <summary>
     /// Gets the last refresh error message, if any.
     /// </summary>
     public string? LastError { get; private set; }
@@ -125,7 +130,8 @@ internal class PluginRepository
 
     private async Task ReloadCoreAsync()
     {
-        this.State = PluginRepositoryState.InProgress;
+        this.State              = PluginRepositoryState.InProgress;
+        this.LastRefreshAttempt = DateTimeOffset.UtcNow;
 
         try
         {
@@ -135,6 +141,9 @@ internal class PluginRepository
 
             var data         = await response.Content.ReadAsStringAsync();
             var pluginMaster = JsonConvert.DeserializeObject<List<RemotePluginManifest>>(data) ?? throw new Exception("插件列表反序列化失败，结果为空");
+
+            // A stray null entry must not take down the whole repository.
+            pluginMaster.RemoveAll(manifest => manifest is null);
             pluginMaster.Sort((pm1, pm2) => string.Compare(pm1.Name, pm2.Name, StringComparison.Ordinal));
 
             foreach (var manifest in pluginMaster)
