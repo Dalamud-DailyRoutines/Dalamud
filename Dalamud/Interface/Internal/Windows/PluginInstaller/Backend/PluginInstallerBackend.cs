@@ -979,6 +979,55 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
+    /// 清除未运行插件的启用状态，使其不再于启动时自动加载。
+    /// </summary>
+    /// <param name="pluginKey">插件键。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult StopAutoLoad(string pluginKey)
+    {
+        var pm = this.GetPluginManager();
+        var prof = this.GetProfileManager();
+        if (pm == null || prof == null)
+            return FailPrecondition("插件管理器尚未就绪");
+
+        var plugin = this.FindLocalPlugin(pluginKey);
+        if (plugin == null)
+            return FailPrecondition("未找到指定插件");
+
+        if (!pm.OperationTracker.TryBegin(
+                GetLockKey(plugin),
+                pluginKey,
+                plugin.Name,
+                PluginOperationKind.Disable,
+                null,
+                null,
+                out var handle))
+        {
+            return FailPrecondition("此插件正在操作中");
+        }
+
+        using var opHandle = handle!;
+
+        // 持有操作锁后再检查，避免与进行中的加载竞争。
+        if (!this.GetPluginCapabilities(pluginKey).CanStopAutoLoad)
+        {
+            const string message = "此插件正在运行，或未设置为自动加载";
+            opHandle.MarkFailed(PluginErrorCategory.PreconditionFailed, message);
+            return FailPrecondition(message);
+        }
+
+        // apply 为 false 时只写入状态，不会等待任何异步操作。
+        prof.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false)
+            .GetAwaiter()
+            .GetResult();
+        opHandle.MarkCompleted();
+
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return new CommandResult(true, OperationId: opHandle.OperationId);
+    }
+
+    /// <summary>
     /// 卸载或切换指定插件的计划删除状态。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>

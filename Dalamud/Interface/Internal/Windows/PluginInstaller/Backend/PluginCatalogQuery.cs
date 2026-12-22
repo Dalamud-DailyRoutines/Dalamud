@@ -844,7 +844,8 @@ internal sealed class PluginCatalogQuery
             InstalledFromOtherRepoName: null,
             Dip17Channel: plugin.Manifest.Dip17Channel ?? remote?.Dip17Channel,
             DevPluginDirectory: plugin.IsDev ? plugin.DllFile.DirectoryName : null,
-            IsTestingOptIn: pm.HasTestingOptIn(plugin.Manifest));
+            IsTestingOptIn: pm.HasTestingOptIn(plugin.Manifest),
+            CanStopAutoLoad: caps.CanStopAutoLoad);
     }
 
     private static PluginRowDto BuildRemoteRow(

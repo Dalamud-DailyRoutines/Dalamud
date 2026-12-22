@@ -67,7 +67,8 @@ internal readonly record struct PluginCapabilities(
     bool CanEnable,
     bool CanDisable,
     bool CanDelete,
-    string? ToggleDisabledReason)
+    string? ToggleDisabledReason,
+    bool CanStopAutoLoad = false)
 {
     /// <summary>
     /// Gets a value indicating whether the plugin can be toggled (enabled or disabled).
@@ -123,6 +124,14 @@ internal readonly record struct PluginCapabilities(
             ? plugin.State is not (PluginState.Loading or PluginState.Unloading)
             : plugin.State != PluginState.Loaded;
 
+        // 加载失败的插件开关显示为关闭，但仍保留启用状态并会在下次启动时重试；安全模式下也允许取消。
+        // 开发版插件由“启动时加载”选项控制，不在此处理。
+        var isWanted = prof?.GetWantStateFast(plugin.EffectiveWorkingPluginId) ?? false;
+        var canStopAutoLoad = !plugin.IsDev &&
+                              isWanted &&
+                              prof is { IsBusy: false } &&
+                              plugin.State is not (PluginState.Loaded or PluginState.Loading or PluginState.Unloading);
+
         return new PluginCapabilities(
             CanInstall: false,
             CanInstallTesting: false,
@@ -130,7 +139,8 @@ internal readonly record struct PluginCapabilities(
             CanEnable: canEnable,
             CanDisable: canDisable,
             CanDelete: canDelete,
-            ToggleDisabledReason: toggleDisabledReason);
+            ToggleDisabledReason: toggleDisabledReason,
+            CanStopAutoLoad: canStopAutoLoad);
     }
 
     /// <summary>
@@ -447,7 +457,8 @@ internal sealed record PluginRowDto
     string?             InstalledFromOtherRepoName = null,
     string?             Dip17Channel               = null,
     string?             DevPluginDirectory         = null,
-    bool                IsTestingOptIn             = false
+    bool                IsTestingOptIn             = false,
+    bool                CanStopAutoLoad            = false
 );
 
 /// <summary>
