@@ -1,10 +1,9 @@
-using System.Linq;
+using System.Collections.Generic;
 using System.Numerics;
 
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Colors;
-using Dalamud.Interface.Components;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal.Types;
@@ -12,630 +11,545 @@ using Dalamud.Plugin.Internal.Types;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
 /// <summary>
-/// 插件安装器内嵌的仓库管理视图（只经由 <see cref="PluginInstallerBackend"/> 读写）。
+/// 插件仓库管理页。
 /// </summary>
 internal sealed class RepoManagerView : IDisposable
 {
     private const double ActiveRefreshIntervalSeconds = 0.25;
-    private const ImGuiTableFlags TableFlags = ImGuiTableFlags.RowBg |
-                                               ImGuiTableFlags.BordersInnerH |
-                                               ImGuiTableFlags.SizingFixedFit |
-                                               ImGuiTableFlags.Sortable |
-                                               ImGuiTableFlags.SortTristate |
-                                               ImGuiTableFlags.ScrollY;
+    private const float BaseRowHeight = 58f;
+    private const string EditModalId = "编辑仓库链接###XlRepoEditModal";
+    private const string RemoveModalId = "删除仓库###XlRepoRemoveModal";
+
+    private static readonly (string Label, RepoSortKind Kind)[] SortOptions =
+    [
+        ("默认顺序", RepoSortKind.Default),
+        ("状态", RepoSortKind.Status),
+        ("名称", RepoSortKind.Name),
+        ("插件数量", RepoSortKind.PluginCount),
+        ("已安装数量", RepoSortKind.InstalledCount),
+    ];
 
     private readonly PluginInstallerBackend backend;
+    private readonly List<RepoManagementItemDto> visibleRepos = [];
 
     private RepoManagementOverviewDto? cachedOverview;
     private double lastFetchTime = double.NegativeInfinity;
     private volatile bool overviewDirty = true;
+    private bool visibleReposDirty = true;
 
     private string addRepoUrl = string.Empty;
     private string addRepoError = string.Empty;
     private string searchFilter = string.Empty;
+    private RepoSortKind sortKind;
 
-    private string? editingRepoUrl;
-    private string editingRepoNewUrl = string.Empty;
-    private string editingRepoError = string.Empty;
-
-    private string? pendingMigrateOldUrl;
-    private string? pendingMigrateNewUrl;
-    private int pendingMigrateCount;
-    private bool openMigrateConfirmNextFrame;
+    private RepoManagementItemDto? editingRepo;
+    private string editingUrl = string.Empty;
+    private string editingError = string.Empty;
+    private RepoManagementItemDto? removingRepo;
+    private string? pendingModalId;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RepoManagerView"/> class.
     /// </summary>
-    /// <param name="backend">插件安装器后端协调器。</param>
+    /// <param name="backend">安装器后端协调器。</param>
     public RepoManagerView(PluginInstallerBackend backend)
     {
         this.backend = backend ?? throw new ArgumentNullException(nameof(backend));
         this.backend.StateChanged += this.OnBackendStateChanged;
     }
 
-    /// <summary>
-    /// 取消订阅后端状态变更事件。
-    /// </summary>
-    public void Dispose()
+    private enum RepoSortKind
     {
-        this.backend.StateChanged -= this.OnBackendStateChanged;
+        Default,
+        Status,
+        Name,
+        PluginCount,
+        InstalledCount,
     }
 
+    /// <inheritdoc/>
+    public void Dispose() => this.backend.StateChanged -= this.OnBackendStateChanged;
+
     /// <summary>
-    /// 重置缓存标记与临时错误文案。
+    /// 重置视图状态，打开安装器时调用。
     /// </summary>
     public void Reset()
     {
         this.overviewDirty = true;
         this.addRepoError = string.Empty;
-        this.editingRepoError = string.Empty;
+        this.editingRepo = null;
+        this.removingRepo = null;
     }
 
     /// <summary>
-    /// 绘制仓库管理视图。
+    /// 绘制仓库管理页。
     /// </summary>
     public void Draw()
     {
-        var overview = this.GetOverview();
-        var scale = ImGuiHelpers.GlobalScale;
-
         using var id = ImRaii.PushId("XlRepoManagerView"u8);
+        var overview = this.GetOverview();
 
-        this.DrawSummaryBar(overview, scale);
-        ImGuiHelpers.ScaledDummy(4f);
-        this.DrawActionBar(overview, scale);
-        ImGuiHelpers.ScaledDummy(4f);
-        this.DrawRepoList(overview, scale);
-        this.DrawMigrateUrlConfirmModal();
+        this.DrawTitle(overview);
+        this.DrawAddRepo();
+        this.DrawToolbar();
+        ImGuiHelpers.ScaledDummy(2f);
+        this.DrawFailureNotice(overview);
+        this.DrawRepoList(overview);
+        this.DrawEditModal();
+        this.DrawRemoveModal();
     }
 
-    private static (Vector4 Color, string Tooltip) GetRepoStateIndicator(RepoManagementItemDto repo)
+    private static int GetStatusPriority(RepoManagementItemDto repo) => repo switch
     {
-        var (color, label) = !repo.IsEnabled
-            ? (ImGuiColors.DalamudGrey, "已禁用")
-            : repo.State switch
-            {
-                PluginRepositoryState.Success    => (ImGuiColors.HealerGreen, "已就绪"),
-                PluginRepositoryState.InProgress => (ImGuiColors.DalamudYellow, "刷新中"),
-                PluginRepositoryState.Fail       => (ImGuiColors.DalamudRed, "刷新失败"),
-                _                                => (ImGuiColors.DalamudGrey2, "待刷新"),
-            };
+        { IsEnabled: false } => 4,
+        { State: PluginRepositoryState.Fail } => 0,
+        { State: PluginRepositoryState.InProgress } => 1,
+        { State: PluginRepositoryState.Success } => 2,
+        _ => 3,
+    };
 
-        var tooltip = repo.LastSuccessfulRefresh.HasValue
-            ? $"{label}\n上次刷新：{PluginInstallerFormatting.FormatRelativeTime(repo.LastSuccessfulRefresh)}"
-            : label;
-
-        return (color, tooltip);
-    }
-
-    private static int GetRepoSortPriority(RepoManagementItemDto repo)
+    private static (string Text, Vector4 Color) GetStatus(RepoManagementItemDto repo) => repo switch
     {
-        if (!repo.IsEnabled)
-            return 4;
+        { IsEnabled: false } => ("已禁用", InstallerTheme.TextMuted),
+        { State: PluginRepositoryState.Fail } => ("刷新失败", InstallerTheme.Error),
+        { State: PluginRepositoryState.InProgress } => ("正在刷新", InstallerTheme.AccentText),
+        { State: PluginRepositoryState.Success } =>
+            ($"{PluginInstallerFormatting.FormatRelativeTime(repo.LastSuccessfulRefresh)}刷新", InstallerTheme.TextMuted),
+        _ => ("等待刷新", InstallerTheme.TextMuted),
+    };
 
-        return repo.State switch
-        {
-            PluginRepositoryState.Fail       => 0,
-            PluginRepositoryState.InProgress => 1,
-            PluginRepositoryState.Success    => 2,
-            _                                => 3,
-        };
-    }
-
-    private static void DrawCountCell(int value, Vector4? nonZeroColor = null)
-    {
-        ImGui.TableNextColumn();
-        var text = value.ToString();
-        var textWidth = ImGui.CalcTextSize(text).X;
-        var offsetX = MathF.Max(0f, (ImGui.GetContentRegionAvail().X - textWidth) * 0.5f);
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + offsetX);
-
-        if (value == 0)
-        {
-            using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
-                ImGui.TextUnformatted(text);
-        }
-        else if (nonZeroColor is { } color)
-        {
-            using (ImRaii.PushColor(ImGuiCol.Text, color))
-                ImGui.TextUnformatted(text);
-        }
-        else
-        {
-            ImGui.TextUnformatted(text);
-        }
-    }
-
-    private static void DrawStatusBadge(string text, Vector4 color)
-    {
-        ImGui.SameLine(0, 6f * ImGuiHelpers.GlobalScale);
-        using (ImRaii.PushColor(ImGuiCol.Text, color))
-            ImGui.TextUnformatted($"[{text}]");
-    }
-
-    private void OnBackendStateChanged()
-    {
-        this.overviewDirty = true;
-    }
+    private void OnBackendStateChanged() => this.overviewDirty = true;
 
     private RepoManagementOverviewDto GetOverview()
     {
         var now = ImGui.GetTime();
         var isRefreshing = this.cachedOverview is { RefreshingRepos: > 0 };
-        var needRefresh = this.cachedOverview == null
-                          || this.overviewDirty
-                          || (isRefreshing && (now - this.lastFetchTime) >= ActiveRefreshIntervalSeconds);
-
-        if (needRefresh)
+        if (this.cachedOverview == null ||
+            this.overviewDirty ||
+            (isRefreshing && now - this.lastFetchTime >= ActiveRefreshIntervalSeconds))
         {
             this.overviewDirty = false;
             this.cachedOverview = this.backend.GetRepoManagementOverview();
             this.lastFetchTime = now;
+            this.visibleReposDirty = true;
         }
 
-        return this.cachedOverview!;
+        return this.cachedOverview;
     }
 
-    private void DrawSummaryBar(RepoManagementOverviewDto overview, float scale)
+    private void DrawTitle(RepoManagementOverviewDto overview)
     {
-        var height = (ImGui.GetTextLineHeightWithSpacing() * 2f) + (14f * scale);
-        using var bg = ImRaii.PushColor(ImGuiCol.ChildBg, ImGuiColors.InfoBackground with { W = 0.18f });
-        using var card = ImRaii.Child("##RepoOverviewBar"u8, new Vector2(-1, height), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        var start = ImGui.GetCursorScreenPos();
+        var x = start.X + ImGui.GetContentRegionAvail().X;
+        var isRefreshing = overview.RefreshingRepos > 0;
+        var refreshLabel = isRefreshing ? $"正在刷新 {overview.RefreshingRepos} 个" : "全部刷新";
 
-        if (!card)
-            return;
-
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (2f * scale));
-        ImGui.Text($"共 {overview.TotalRepos} 个仓库（启用 {overview.EnabledRepos} · 禁用 {overview.DisabledRepos} · 失败 {overview.FailedRepos}）");
-
-        if (overview.RefreshingRepos > 0)
-        {
-            ImGui.SameLine(0, 12f * scale);
-            ImGui.TextColored(ImGuiColors.DalamudYellow, $"刷新中：{overview.RefreshingRepos}");
-        }
-
-        ImGui.TextColored(
-            ImGuiColors.DalamudGrey2,
-            $"可用插件 {overview.TotalAvailablePlugins} · 已安装 {overview.TotalInstalledFromRepos} · 已启用 {overview.TotalEnabledFromRepos} · 可更新 {overview.TotalUpdatablePlugins}");
-    }
-
-    private void DrawActionBar(RepoManagementOverviewDto overview, float scale)
-    {
-        // 第一行：添加仓库
-        var addButtonWidth = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Plus, "添加");
-        var inputWidth = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().X - addButtonWidth - ImGui.GetStyle().ItemSpacing.X);
-        ImGui.SetNextItemWidth(inputWidth);
-        var submitAdd = ImGui.InputTextWithHint(
-            "##AddRepoUrlInput"u8,
-            "输入插件仓库链接",
-            ref this.addRepoUrl,
-            1024,
-            ImGuiInputTextFlags.EnterReturnsTrue);
-
-        ImGui.SameLine();
-        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Plus, "添加"))
-            submitAdd = true;
-
-        if (submitAdd)
-        {
-            var result = this.backend.AddRepo(this.addRepoUrl);
-            if (result.Success)
-            {
-                this.addRepoUrl = string.Empty;
-                this.addRepoError = string.Empty;
-                this.overviewDirty = true;
-            }
-            else
-            {
-                this.addRepoError = result.ErrorMessage ?? "添加仓库失败";
-            }
-        }
-
-        if (!string.IsNullOrEmpty(this.addRepoError))
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, this.addRepoError);
-
-        ImGuiHelpers.ScaledDummy(2f);
-
-        // 第二行：搜索 + 批量操作
-        var refreshAllWidth = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Sync, "全部刷新");
-        var retryText = $"重试失败 ({overview.FailedRepos})";
-        var retryWidth = ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Redo, retryText);
-        var restoreText = $"补充预置仓库 ({overview.MissingPresetRepoCount})";
-        var restoreWidth = overview.MissingPresetRepoCount > 0
-            ? ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.PlusCircle, restoreText) + ImGui.GetStyle().ItemSpacing.X
-            : 0f;
-
-        var rightButtonsTotalWidth = refreshAllWidth + retryWidth + restoreWidth + (ImGui.GetStyle().ItemSpacing.X * 2f);
-        var searchWidth = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().X - rightButtonsTotalWidth);
-
-        ImGui.SetNextItemWidth(searchWidth);
-        ImGui.InputTextWithHint("##RepoSearchFilter"u8, "按名称或链接筛选仓库", ref this.searchFilter, 256);
-
-        ImGui.SameLine();
-        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Sync, "全部刷新"))
+        x -= InstallerWidgets.GetButtonWidth(refreshLabel, FontAwesomeIcon.Sync);
+        ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
+        if (InstallerWidgets.Button("##refresh_all", refreshLabel, icon: FontAwesomeIcon.Sync, enabled: !isRefreshing))
         {
             this.backend.RefreshAllRepos();
             this.overviewDirty = true;
         }
 
-        ImGui.SameLine();
-        using (ImRaii.Disabled(overview.FailedRepos == 0))
-        {
-            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Redo, retryText))
-            {
-                this.backend.RetryAllFailedRepos();
-                this.overviewDirty = true;
-            }
-        }
-
         if (overview.MissingPresetRepoCount > 0)
         {
-            ImGui.SameLine();
-            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.PlusCircle, restoreText))
+            var restoreLabel = $"补充预置仓库 ({overview.MissingPresetRepoCount})";
+            x -= InstallerWidgets.GetButtonWidth(restoreLabel) + (6f * InstallerTheme.Scale);
+            ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
+            if (InstallerWidgets.Button("##restore_presets", restoreLabel, ButtonKind.Ghost))
             {
                 this.backend.RestoreMissingPresetRepos();
                 this.overviewDirty = true;
             }
         }
+
+        ImGui.SetCursorScreenPos(start);
+        var detail = overview.DisabledRepos > 0 ? $"{overview.TotalRepos}，其中 {overview.DisabledRepos} 个已禁用" : $"{overview.TotalRepos}";
+        InstallerWidgets.PageTitle("插件仓库", detail, x - start.X - (8f * InstallerTheme.Scale));
+        ImGuiHelpers.ScaledDummy(2f);
     }
 
-    private void DrawRepoList(RepoManagementOverviewDto overview, float scale)
+    private void DrawAddRepo()
     {
+        const string addLabel = "添加";
+        var gap = 6f * InstallerTheme.Scale;
+        bool submit;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - InstallerWidgets.GetButtonWidth(addLabel) - gap);
+        using (InstallerWidgets.PushInputStyle())
+        using (InstallerWidgets.PushInputColors())
+            submit = ImGui.InputTextWithHint("##add_repo_url", "粘贴插件仓库链接", ref this.addRepoUrl, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
+
+        ImGui.SameLine(0f, gap);
+        var hasUrl = !string.IsNullOrWhiteSpace(this.addRepoUrl);
+        submit |= InstallerWidgets.Button("##add_repo", addLabel, hasUrl ? ButtonKind.Primary : ButtonKind.Secondary, enabled: hasUrl);
+
+        if (submit && hasUrl)
+        {
+            var result = this.backend.AddRepo(this.addRepoUrl);
+            this.addRepoError = result.Success ? string.Empty : result.ErrorMessage ?? "添加仓库失败";
+            if (result.Success)
+            {
+                this.addRepoUrl = string.Empty;
+                this.overviewDirty = true;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(this.addRepoError))
+            ImGui.TextColoredWrapped(InstallerTheme.Error, this.addRepoError);
+    }
+
+    private void DrawToolbar()
+    {
+        var gap = 6f * InstallerTheme.Scale;
+        var sortWidth = 130f * InstallerTheme.Scale;
+        if (InstallerWidgets.SearchBox("##repo_search", "按名称或链接筛选", ref this.searchFilter, ImGui.GetContentRegionAvail().X - sortWidth - gap))
+            this.visibleReposDirty = true;
+
+        ImGui.SameLine(0f, gap);
+        ImGui.SetNextItemWidth(sortWidth);
+        using var padding = InstallerWidgets.PushInputStyle();
+        using var colors = InstallerWidgets.PushInputColors();
+        using var combo = ImRaii.Combo("##repo_sort", Array.Find(SortOptions, option => option.Kind == this.sortKind).Label);
+        if (!combo)
+            return;
+
+        foreach (var option in SortOptions)
+        {
+            if (ImGui.Selectable(option.Label, option.Kind == this.sortKind))
+            {
+                this.sortKind = option.Kind;
+                this.visibleReposDirty = true;
+            }
+        }
+    }
+
+    private void DrawFailureNotice(RepoManagementOverviewDto overview)
+    {
+        if (overview.FailedRepos == 0)
+            return;
+
+        if (InstallerWidgets.Notice(
+                "##failed",
+                NoticeTone.Error,
+                $"{overview.FailedRepos} 个仓库刷新失败，其中的插件可能不是最新数据",
+                new NoticeAction("全部重试")) == 0)
+        {
+            this.backend.RetryAllFailedRepos();
+            this.overviewDirty = true;
+        }
+
+        ImGuiHelpers.ScaledDummy(4f);
+    }
+
+    private void UpdateVisibleRepos(RepoManagementOverviewDto overview)
+    {
+        if (!this.visibleReposDirty)
+            return;
+
+        this.visibleReposDirty = false;
+        this.visibleRepos.Clear();
         var filter = this.searchFilter.Trim();
-        var filteredRepos = filter.Length == 0
-            ? overview.Repos
-            : overview.Repos
-                      .Where(r => r.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-                                  r.Url.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                      .ToList();
-
-        if (filteredRepos.Count == 0)
+        foreach (var repo in overview.Repos)
         {
-            ImGuiHelpers.ScaledDummy(24f);
-            using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
+            if (filter.Length == 0 ||
+                repo.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                repo.Url.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
-                ImGuiHelpers.CenteredText(overview.TotalRepos == 0 ? "尚未配置任何插件仓库" : "没有匹配的仓库");
+                this.visibleRepos.Add(repo);
             }
-
-            return;
         }
 
-        string? repoUrlToRemove = null;
-        string? repoUrlToToggle = null;
-        var toggleTargetState = false;
-        string? repoUrlToRefresh = null;
-        (string Url, RepoPinMode Mode)? repoPinChange = null;
-
-        using var table = ImRaii.Table(
-            "##RepoManagerTable"u8,
-            7,
-            TableFlags,
-            ImGui.GetContentRegionAvail());
-
-        if (!table)
+        if (this.sortKind == RepoSortKind.Default)
             return;
 
-        ImGui.TableSetupScrollFreeze(0, 1);
-
-        ImGui.TableSetupColumn("##status"u8, ImGuiTableColumnFlags.WidthFixed, 26f * scale);
-        ImGui.TableSetupColumn("仓库"u8, ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("插件数"u8, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 58f * scale);
-        ImGui.TableSetupColumn("已安装"u8, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 58f * scale);
-        ImGui.TableSetupColumn("已启用"u8, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 58f * scale);
-        ImGui.TableSetupColumn("启用"u8, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.PreferSortDescending, 46f * scale);
-        ImGui.TableSetupColumn("操作"u8, ImGuiTableColumnFlags.WidthFixed | ImGuiTableColumnFlags.NoSort, 74f * scale);
-
-        ImGui.TableHeadersRow();
-
-        var sortSpecs = ImGui.TableGetSortSpecs();
-        if (sortSpecs.SpecsCount != 0 && sortSpecs.Specs.SortDirection != ImGuiSortDirection.None)
+        this.visibleRepos.Sort((a, b) =>
         {
-            var spec = sortSpecs.Specs;
-            var ascending = spec.SortDirection == ImGuiSortDirection.Ascending;
-            var sorted = spec.ColumnIndex switch
+            var order = this.sortKind switch
             {
-                0 => ascending
-                         ? filteredRepos.OrderBy(GetRepoSortPriority).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(GetRepoSortPriority).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                1 => ascending
-                         ? filteredRepos.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                2 => ascending
-                         ? filteredRepos.OrderBy(r => r.AvailablePluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(r => r.AvailablePluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                3 => ascending
-                         ? filteredRepos.OrderBy(r => r.InstalledPluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(r => r.InstalledPluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                4 => ascending
-                         ? filteredRepos.OrderBy(r => r.EnabledPluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(r => r.EnabledPluginCount).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                5 => ascending
-                         ? filteredRepos.OrderBy(r => r.IsEnabled).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase)
-                         : filteredRepos.OrderByDescending(r => r.IsEnabled).ThenBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase),
-                _ => null,
+                RepoSortKind.Status => GetStatusPriority(a).CompareTo(GetStatusPriority(b)),
+                RepoSortKind.PluginCount => b.AvailablePluginCount.CompareTo(a.AvailablePluginCount),
+                RepoSortKind.InstalledCount => b.InstalledPluginCount.CompareTo(a.InstalledPluginCount),
+                _ => 0,
             };
-
-            if (sorted != null)
-                filteredRepos = sorted.ToList();
-        }
-
-        if (sortSpecs.SpecsDirty)
-            sortSpecs.SpecsDirty = false;
-
-        foreach (var repo in filteredRepos)
-        {
-            ImGui.TableNextRow();
-            using var rowId = ImRaii.PushId(repo.Url);
-
-            // 状态点列
-            ImGui.TableNextColumn();
-            var (dotColor, dotTooltip) = GetRepoStateIndicator(repo);
-            var cellPos = ImGui.GetCursorScreenPos();
-            var dotRadius = 5f * scale;
-            var dotCenter = new Vector2(cellPos.X + (ImGui.GetColumnWidth() * 0.5f), cellPos.Y + (ImGui.GetTextLineHeight() * 0.65f));
-            ImGui.GetWindowDrawList().AddCircleFilled(dotCenter, dotRadius, ImGui.ColorConvertFloat4ToU32(dotColor));
-            ImGui.Dummy(new Vector2(ImGui.GetColumnWidth(), ImGui.GetTextLineHeight() * 1.3f));
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(dotTooltip);
-
-            // 仓库信息列
-            ImGui.TableNextColumn();
-            ImGui.TextUnformatted(repo.DisplayName);
-
-            if (repo.IsPinnedTop)
-                DrawStatusBadge("置顶", ImGuiColors.TankBlue);
-            else if (repo.IsPinnedBottom)
-                DrawStatusBadge("置底", ImGuiColors.DalamudGrey2);
-
-            if (repo.IsPreset)
-                DrawStatusBadge("预置", ImGuiColors.DalamudGrey);
-
-            if (repo.UpdatablePluginCount > 0)
-                DrawStatusBadge($"可更新 {repo.UpdatablePluginCount}", ImGuiColors.TankBlue);
-
-            if (string.Equals(this.editingRepoUrl, repo.Url, StringComparison.OrdinalIgnoreCase))
-            {
-                this.DrawInlineUrlEditor(repo, scale);
-            }
-            else
-            {
-                using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey2))
-                {
-                    var displayUrl = PluginInstallerFormatting.ExtractFirstLine(repo.Url, 120);
-                    ImGui.TextUnformatted(displayUrl);
-                }
-
-                if (ImGui.IsItemHovered())
-                {
-                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    ImGui.SetTooltip($"{repo.Url}\n点击复制仓库链接");
-                }
-
-                if (ImGui.IsItemClicked())
-                    InstallerClipboard.Copy(repo.Url, "仓库链接");
-            }
-
-            if (repo.IsEnabled && repo.State == PluginRepositoryState.Fail && !string.IsNullOrWhiteSpace(repo.LastError))
-            {
-                var errorSummary = PluginInstallerFormatting.ExtractFirstLine(repo.LastError, 100);
-                using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudRed))
-                    ImGui.TextUnformatted(errorSummary);
-
-                if (ImGui.IsItemHovered())
-                {
-                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    ImGui.SetTooltip($"{repo.LastError}\n点击复制错误信息");
-                }
-
-                if (ImGui.IsItemClicked())
-                    InstallerClipboard.Copy(repo.LastError, "错误信息");
-            }
-
-            ImGuiHelpers.ScaledDummy(2f);
-
-            // 数值列
-            DrawCountCell(repo.AvailablePluginCount);
-            DrawCountCell(repo.InstalledPluginCount);
-            DrawCountCell(repo.EnabledPluginCount, ImGuiColors.HealerGreen);
-
-            // 启用复选框列
-            ImGui.TableNextColumn();
-            var enabled = repo.IsEnabled;
-            var checkOffset = MathF.Max(0f, (ImGui.GetContentRegionAvail().X - ImGui.GetFrameHeight()) * 0.5f);
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + checkOffset);
-            if (ImGui.Checkbox("##repoEnabledCheck"u8, ref enabled))
-            {
-                repoUrlToToggle = repo.Url;
-                toggleTargetState = enabled;
-            }
-
-            // 操作列
-            ImGui.TableNextColumn();
-            using (ImRaii.Disabled(!repo.IsEnabled))
-            {
-                var isFailed = repo.State == PluginRepositoryState.Fail;
-                var refreshIcon = isFailed ? FontAwesomeIcon.Redo : FontAwesomeIcon.Sync;
-                if (ImGuiComponents.IconButton("##repoRefreshBtn", refreshIcon))
-                    repoUrlToRefresh = repo.Url;
-
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(!repo.IsEnabled ? "仓库已禁用" : isFailed ? "重试刷新" : "刷新仓库");
-            }
-
-            ImGui.SameLine(0, 4f * scale);
-            const string popupId = "##RepoRowMorePopup";
-            if (ImGuiComponents.IconButton("##repoMoreBtn", FontAwesomeIcon.EllipsisH))
-                ImGui.OpenPopup(popupId);
-
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("更多操作");
-
-            using var popup = ImRaii.Popup(popupId);
-            if (popup)
-            {
-                if (!repo.IsPinnedTop && ImGui.MenuItem("置顶分组"))
-                    repoPinChange = (repo.Url, RepoPinMode.Top);
-
-                if (!repo.IsPinnedBottom && ImGui.MenuItem("置底分组"))
-                    repoPinChange = (repo.Url, RepoPinMode.Bottom);
-
-                if ((repo.IsPinnedTop || repo.IsPinnedBottom) && ImGui.MenuItem("取消置顶置底"))
-                    repoPinChange = (repo.Url, RepoPinMode.None);
-
-                ImGui.Separator();
-
-                if (ImGui.MenuItem("编辑链接"))
-                {
-                    this.editingRepoUrl = repo.Url;
-                    this.editingRepoNewUrl = repo.Url;
-                    this.editingRepoError = string.Empty;
-                }
-
-                if (ImGui.MenuItem("复制链接"))
-                    InstallerClipboard.Copy(repo.Url, "仓库链接");
-
-                ImGui.Separator();
-
-                using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudRed))
-                {
-                    if (ImGui.MenuItem("删除仓库"))
-                        repoUrlToRemove = repo.Url;
-                }
-            }
-        }
-
-        if (repoUrlToToggle != null)
-        {
-            this.backend.SetRepoEnabled(repoUrlToToggle, toggleTargetState);
-            this.overviewDirty = true;
-        }
-
-        if (repoUrlToRefresh != null)
-        {
-            this.backend.RefreshSingleRepo(repoUrlToRefresh);
-            this.overviewDirty = true;
-        }
-
-        if (repoPinChange is { } pin)
-        {
-            this.backend.SetRepoPin(pin.Url, pin.Mode);
-            this.overviewDirty = true;
-        }
-
-        if (repoUrlToRemove != null)
-        {
-            if (string.Equals(this.editingRepoUrl, repoUrlToRemove, StringComparison.OrdinalIgnoreCase))
-                this.CancelInlineEdit();
-
-            this.backend.RemoveRepo(repoUrlToRemove);
-            this.overviewDirty = true;
-        }
+            return order != 0 ? order : string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
-    private void DrawInlineUrlEditor(RepoManagementItemDto repo, float scale)
+    private void DrawRepoList(RepoManagementOverviewDto overview)
     {
-        var saveWidth = ImGui.CalcTextSize("保存").X + (ImGui.GetStyle().FramePadding.X * 2f);
-        var cancelWidth = ImGui.CalcTextSize("取消").X + (ImGui.GetStyle().FramePadding.X * 2f);
-        var inputWidth = MathF.Max(100f * scale, ImGui.GetContentRegionAvail().X - saveWidth - cancelWidth - (ImGui.GetStyle().ItemSpacing.X * 2f));
+        using var list = ImRaii.Child("##repo_list"u8, new Vector2(-1, -1), false);
+        if (!list)
+            return;
 
-        ImGui.SetNextItemWidth(inputWidth);
-        var submit = ImGui.InputText("##editRepoUrlInput"u8, ref this.editingRepoNewUrl, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
-
-        ImGui.SameLine();
-        if (ImGui.Button("保存##saveRepoUrl"u8))
-            submit = true;
-
-        ImGui.SameLine();
-        if (ImGui.Button("取消##cancelRepoUrl"u8))
+        this.UpdateVisibleRepos(overview);
+        if (this.visibleRepos.Count == 0)
         {
-            this.CancelInlineEdit();
+            if (overview.TotalRepos == 0)
+                InstallerWidgets.EmptyState(FontAwesomeIcon.Database, "还没有插件仓库", "在上方粘贴仓库链接，即可浏览其中的插件");
+            else
+                InstallerWidgets.EmptyState(FontAwesomeIcon.Search, "没有匹配的仓库", "换个关键词试试");
             return;
         }
 
-        if (submit)
-        {
-            var trimmedNew = this.editingRepoNewUrl.Trim();
-            var urlChanged = !string.Equals(repo.Url.Trim(), trimmedNew, StringComparison.OrdinalIgnoreCase);
-            if (urlChanged && repo.InstalledPluginCount > 0 && trimmedNew.Length > 0)
-            {
-                this.pendingMigrateOldUrl = repo.Url;
-                this.pendingMigrateNewUrl = trimmedNew;
-                this.pendingMigrateCount = repo.InstalledPluginCount;
-                this.openMigrateConfirmNextFrame = true;
-            }
-            else
-            {
-                var result = this.backend.UpdateRepoUrl(repo.Url, this.editingRepoNewUrl);
-                if (result.Success)
-                {
-                    this.CancelInlineEdit();
-                    this.overviewDirty = true;
-                }
-                else
-                {
-                    this.editingRepoError = result.ErrorMessage ?? "修改仓库链接失败";
-                }
-            }
-        }
-
-        if (!string.IsNullOrEmpty(this.editingRepoError))
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, this.editingRepoError);
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        foreach (var repo in this.visibleRepos)
+            this.DrawRepoRow(repo);
     }
 
-    private void DrawMigrateUrlConfirmModal()
+    private void DrawRepoRow(RepoManagementItemDto repo)
     {
-        const string popupId = "确认修改仓库地址##RepoUrlMigrateConfirm";
-        if (this.openMigrateConfirmNextFrame)
+        using var id = ImRaii.PushId(repo.Url);
+        var scale = InstallerTheme.Scale;
+        var drawList = ImGui.GetWindowDrawList();
+        var min = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, BaseRowHeight * scale);
+        var max = min + size;
+        var centerY = MathF.Round(min.Y + (size.Y * 0.5f));
+        var controlY = centerY - (InstallerTheme.ControlHeight * 0.5f);
+        var line1Y = MathF.Round(centerY - ImGui.GetTextLineHeight() - (1.5f * scale));
+        var line2Y = MathF.Round(centerY + (2.5f * scale));
+
+        if (ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(min, max))
+            drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+
+        // 右侧：开关、更多、刷新
+        var x = max.X - (10f * scale) - InstallerWidgets.ToggleWidth;
+        ImGui.SetCursorScreenPos(new Vector2(x, controlY));
+        if (InstallerWidgets.Toggle("##enabled", repo.IsEnabled, tooltip: repo.IsEnabled ? "禁用仓库" : "启用仓库"))
         {
-            this.openMigrateConfirmNextFrame = false;
-            ImGui.OpenPopup(popupId);
+            this.backend.SetRepoEnabled(repo.Url, !repo.IsEnabled);
+            this.overviewDirty = true;
         }
 
-        var isOpen = true;
-        using var popup = ImRaii.PopupModal(popupId, ref isOpen, ImGuiWindowFlags.AlwaysAutoResize);
+        x -= InstallerWidgets.IconButtonSize + (8f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(x, controlY));
+        this.DrawRepoMenu(repo);
+
+        x -= InstallerWidgets.IconButtonSize + (4f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(x, controlY));
+        var isRefreshing = repo.State == PluginRepositoryState.InProgress;
+        if (InstallerWidgets.IconButton(
+            "##refresh",
+            FontAwesomeIcon.Sync,
+            !repo.IsEnabled ? "仓库已禁用" : isRefreshing ? "正在刷新" : "刷新",
+            enabled: repo.IsEnabled && !isRefreshing))
+        {
+            this.backend.RefreshSingleRepo(repo.Url);
+            this.overviewDirty = true;
+        }
+
+        // 数量：右对齐成一列，便于上下比较
+        var statsRight = x - (14f * scale);
+        var statsWidth = 0f;
+        if (repo.IsEnabled)
+        {
+            var total = $"{repo.AvailablePluginCount} 个插件";
+            var installed = repo.InstalledPluginCount > 0
+                ? $"已安装 {repo.InstalledPluginCount}，启用 {repo.EnabledPluginCount}"
+                : "未安装";
+            var totalWidth = ImGui.CalcTextSize(total).X;
+            var installedWidth = ImGui.CalcTextSize(installed).X;
+            statsWidth = MathF.Max(130f * scale, MathF.Max(totalWidth, installedWidth) + (12f * scale));
+            drawList.AddText(new Vector2(statsRight - totalWidth, line1Y), InstallerTheme.U32(InstallerTheme.TextSecondary), total);
+            drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted), installed);
+        }
+
+        var swatch = 8f * scale;
+        var swatchMin = new Vector2(min.X + (12f * scale), line1Y + ((ImGui.GetTextLineHeight() - swatch) * 0.5f));
+        var swatchColor = InstallerTheme.GetRepoColor(repo.Url);
+        drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(repo.IsEnabled ? swatchColor : swatchColor with { W = 0.35f }), 2f * scale);
+
+        var textLeft = min.X + (30f * scale);
+        this.DrawRepoText(repo, textLeft, statsRight - statsWidth - (10f * scale), line1Y, line2Y, drawList);
+
+        ImGui.SetCursorScreenPos(min);
+        ImGui.Dummy(size);
+    }
+
+    private void DrawRepoText(RepoManagementItemDto repo, float left, float right, float line1Y, float line2Y, ImDrawListPtr drawList)
+    {
+        var scale = InstallerTheme.Scale;
+        var name = InstallerText.Fit(repo.DisplayName, (right - left) * 0.6f);
+        drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(repo.IsEnabled ? InstallerTheme.Text : InstallerTheme.TextSecondary), name.Text ?? string.Empty);
+        var x = left + name.Width + (8f * scale);
+
+        if (repo.IsPinnedTop || repo.IsPinnedBottom)
+        {
+            InstallerWidgets.DrawIcon(
+                drawList,
+                repo.IsPinnedTop ? FontAwesomeIcon.Thumbtack : FontAwesomeIcon.ArrowDown,
+                new Vector2(x + (4f * scale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
+                InstallerTheme.TextMuted,
+                0.72f);
+            x += 16f * scale;
+        }
+
+        if (repo.UpdatablePluginCount > 0)
+        {
+            var updates = InstallerText.Fit($"{repo.UpdatablePluginCount} 个可更新", right - x);
+            drawList.AddText(new Vector2(x, line1Y), InstallerTheme.U32(InstallerTheme.AccentText), updates.Text ?? string.Empty);
+            x += updates.Width + (8f * scale);
+        }
+
+        var (statusText, statusColor) = GetStatus(repo);
+        var status = InstallerText.Fit(statusText, right - x);
+        drawList.AddText(new Vector2(x, line1Y), InstallerTheme.U32(statusColor), status.Text ?? string.Empty);
+
+        // 第二行平时显示链接，刷新失败时改为显示原因
+        var hasError = repo is { IsEnabled: true, State: PluginRepositoryState.Fail } && !string.IsNullOrWhiteSpace(repo.LastError);
+        var line2 = InstallerText.Fit(hasError ? repo.LastError : repo.Url, right - left);
+        ImGui.SetCursorScreenPos(new Vector2(left, line2Y));
+        ImGui.TextColored(hasError ? InstallerTheme.Error : InstallerTheme.TextMuted, line2.Text ?? string.Empty);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(hasError ? $"{repo.Url}\n{repo.LastError}\n点击复制错误信息" : $"{repo.Url}\n点击复制链接");
+        }
+
+        if (ImGui.IsItemClicked())
+            InstallerClipboard.Copy(hasError ? repo.LastError : repo.Url, hasError ? "错误信息" : "仓库链接");
+    }
+
+    private void DrawRepoMenu(RepoManagementItemDto repo)
+    {
+        const string popupId = "##repo_menu";
+        if (InstallerWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作"))
+            ImGui.OpenPopup(popupId);
+
+        using var style = InstallerWidgets.PushMenuStyle();
+        using var popup = ImRaii.Popup(popupId);
         if (!popup)
             return;
 
-        ImGui.TextUnformatted($"此仓库已有 {this.pendingMigrateCount} 个已安装插件。");
-        ImGui.TextUnformatted("修改地址后，这些插件将从新地址获取更新。");
-        ImGuiHelpers.ScaledDummy(6f);
+        if (ImGui.MenuItem("复制链接"))
+            InstallerClipboard.Copy(repo.Url, "仓库链接");
 
-        if (ImGui.Button("取消##cancelMigrateUrl"u8))
+        if (ImGui.MenuItem("编辑链接……"))
         {
-            this.pendingMigrateOldUrl = null;
-            this.pendingMigrateNewUrl = null;
-            this.pendingMigrateCount = 0;
-            ImGui.CloseCurrentPopup();
+            this.editingRepo = repo;
+            this.editingUrl = repo.Url;
+            this.editingError = string.Empty;
+            this.pendingModalId = EditModalId;
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button("确认修改##confirmMigrateUrl"u8))
+        ImGui.Separator();
+        if (ImGui.MenuItem("在列表中置顶", repo.IsPinnedTop))
+            this.SetPin(repo, repo.IsPinnedTop ? RepoPinMode.None : RepoPinMode.Top);
+        if (ImGui.MenuItem("在列表中置底", repo.IsPinnedBottom))
+            this.SetPin(repo, repo.IsPinnedBottom ? RepoPinMode.None : RepoPinMode.Bottom);
+
+        ImGui.Separator();
+        using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error))
         {
-            var oldUrl = this.pendingMigrateOldUrl ?? string.Empty;
-            var newUrl = this.pendingMigrateNewUrl ?? string.Empty;
-            this.pendingMigrateOldUrl = null;
-            this.pendingMigrateNewUrl = null;
-            this.pendingMigrateCount = 0;
-
-            var result = this.backend.UpdateRepoUrl(oldUrl, newUrl, migrateInstalledPlugins: true);
-            if (result.Success)
+            if (ImGui.MenuItem("删除仓库……"))
             {
-                this.CancelInlineEdit();
-                this.overviewDirty = true;
+                this.removingRepo = repo;
+                this.pendingModalId = RemoveModalId;
             }
-            else
+        }
+    }
+
+    private void SetPin(RepoManagementItemDto repo, RepoPinMode mode)
+    {
+        this.backend.SetRepoPin(repo.Url, mode);
+        this.overviewDirty = true;
+    }
+
+    /// <summary>
+    /// 弹窗须在页面层级打开，不能在触发它的菜单内打开，否则会随菜单一起关闭。
+    /// </summary>
+    private void OpenPendingModal(string modalId)
+    {
+        if (this.pendingModalId != modalId)
+            return;
+
+        this.pendingModalId = null;
+        ImGui.OpenPopup(modalId);
+    }
+
+    private void DrawEditModal()
+    {
+        this.OpenPendingModal(EditModalId);
+        if (this.editingRepo is not { } repo)
+            return;
+
+        var open = true;
+        using var modal = ImRaii.PopupModal(EditModalId, ref open, ImGuiWindowFlags.AlwaysAutoResize);
+        if (!modal)
+            return;
+
+        var width = 460f * InstallerTheme.Scale;
+        ImGui.TextUnformatted(repo.DisplayName);
+        ImGui.SetNextItemWidth(width);
+        bool submit;
+        using (InstallerWidgets.PushInputStyle())
+        using (InstallerWidgets.PushInputColors())
+            submit = ImGui.InputText("##edit_url", ref this.editingUrl, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
+
+        var newUrl = this.editingUrl.Trim();
+        var urlChanged = !string.Equals(repo.Url.Trim(), newUrl, StringComparison.OrdinalIgnoreCase);
+        var migrate = urlChanged && repo.InstalledPluginCount > 0;
+
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+        if (migrate)
+            ImGui.TextColored(InstallerTheme.Warning, $"保存后，来自此仓库的 {repo.InstalledPluginCount} 个已安装插件将从新链接获取更新。");
+        if (!string.IsNullOrEmpty(this.editingError))
+            ImGui.TextColored(InstallerTheme.Error, this.editingError);
+        ImGui.PopTextWrapPos();
+
+        var canSave = newUrl.Length > 0;
+        submit &= canSave;
+        submit |= InstallerWidgets.ModalFooter("保存", ButtonKind.Primary, out var cancelled, canSave);
+        if (submit)
+        {
+            var result = this.backend.UpdateRepoUrl(repo.Url, newUrl, migrateInstalledPlugins: migrate);
+            if (!result.Success)
             {
-                this.editingRepoError = result.ErrorMessage ?? "修改仓库链接失败";
+                this.editingError = result.ErrorMessage ?? "修改仓库链接失败";
+                return;
             }
 
+            this.overviewDirty = true;
+        }
+
+        if (submit || cancelled)
+        {
+            this.editingRepo = null;
             ImGui.CloseCurrentPopup();
         }
     }
 
-    private void CancelInlineEdit()
+    private void DrawRemoveModal()
     {
-        this.editingRepoUrl = null;
-        this.editingRepoNewUrl = string.Empty;
-        this.editingRepoError = string.Empty;
+        this.OpenPendingModal(RemoveModalId);
+        if (this.removingRepo is not { } repo)
+            return;
+
+        var open = true;
+        using var modal = ImRaii.PopupModal(RemoveModalId, ref open, ImGuiWindowFlags.AlwaysAutoResize);
+        if (!modal)
+            return;
+
+        var width = 380f * InstallerTheme.Scale;
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+        ImGui.TextUnformatted($"将从列表中删除 {repo.DisplayName}。");
+        if (repo.InstalledPluginCount > 0)
+            ImGui.TextColored(InstallerTheme.Warning, $"已从此仓库安装的 {repo.InstalledPluginCount} 个插件会保留，但不再获得更新。");
+        ImGui.PopTextWrapPos();
+        ImGui.Dummy(new Vector2(width, 1f));
+
+        var confirmed = InstallerWidgets.ModalFooter("删除仓库", ButtonKind.Danger, out var cancelled);
+        if (confirmed)
+        {
+            this.backend.RemoveRepo(repo.Url);
+            this.overviewDirty = true;
+        }
+
+        if (confirmed || cancelled)
+        {
+            this.removingRepo = null;
+            ImGui.CloseCurrentPopup();
+        }
     }
 }
