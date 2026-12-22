@@ -16,8 +16,12 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class OperationBarView
 {
+    /// <summary>
+    /// 任务栏高度（未缩放）。
+    /// </summary>
+    public const float BaseHeight = 36f;
+
     private const string PopupId = "##XlInstallerOpsPopup";
-    private const float BaseHeight = 36f;
 
     /// <summary>
     /// 启用、禁用等短操作在此时长内完成时不显示任务栏，避免列表随任务栏出现而跳动。

@@ -33,7 +33,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private const float MinDetailWidth = 340f;
     private const float MinUtilityContentWidth = 640f;
     private const float DefaultWindowHeight = 640f;
-    private const float MinWindowHeight = 480f;
+    private const float MinWindowHeight = 510f;
 
     private enum WindowWidthMode
     {
@@ -545,6 +545,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void Navigate(PluginCategoryManager.GroupKind group, PluginCategoryManager.CategoryKind category)
     {
+        // 误点当前页面时保留已打开的详情与滚动位置
+        if (this.currentGroupKind == group && this.currentCategoryKind == category)
+            return;
+
         this.currentGroupKind = group;
         this.currentCategoryKind = category;
         this.CloseDetail();
@@ -658,7 +662,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     this.currentCategoryKind,
                     this.highlightedCategories,
                     this.failedRepos.Count,
-                    sidebarHasRoom));
+                    sidebarHasRoom,
+                    min,
+                    max - min,
+                    max.Y - min.Y - (OperationBarView.BaseHeight * scale) - (inset * 2f)));
             }
         }
 
