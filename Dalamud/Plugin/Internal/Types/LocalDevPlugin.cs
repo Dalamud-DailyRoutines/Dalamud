@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,11 +58,14 @@ internal sealed class LocalDevPlugin : LocalPlugin
 
         this.manifest.WorkingPluginId = this.devSettings.WorkingPluginId;
 
-        if (this.AutomaticReload)
-        {
-            this.EnableReloading();
-        }
+        if (this.devSettings.AutomaticReloading)
+            this.TryEnableReloading();
     }
+
+    /// <summary>
+    /// Gets the configured load location path for this dev plugin.
+    /// </summary>
+    public string ConfiguredLocationPath => this.locationSettings.Path;
 
     /// <summary>
     /// Gets or sets a value indicating whether this dev plugin should start on boot.
@@ -77,19 +81,16 @@ internal sealed class LocalDevPlugin : LocalPlugin
     /// </summary>
     public bool AutomaticReload
     {
-        get => this.devSettings.AutomaticReloading;
+        get => this.fileWatcher != null;
         set
         {
-            this.devSettings.AutomaticReloading = value;
+            if (value && !this.TryEnableReloading())
+                return;
 
-            if (this.devSettings.AutomaticReloading)
-            {
-                this.EnableReloading();
-            }
-            else
-            {
+            if (!value)
                 this.DisableReloading();
-            }
+
+            this.devSettings.AutomaticReloading = value;
         }
     }
 
@@ -125,29 +126,35 @@ internal sealed class LocalDevPlugin : LocalPlugin
     /// <inheritdoc/>
     public override ValueTask DisposeAsync()
     {
-        if (this.fileWatcher != null)
-        {
-            this.fileWatcher.Changed -= this.OnFileChanged;
-            this.fileWatcherTokenSource.Cancel();
-            this.fileWatcher.Dispose();
-        }
-
+        this.DisableReloading();
         return base.DisposeAsync();
     }
 
-    /// <summary>
-    /// Configure this plugin for automatic reloading and enable it.
-    /// </summary>
-    public void EnableReloading()
+    private bool TryEnableReloading()
     {
-        if (this.fileWatcher == null && this.DllFile.DirectoryName != null)
+        if (this.fileWatcher != null)
+            return true;
+
+        try
         {
-            this.fileWatcherTokenSource = new CancellationTokenSource();
-            this.fileWatcher = new FileSystemWatcher(this.DllFile.DirectoryName);
+            this.fileWatcher = new FileSystemWatcher(this.DllFile.DirectoryName!, this.DllFile.Name);
+            if (this.fileWatcherTokenSource.IsCancellationRequested)
+                this.fileWatcherTokenSource = new CancellationTokenSource();
+
             this.fileWatcher.Changed += this.OnFileChanged;
-            this.fileWatcher.Filter = this.DllFile.Name;
             this.fileWatcher.NotifyFilter = NotifyFilters.LastWrite;
             this.fileWatcher.EnableRaisingEvents = true;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            this.DisableReloading();
+            Log.Error(ex, "Failed to watch dev plugin {PluginPath}", this.DllFile.FullName);
+            Service<NotificationManager>.GetNullable()?.AddNotification(
+                $"无法监听“{this.Name}”的文件变更，请检查插件目录和访问权限。",
+                "自动重载未开启",
+                NotificationType.Error);
+            return false;
         }
     }
 

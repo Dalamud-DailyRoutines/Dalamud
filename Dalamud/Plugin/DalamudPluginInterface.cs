@@ -110,7 +110,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public bool IsTesting { get; }
 
     /// <inheritdoc/>
-    public bool IsInProfile => !this.plugin.IsInDefaultProfile;
+    public bool IsInProfile => this.plugin.IsInAnyProfile;
 
     /// <inheritdoc/>
     public DateTime LoadTime { get; }

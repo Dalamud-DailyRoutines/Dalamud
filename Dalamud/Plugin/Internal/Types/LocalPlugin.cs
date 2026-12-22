@@ -67,7 +67,7 @@ internal class LocalPlugin : IAsyncDisposable
         this.manifestFile = LocalPluginManifest.GetManifestFile(this.DllFile);
         this.manifest     = manifest;
 
-        this.State = PluginState.Unloaded;
+        this.state = PluginState.Unloaded;
 
         var needsSaveDueToLegacyFiles = false;
 
@@ -134,10 +134,23 @@ internal class LocalPlugin : IAsyncDisposable
     /// </summary>
     public ILocalPluginManifest Manifest => this.manifest;
 
+    private PluginState state = PluginState.Unloaded;
+
     /// <summary>
     /// 获取或设置插件的当前状态。
     /// </summary>
-    public PluginState State { get; protected set; }
+    public PluginState State
+    {
+        get => this.state;
+        protected set
+        {
+            if (this.state == value)
+                return;
+
+            this.state = value;
+            Service<PluginManager>.GetNullable()?.NotifyPluginRuntimeStateChanged();
+        }
+    }
 
     /// <summary>
     /// Gets the plugin's Assembly, populated during <see cref="LoadAsync"/>.
@@ -170,17 +183,17 @@ internal class LocalPlugin : IAsyncDisposable
     public bool IsLoaded => this.State == PluginState.Loaded;
 
     /// <summary>
-    /// Gets a value indicating whether this plugin is in the default profile.
+    /// Gets a value indicating whether this plugin belongs to any custom collection.
     /// </summary>
-    public bool IsInDefaultProfile =>
-        Service<ProfileManager>.Get().IsInDefaultProfile(this.EffectiveWorkingPluginId);
+    public bool IsInAnyProfile =>
+        Service<ProfileManager>.Get().IsInAnyCustomProfile(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取一个值，表示此插件是否被任何配置文件希望激活。
     /// 包括默认配置文件。
     /// </summary>
     public bool IsWantedByAnyProfile =>
-        Service<ProfileManager>.Get().GetWantStateAsync(this.EffectiveWorkingPluginId, this.Manifest.InternalName, false, false).GetAwaiter().GetResult();
+        Service<ProfileManager>.Get().GetWantStateFast(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取插件当前的 APILevel
@@ -613,6 +626,26 @@ internal class LocalPlugin : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
         return this.loader?.LoadContext == context;
+    }
+
+    /// <summary>
+    /// Updates the source repository URL recorded in this plugin's manifest and persists it to disk.
+    /// </summary>
+    /// <param name="newUrl">The new repository URL.</param>
+    internal void UpdateInstalledFromUrl(string newUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newUrl);
+        var previousUrl = this.manifest.InstalledFromUrl;
+        this.manifest.InstalledFromUrl = newUrl;
+        try
+        {
+            this.SaveManifest("repo-url-migration");
+        }
+        catch
+        {
+            this.manifest.InstalledFromUrl = previousUrl;
+            throw;
+        }
     }
 
     /// <summary>

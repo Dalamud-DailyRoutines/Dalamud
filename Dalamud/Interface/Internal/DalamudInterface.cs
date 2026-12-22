@@ -347,6 +347,15 @@ internal class DalamudInterface : IInternalDisposableService
     }
 
     /// <summary>
+    ///     Opens the <see cref="PluginInstallerWindow" /> on the repository manager page.
+    /// </summary>
+    internal void OpenPluginInstallerToRepositories()
+    {
+        pluginWindow.OpenToRepositories();
+        pluginWindow.BringToFront();
+    }
+
+    /// <summary>
     ///     Opens the <see cref="SettingsWindow" />.
     /// </summary>
     public void OpenSettings()
