@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 
 using Dalamud.Configuration.Internal;
 using Dalamud.Logging.Internal;
@@ -11,7 +10,7 @@ using Dalamud.Utility;
 namespace Dalamud.Plugin.Internal.Profiles;
 
 /// <summary>
-/// Class representing a single runtime profile.
+/// Class representing a single user-created plugin collection.
 /// </summary>
 internal class Profile
 {
@@ -19,8 +18,6 @@ internal class Profile
 
     private readonly ProfileManager manager;
     private readonly ProfileModelV1 modelV1;
-
-    private readonly Dictionary<Guid, bool> ephemeralWantOverrides = new();
     private readonly Lock profileLock = new();
 
     /// <summary>
@@ -28,56 +25,18 @@ internal class Profile
     /// </summary>
     /// <param name="manager">The manager this profile belongs to.</param>
     /// <param name="model">The model this profile is tied to.</param>
-    /// <param name="isDefaultProfile">Whether this profile is the default profile.</param>
-    /// <param name="isBoot">Whether this profile was initialized during bootup.</param>
-    public Profile(ProfileManager manager, ProfileModel model, bool isDefaultProfile, bool isBoot)
+    public Profile(ProfileManager manager, ProfileModel model)
     {
         this.manager = manager;
-        this.IsDefaultProfile = isDefaultProfile;
         this.modelV1 = model as ProfileModelV1 ??
                        throw new ArgumentException("Model was null or unhandled version");
 
-        // We don't actually enable plugins here, PM will do it on bootup
-        if (isDefaultProfile)
-        {
-            // Default profile cannot be disabled
-            this.IsEnabled = this.modelV1.IsEnabled = true;
-            this.Name = this.modelV1.Name = "DEFAULT";
-        }
-        else if (isBoot)
-        {
-            if (this.StartupPolicy == ProfileModelV1.ProfileStartupPolicy.AlwaysEnable)
-            {
-                this.IsEnabled = true;
-                Log.Verbose("{Guid} set enabled because always enable", this.modelV1.Guid);
-            }
-            else if (this.StartupPolicy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable)
-            {
-                this.IsEnabled = false;
-                Log.Verbose("{Guid} set disabled because always disable", this.modelV1.Guid);
-            }
-            else if (this.StartupPolicy == ProfileModelV1.ProfileStartupPolicy.RememberState)
-            {
-                this.IsEnabled = this.modelV1.IsEnabled;
-                Log.Verbose("{Guid} set enabled because remember", this.modelV1.Guid);
-            }
-            else
-            {
-                throw new ArgumentOutOfRangeException(nameof(this.StartupPolicy));
-            }
-        }
-        else
-        {
-            Log.Verbose("{Guid} not enabled", this.modelV1.Guid);
-        }
-
-        Log.Verbose("Init profile {Guid} ({Name}) enabled:{Enabled} policy:{Policy} plugins:{NumPlugins} wants enable:{Status} with character filter:{EnableForCharacters} enabled characters:{NumEnabledCharacters}",
+        Log.Verbose("Init profile {Guid} ({Name}) autoApply:{Enabled} policy:{Policy} plugins:{NumPlugins} with character filter:{EnableForCharacters} enabled characters:{NumEnabledCharacters}",
                     this.modelV1.Guid,
                     this.modelV1.Name,
                     this.modelV1.IsEnabled,
                     this.modelV1.StartupPolicy,
                     this.modelV1.Plugins.Count,
-                    this.IsEnabled,
                     this.modelV1.EnableForCharacters,
                     this.modelV1.EnabledCharacters?.Count ?? 0);
     }
@@ -87,24 +46,30 @@ internal class Profile
     /// </summary>
     public string Name
     {
-        get => this.modelV1.Name;
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.Name;
+        }
         set
         {
-            this.modelV1.Name = value;
+            using (this.profileLock.EnterScope())
+                this.modelV1.Name = value;
+
             Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
         }
     }
 
     /// <summary>
-    /// Gets or sets a value indicating whether this profile shall always be enabled at boot.
+    /// Gets a value indicating whether this profile shall always be enabled at boot.
     /// </summary>
     public ProfileModelV1.ProfileStartupPolicy StartupPolicy
     {
-        get => this.modelV1.StartupPolicy ?? ProfileModelV1.ProfileStartupPolicy.RememberState;
-        set
+        get
         {
-            this.modelV1.StartupPolicy = value;
-            Service<DalamudConfiguration>.Get().QueueSave();
+            using (this.profileLock.EnterScope())
+                return this.modelV1.StartupPolicy ?? ProfileModelV1.ProfileStartupPolicy.RememberState;
         }
     }
 
@@ -114,20 +79,40 @@ internal class Profile
     public Guid Guid => this.modelV1.Guid;
 
     /// <summary>
-    /// Gets a value indicating whether this profile is currently enabled.
+    /// Gets a value indicating whether automatic application is enabled for this collection.
     /// </summary>
-    public bool IsEnabled { get; private set; }
+    public bool IsEnabled
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.IsEnabled;
+        }
+    }
 
     /// <summary>
-    /// Gets a value indicating whether this profile is the default profile.
+    /// Gets a value indicating whether this collection is filtered by specific characters.
     /// </summary>
-    public bool IsDefaultProfile { get; }
+    public bool EnableForCharacters
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.EnableForCharacters;
+        }
+    }
 
     /// <summary>
     /// Gets all plugins declared in this profile.
     /// </summary>
-    public IEnumerable<ProfilePluginEntry> Plugins =>
-        this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled));
+    public IEnumerable<ProfilePluginEntry> Plugins
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled)).ToList();
+        }
+    }
 
     /// <summary>
     /// Gets this profile's underlying model.
@@ -135,33 +120,91 @@ internal class Profile
     public ProfileModel Model => this.modelV1;
 
     /// <summary>
-    /// Get a disposable that will lock the plugin list while it is not disposed.
-    /// You must NEVER use this in async code.
+    /// Updates <see cref="EnableForCharacters"/> while keeping legacy activation fields normalized for downgrade safety.
     /// </summary>
-    /// <returns>The aforementioned disposable.</returns>
-    public IDisposable GetSyncScope() => new ScopedSyncRoot(this);
-
-    /// <summary>
-    /// Set this profile's state. This cannot be called for the default profile.
-    /// This will block until all states have been applied.
-    /// </summary>
-    /// <param name="enabled">Whether the profile is enabled.</param>
-    /// <param name="apply">Whether the current state should immediately be applied.</param>
-    /// <exception cref="InvalidOperationException">Thrown when an untoggleable profile is toggled.</exception>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task SetStateAsync(bool enabled, bool apply = true)
+    /// <param name="enabled">Whether character-scoped auto-apply is enabled.</param>
+    public void SetCharacterAutoApply(bool enabled)
     {
-        if (this.IsDefaultProfile)
-            throw new InvalidOperationException("Cannot set state of default profile");
+        using (this.profileLock.EnterScope())
+        {
+            this.modelV1.IsEnabled = false;
+            this.modelV1.StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState;
+            this.modelV1.EnableForCharacters = enabled;
+        }
 
-        Debug.Assert(this.IsEnabled != enabled, "Trying to set state of a profile to the same state");
-        this.IsEnabled = this.modelV1.IsEnabled = enabled;
-        Log.Verbose("Set state {State} for {Guid}", enabled, this.modelV1.Guid);
+        Log.Verbose("Set character auto-apply state {State} for {Guid}", enabled, this.modelV1.Guid);
 
         Service<DalamudConfiguration>.Get().QueueSave();
+        this.manager.NotifyProfileDataChanged();
+    }
 
-        if (apply)
-            await this.manager.ApplyAllWantStatesAsync("SetStateAsync");
+    /// <summary>
+    /// Adds a character to this collection's enabled character list if not already present.
+    /// </summary>
+    /// <param name="displayName">The character display name.</param>
+    /// <param name="contentId">The character content ID.</param>
+    /// <param name="serverName">The character home world name.</param>
+    /// <returns><see langword="true"/> if the character was added; otherwise <see langword="false"/>.</returns>
+    public bool AddEnabledCharacter(string displayName, ulong contentId, string serverName)
+    {
+        var added = false;
+        using (this.profileLock.EnterScope())
+        {
+            this.modelV1.EnabledCharacters ??= [];
+            if (this.modelV1.EnabledCharacters.All(x => x.ContentId != contentId))
+            {
+                this.modelV1.EnabledCharacters.Add(new ProfileModelV1.ProfileModelV1Character(displayName, contentId, serverName));
+                added = true;
+            }
+        }
+
+        if (added)
+        {
+            Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
+        }
+
+        return added;
+    }
+
+    /// <summary>
+    /// Removes a character from this collection's enabled character list.
+    /// </summary>
+    /// <param name="contentId">The character content ID to remove.</param>
+    /// <returns><see langword="true"/> if a character was removed; otherwise <see langword="false"/>.</returns>
+    public bool RemoveEnabledCharacter(ulong contentId)
+    {
+        var removed = false;
+        using (this.profileLock.EnterScope())
+        {
+            if (this.modelV1.EnabledCharacters != null)
+                removed = this.modelV1.EnabledCharacters.RemoveAll(x => x.ContentId == contentId) > 0;
+        }
+
+        if (removed)
+        {
+            Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Returns a snapshot of characters bound to this collection.
+    /// </summary>
+    /// <returns>A read-only list of character tuples.</returns>
+    public IReadOnlyList<(ulong ContentId, string DisplayName, string ServerName)> GetEnabledCharactersSnapshot()
+    {
+        using (this.profileLock.EnterScope())
+        {
+            if (this.modelV1.EnabledCharacters == null || this.modelV1.EnabledCharacters.Count == 0)
+                return [];
+
+            return this.modelV1.EnabledCharacters
+                       .Select(x => (x.ContentId, x.DisplayName, x.ServerName))
+                       .ToArray();
+        }
     }
 
     /// <summary>
@@ -173,44 +216,19 @@ internal class Profile
     {
         using (this.profileLock.EnterScope())
         {
-            if (this.ephemeralWantOverrides.TryGetValue(workingPluginId, out var overrideState))
-            {
-                return overrideState;
-            }
-
             var entry = this.modelV1.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId);
             return entry?.IsEnabled;
         }
     }
 
     /// <summary>
-    /// Override the state of a particular plugin in this profile without modifying the profile itself.
-    /// The plugin must already be in the profile. Does not apply.
-    /// </summary>
-    /// <param name="workingPluginId">The ID of the plugin.</param>
-    /// <param name="state">Whether the plugin should be enabled.</param>
-    /// <exception cref="PluginNotFoundException">Thrown if the plugin is not present in the profile.</exception>
-    public void SetEphemeralOverride(Guid workingPluginId, bool state)
-    {
-        if (this.modelV1.Plugins.All(x => x.WorkingPluginId != workingPluginId))
-            throw new PluginNotFoundException(workingPluginId);
-
-        lock (this.ephemeralWantOverrides)
-        {
-            this.ephemeralWantOverrides[workingPluginId] = state;
-        }
-    }
-
-    /// <summary>
-    /// Add a plugin to this profile with the desired state, or change the state of a plugin in this profile.
-    /// This will block until all states have been applied.
+    /// Adds a plugin to this collection or updates its desired state without affecting global plugin states or running plugins.
     /// </summary>
     /// <param name="workingPluginId">The ID of the plugin.</param>
     /// <param name="internalName">The internal name of the plugin, if available.</param>
-    /// <param name="state">Whether the plugin should be enabled.</param>
-    /// <param name="apply">Whether the current state should immediately be applied.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task AddOrUpdateAsync(Guid workingPluginId, string? internalName, bool state, bool apply = true)
+    /// <param name="state">Whether the plugin should be enabled when this collection is applied.</param>
+    /// <param name="currentlyInstalledIds">Optional set of currently installed plugin IDs used to match and deduplicate stale entries.</param>
+    public void AddOrUpdatePlugin(Guid workingPluginId, string? internalName, bool state, IReadOnlySet<Guid>? currentlyInstalledIds = null)
     {
         Debug.Assert(workingPluginId != Guid.Empty, "Trying to add plugin with empty guid");
 
@@ -220,6 +238,34 @@ internal class Profile
             if (existing != null)
             {
                 existing.IsEnabled = state;
+                if (!internalName.IsNullOrEmpty())
+                {
+                    existing.InternalName = internalName;
+                    this.modelV1.Plugins.RemoveAll(x => !ReferenceEquals(x, existing) && IsStaleMatch(x, internalName, currentlyInstalledIds));
+                }
+            }
+            else if (!internalName.IsNullOrEmpty())
+            {
+                var staleMatches = this.modelV1.Plugins.Where(x => IsStaleMatch(x, internalName, currentlyInstalledIds)).ToList();
+                if (staleMatches.Count > 0)
+                {
+                    var target = staleMatches[0];
+                    target.WorkingPluginId = workingPluginId;
+                    target.IsEnabled = state;
+                    target.InternalName = internalName;
+
+                    for (var i = 1; i < staleMatches.Count; i++)
+                        this.modelV1.Plugins.Remove(staleMatches[i]);
+                }
+                else
+                {
+                    this.modelV1.Plugins.Add(new ProfileModelV1.ProfileModelV1Plugin
+                    {
+                        InternalName = internalName,
+                        WorkingPluginId = workingPluginId,
+                        IsEnabled = state,
+                    });
+                }
             }
             else
             {
@@ -232,67 +278,35 @@ internal class Profile
             }
         }
 
-        Log.Information("Adding plugin {Plugin}({Guid}) to profile {Profile} with state {State}", internalName, workingPluginId, this.Guid, state);
-
-        this.ClearEphemeralOverride(workingPluginId);
-
-        // We need to remove this plugin from the default profile, if it declares it.
-        if (!this.IsDefaultProfile && this.manager.DefaultProfile.WantsPlugin(workingPluginId) != null)
-        {
-            Log.Information("=> Removing plugin {Plugin}({Guid}) from default profile", internalName, workingPluginId);
-            await this.manager.DefaultProfile.RemoveAsync(workingPluginId, false);
-        }
-
+        Log.Information("Updated plugin {Plugin}({Guid}) in profile {Profile} with state {State}", internalName, workingPluginId, this.Guid, state);
         Service<DalamudConfiguration>.Get().QueueSave();
-
-        if (apply)
-            await this.manager.ApplyAllWantStatesAsync("AddOrUpdateAsync");
+        this.manager.NotifyProfileDataChanged();
     }
 
     /// <summary>
-    /// Remove a plugin from this profile.
-    /// This will block until all states have been applied.
+    /// Removes a plugin from this collection without affecting global plugin states or running plugins.
     /// </summary>
     /// <param name="workingPluginId">The ID of the plugin.</param>
-    /// <param name="apply">Whether the current state should immediately be applied.</param>
-    /// <param name="checkDefault">
-    /// Whether to throw when a plugin is removed from the default profile, without being in another profile.
-    /// Used to prevent orphan plugins, but can be ignored when cleaning up old entries.
-    /// </param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task RemoveAsync(Guid workingPluginId, bool apply = true, bool checkDefault = true)
+    /// <param name="internalName">Optional internal name used to remove stale entries when the ID is not found.</param>
+    /// <param name="currentlyInstalledIds">Optional set of currently installed plugin IDs used to identify stale entries.</param>
+    public void RemovePlugin(Guid workingPluginId, string? internalName = null, IReadOnlySet<Guid>? currentlyInstalledIds = null)
     {
-        ProfileModelV1.ProfileModelV1Plugin entry;
+        var removed = 0;
         using (this.profileLock.EnterScope())
         {
-            entry = this.modelV1.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId)
-                ?? throw new PluginNotFoundException(workingPluginId);
-            if (!this.modelV1.Plugins.Remove(entry))
-                throw new Exception("Couldn't remove plugin from model collection");
+            if (workingPluginId != Guid.Empty)
+                removed = this.modelV1.Plugins.RemoveAll(x => x.WorkingPluginId == workingPluginId);
+
+            if (removed == 0 && !internalName.IsNullOrEmpty())
+                removed = this.modelV1.Plugins.RemoveAll(x => IsStaleMatch(x, internalName, currentlyInstalledIds));
         }
 
-        Log.Information("Removing plugin {Plugin}({Guid}) from profile {Profile}", entry.InternalName, entry.WorkingPluginId, this.Guid);
+        if (removed == 0)
+            return;
 
-        this.ClearEphemeralOverride(workingPluginId);
-
-        // We need to add this plugin back to the default profile, if we were the last profile to have it.
-        if (!this.manager.IsInAnyProfile(workingPluginId))
-        {
-            if (!this.IsDefaultProfile)
-            {
-                Log.Information("=> Adding plugin {Plugin}({Guid}) back to default profile", entry.InternalName, entry.WorkingPluginId);
-                await this.manager.DefaultProfile.AddOrUpdateAsync(workingPluginId, entry.InternalName, this.IsEnabled && entry.IsEnabled, false);
-            }
-            else if (checkDefault)
-            {
-                throw new PluginNotInDefaultProfileException(workingPluginId.ToString());
-            }
-        }
-
+        Log.Information("Removed {Count} entry/entries for plugin {Plugin}({Guid}) from profile {Profile}", removed, internalName, workingPluginId, this.Guid);
         Service<DalamudConfiguration>.Get().QueueSave();
-
-        if (apply)
-            await this.manager.ApplyAllWantStatesAsync("RemoveAsync");
+        this.manager.NotifyProfileDataChanged();
     }
 
     /// <summary>
@@ -303,105 +317,70 @@ internal class Profile
     /// <returns>Whether the profile wants to be active.</returns>
     public bool CheckWantsActiveFromGameState(ulong currentCharacterContentId)
     {
-        if (!this.modelV1.EnableForCharacters)
-            return true;
+        using (this.profileLock.EnterScope())
+        {
+            if (!this.modelV1.EnableForCharacters)
+                return true;
 
-        return this.modelV1.EnabledCharacters?.Any(x => x.ContentId == currentCharacterContentId) == true;
+            return this.modelV1.EnabledCharacters?.Any(x => x.ContentId == currentCharacterContentId) == true;
+        }
     }
 
     /// <summary>
-    /// This function tries to migrate all plugins with this internalName which do not have
-    /// a GUID to the specified GUID.
-    /// This is best-effort and will probably work well for anyone that only uses regular plugins.
+    /// Migrates empty-GUID entries matching <paramref name="internalName"/> to <paramref name="newGuid"/> and removes duplicates.
     /// </summary>
     /// <param name="internalName">InternalName of the plugin to migrate.</param>
     /// <param name="newGuid">Guid to use.</param>
     public void MigrateProfilesToGuidsForPlugin(string internalName, Guid newGuid)
     {
+        if (internalName.IsNullOrEmpty() || newGuid == Guid.Empty)
+            return;
+
+        var migrated = false;
         using (this.profileLock.EnterScope())
         {
-            foreach (var plugin in this.modelV1.Plugins)
-            {
-                // TODO: What should happen if a profile has a GUID locked in, but the plugin
-                // is not installed anymore? That probably means that the user uninstalled the plugin
-                // and is now reinstalling it. We should still satisfy that and update the ID.
+            var emptyMatches = this.modelV1.Plugins
+                                   .Where(x => x.WorkingPluginId == Guid.Empty &&
+                                               string.Equals(x.InternalName, internalName, StringComparison.OrdinalIgnoreCase))
+                                   .ToList();
+            if (emptyMatches.Count == 0)
+                return;
 
-                if (plugin.InternalName == internalName && plugin.WorkingPluginId == Guid.Empty)
-                {
-                    plugin.WorkingPluginId = newGuid;
-                    Log.Information("Migrated profile {Profile} plugin {Name} to guid {Guid}", this, internalName, newGuid);
-                }
+            var hasExact = this.modelV1.Plugins.Any(x => x.WorkingPluginId == newGuid);
+            if (hasExact)
+            {
+                foreach (var empty in emptyMatches)
+                    this.modelV1.Plugins.Remove(empty);
+
+                migrated = true;
+                Log.Information("Removed {Count} duplicate empty-GUID entry/entries for plugin {Name} in profile {Profile}", emptyMatches.Count, internalName, this);
+            }
+            else
+            {
+                emptyMatches[0].WorkingPluginId = newGuid;
+                for (var i = 1; i < emptyMatches.Count; i++)
+                    this.modelV1.Plugins.Remove(emptyMatches[i]);
+
+                migrated = true;
+                Log.Information("Migrated profile {Profile} plugin {Name} to guid {Guid}", this, internalName, newGuid);
             }
         }
 
-        Service<DalamudConfiguration>.Get().QueueSave();
+        if (migrated)
+        {
+            Service<DalamudConfiguration>.Get().QueueSave();
+            this.manager.NotifyProfileDataChanged();
+        }
     }
 
     /// <inheritdoc/>
     public override string ToString() => $"{this.Guid} ({this.Name})";
 
-    private void ClearEphemeralOverride(Guid workingPluginId)
-    {
-        lock (this.ephemeralWantOverrides)
-        {
-            if (this.ephemeralWantOverrides.Remove(workingPluginId))
-            {
-                Log.Information("=> Removing ephemeral override for plugin {Guid} in profile {Profile}", workingPluginId, this.Guid);
-            }
-        }
-    }
-}
-
-/// <summary>
-/// Exception indicating an issue during a profile operation.
-/// </summary>
-internal abstract class ProfileOperationException : Exception
-{
-    /// <summary>
-    /// Initializes a new instance of the <see cref="ProfileOperationException"/> class.
-    /// </summary>
-    /// <param name="message">Message to pass on.</param>
-    protected ProfileOperationException(string message)
-        : base(message)
-    {
-    }
-}
-
-/// <summary>
-/// Exception indicating that a plugin was not found in the default profile.
-/// </summary>
-internal sealed class PluginNotInDefaultProfileException : ProfileOperationException
-{
-    /// <summary>
-    /// Initializes a new instance of the <see cref="PluginNotInDefaultProfileException"/> class.
-    /// </summary>
-    /// <param name="internalName">The internal name of the plugin causing the error.</param>
-    public PluginNotInDefaultProfileException(string internalName)
-        : base($"The plugin '{internalName}' is not in the default profile, and cannot be removed")
-    {
-    }
-}
-
-/// <summary>
-/// Exception indicating that the plugin was not found.
-/// </summary>
-internal sealed class PluginNotFoundException : ProfileOperationException
-{
-    /// <summary>
-    /// Initializes a new instance of the <see cref="PluginNotFoundException"/> class.
-    /// </summary>
-    /// <param name="internalName">The internal name of the plugin causing the error.</param>
-    public PluginNotFoundException(string internalName)
-        : base($"The plugin '{internalName}' was not found in the profile")
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="PluginNotFoundException"/> class.
-    /// </summary>
-    /// <param name="workingPluginId">The ID of the plugin causing the error.</param>
-    public PluginNotFoundException(Guid workingPluginId)
-        : base($"The plugin '{workingPluginId}' was not found in the profile")
-    {
-    }
+    private static bool IsStaleMatch(
+        ProfileModelV1.ProfileModelV1Plugin entry,
+        string internalName,
+        IReadOnlySet<Guid>? currentlyInstalledIds) =>
+        string.Equals(entry.InternalName, internalName, StringComparison.OrdinalIgnoreCase) &&
+        (entry.WorkingPluginId == Guid.Empty ||
+         (currentlyInstalledIds != null && !currentlyInstalledIds.Contains(entry.WorkingPluginId)));
 }
