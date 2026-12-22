@@ -182,6 +182,19 @@ internal sealed class PluginOperationTracker
     }
 
     /// <summary>
+    /// Requests cancellation of every active operation that is still in a cancellable stage.
+    /// </summary>
+    public void CancelAll()
+    {
+        var hadAny = false;
+        foreach (var operation in this.activeByLockKey.Values)
+            hadAny |= operation.TryCancel();
+
+        if (hadAny)
+            this.RaiseOperationsChanged();
+    }
+
+    /// <summary>
     /// Attempts to retry a failed operation from recent history if its plugin is not currently busy.
     /// </summary>
     /// <param name="operationId">Failed operation ID to retry.</param>
@@ -211,6 +224,7 @@ internal sealed class PluginOperationTracker
 
         this.RaiseOperationsChanged();
 
+        var retryStartedAtUtc = DateTimeOffset.UtcNow;
         _ = Task.Run(async () =>
         {
             try
@@ -224,8 +238,11 @@ internal sealed class PluginOperationTracker
                 {
                     using (this.recentLock.EnterScope())
                     {
+                        // If the retry got far enough to be tracked, its own entry already describes the failure.
+                        // Only bring the original entry back if the retry never started a new operation.
                         if (!this.activeByLockKey.ContainsKey(removedEntry.Snapshot.LockKey) &&
-                            this.recentOperations.All(r => r.Snapshot.OperationId != removedEntry.Snapshot.OperationId))
+                            !this.recentOperations.Any(r => r.Snapshot.LockKey == removedEntry.Snapshot.LockKey &&
+                                                            r.Snapshot.StartedAtUtc >= retryStartedAtUtc))
                         {
                             this.recentOperations.Insert(0, removedEntry);
                             this.TrimRecentOperationsLocked();
@@ -595,6 +612,10 @@ internal sealed class PluginOperationTracker
             using (this.opLock.EnterScope())
             {
                 if (this.terminalMarked)
+                    return false;
+
+                // Progress<T> posts to the thread pool, so reports may arrive out of order.
+                if (this.download is { } previous && progress.BytesReceived < previous.BytesReceived)
                     return false;
 
                 this.download = progress;

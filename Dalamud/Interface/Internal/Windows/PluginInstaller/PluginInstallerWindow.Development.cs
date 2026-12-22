@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Textures.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
@@ -121,7 +121,7 @@ internal partial class PluginInstallerWindow
         ImGui.Button($"{BUTTON_TEXT}##{BUTTON_TEXT}testing");
 
         ImGui.SameLine();
-        PluginDetailPane.DrawVisitRepoUrlButton("https://google.com", true);
+        InstallerWidgets.Button("##tester_home", "插件主页", icon: FontAwesomeIcon.Globe);
 
         if (this.testerImages != null)
         {

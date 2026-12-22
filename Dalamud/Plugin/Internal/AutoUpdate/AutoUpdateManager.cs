@@ -176,6 +176,16 @@ internal class AutoUpdateManager : IServiceType
         }
     }
 
+    private static void ShowUpdatesSkipped(IActiveNotification notification)
+    {
+        notification.Title           = "自动更新";
+        notification.MinimizedText   = "已跳过自动更新";
+        notification.Type            = NotificationType.Info;
+        notification.Content         = "部分插件正在操作中，已跳过本次自动更新";
+        notification.UserDismissable = true;
+        notification.HardExpiry      = DateTime.Now.AddSeconds(30);
+    }
+
     private void OnUpdate(IFramework framework)
     {
         // If not logged in and the initial update has already completed, nothing more to do.
@@ -337,7 +347,14 @@ internal class AutoUpdateManager : IServiceType
                               .ToList();
 
         if (filteredPlugins.Count == 0)
+        {
+            this.nextUpdateCheckTime = DateTime.Now + TimeBetweenUpdateChecks;
+
+            if (notification != null)
+                ShowUpdatesSkipped(notification);
+
             return;
+        }
 
         notification                             ??= this.GetBaseNotification(new Notification());
         notification.Title                       =   Locs.NotificationTitleUpdatingPlugins;
@@ -357,7 +374,23 @@ internal class AutoUpdateManager : IServiceType
             notification.Progress = (float)updateProgress.PluginsProcessed / updateProgress.TotalPlugins;
         };
 
-        var pluginStates = (await this.pluginManager.UpdatePluginsAsync(filteredPlugins, this.isDryRun.Value, true, progress)).ToList();
+        List<PluginUpdateStatus> pluginStates;
+        try
+        {
+            pluginStates = (await this.pluginManager.UpdatePluginsAsync(filteredPlugins, this.isDryRun.Value, true, progress)).ToList();
+        }
+        catch
+        {
+            // Don't leave an undismissable progress notification behind.
+            notification.Title           = Locs.NotificationTitleUpdatesFailed;
+            notification.MinimizedText   = Locs.NotificationContentUpdatesFailedMinimized;
+            notification.Type            = NotificationType.Error;
+            notification.Content         = Locs.NotificationContentUpdatesFailed;
+            notification.UserDismissable = true;
+            notification.HardExpiry      = DateTime.Now.AddSeconds(30);
+            throw;
+        }
+
         this.pluginManager.PrintUpdatedPlugins(pluginStates, "自动更新了插件。");
 
         notification.Progress        = 1;
@@ -380,10 +413,7 @@ internal class AutoUpdateManager : IServiceType
 
         if (filteredPlugins.Count > 0 && pluginStates.Count == 0)
         {
-            notification.Title         = "自动更新";
-            notification.MinimizedText = "已跳过自动更新";
-            notification.Type          = NotificationType.Info;
-            notification.Content       = "部分插件正在操作中，已跳过本次自动更新";
+            ShowUpdatesSkipped(notification);
             return;
         }
 

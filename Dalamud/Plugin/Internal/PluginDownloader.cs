@@ -153,7 +153,7 @@ internal sealed class PluginDownloader
 
                         var now = Stopwatch.GetTimestamp();
                         var elapsed = Stopwatch.GetElapsedTime(lastReportTimestamp, now);
-                        if (elapsed.TotalMilliseconds >= ReportIntervalMs || bytesSinceReport >= BufferSize)
+                        if (elapsed.TotalMilliseconds >= ReportIntervalMs)
                         {
                             var elapsedSeconds = elapsed.TotalSeconds;
                             if (elapsedSeconds > 0)

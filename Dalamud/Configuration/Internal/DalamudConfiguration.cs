@@ -89,6 +89,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool UseSoilPluginManager { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the sidebar of the plugin installer shows labels instead of icons only.
+    /// </summary>
+    public bool PluginInstallerSidebarExpanded { get; set; }
+
+    /// <summary>
     /// Gets or sets a list of muted words.
     /// </summary>
     public List<string>? BadWords { get; set; }
@@ -399,6 +404,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether profiles are enabled.
     /// </summary>
     public bool ProfilesEnabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the activation state of legacy collections was already migrated
+    /// into the plugin state store. The legacy state can only be interpreted once, as it is reset by the migration.
+    /// </summary>
+    public bool LegacyCollectionStateMigrated { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the user has seen the profiles tutorial.

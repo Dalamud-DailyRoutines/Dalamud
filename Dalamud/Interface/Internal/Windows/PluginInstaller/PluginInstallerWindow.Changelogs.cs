@@ -1,8 +1,10 @@
+using System.Numerics;
+
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Textures.TextureWraps;
-using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
@@ -12,100 +14,100 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal partial class PluginInstallerWindow
 {
-    private void DrawChangelogList(
-        bool displayDalamud,
-        bool displayPlugins)
+    private void DrawChangelogList(bool displayDalamud, bool displayPlugins)
     {
         var entries = this.backend.QueryChangelogs(displayDalamud, displayPlugins, this.searchText);
-
         if (entries.Count == 0)
         {
-            ImGui.TextColored(
-                ImGuiColors.DalamudGrey2,
-                !string.IsNullOrWhiteSpace(this.searchText)
-                    ? "未找到符合搜索条件的更新日志"
-                    : !displayDalamud
-                        ? "已安装的插件均无更新日志"
-                        : "暂无更新日志");
+            var isSearching = !string.IsNullOrWhiteSpace(this.searchText);
+            InstallerWidgets.EmptyState(
+                isSearching ? FontAwesomeIcon.Search : FontAwesomeIcon.History,
+                isSearching ? "没有匹配的更新日志" : "暂无更新日志",
+                isSearching ? "换个关键词试试" : "已安装插件的更新内容会显示在这里");
             return;
         }
 
         for (var i = 0; i < entries.Count; i++)
-            this.DrawChangelogEntry(entries[i]);
+        {
+            using var id = ImRaii.PushId(i);
+            this.DrawChangelogEntry(entries[i], i > 0);
+        }
     }
 
-    private void DrawChangelogEntry(ChangelogEntryDto entry)
+    private void DrawChangelogEntry(ChangelogEntryDto entry, bool drawDivider)
     {
-        ImGui.Separator();
+        var scale = InstallerTheme.Scale;
+        var width = ImGui.GetContentRegionAvail().X - (6f * scale);
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        if (drawDivider)
+            drawList.AddRectFilled(start, start + new Vector2(width, 1f), InstallerTheme.U32(InstallerTheme.Divider));
 
-        var startCursor = ImGui.GetCursorPos();
-        var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
-        var cursorBeforeImage = ImGui.GetCursorPos();
-        var rectOffset = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
-
-        if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
+        start.Y += 12f * scale;
+        var iconSize = 36f * scale;
+        var textLeft = iconSize + (14f * scale);
+        var iconMax = start + new Vector2(iconSize);
+        if (ImGui.IsRectVisible(start, iconMax))
         {
-            IDalamudTextureWrap icon = entry.IsDalamud
-                ? this.imageCache.CorePluginIcon
-                : this.imageCache.DefaultIcon;
-
-            if (!entry.IsDalamud &&
-                !string.IsNullOrEmpty(entry.PluginKey) &&
-                !string.IsNullOrEmpty(entry.InternalName))
-            {
-                var iconSource = new PluginImageSource(
-                    entry.PluginKey,
-                    entry.InternalName,
-                    entry.IconUrl,
-                    null,
-                    entry.Dip17Channel,
-                    entry.DevPluginDirectory);
-                if (this.imageCache.TryGetIcon(in iconSource, out var cachedIconTex, out _) && cachedIconTex != null)
-                    icon = cachedIconTex;
-            }
-
-            ImGui.Image(icon.Handle, iconSize);
-        }
-        else
-        {
-            ImGui.Dummy(iconSize);
+            drawList.AddImageRounded(
+                this.GetChangelogIcon(entry).Handle,
+                start,
+                iconMax,
+                Vector2.Zero,
+                Vector2.One,
+                InstallerTheme.U32(Vector4.One),
+                MathF.Min(InstallerTheme.Rounding * 1.5f, iconSize * 0.25f));
         }
 
-        ImGui.SameLine();
-        ImGuiHelpers.ScaledDummy(5, 0);
-        ImGui.SameLine();
-
-        var cursor = ImGui.GetCursorPos();
-        ImGui.TextUnformatted(entry.Title ?? string.Empty);
-
-        ImGui.SameLine();
-        ImGui.TextColored(ImGuiColors.DalamudGrey3, $" v{entry.Version}");
-
-        if (!string.IsNullOrEmpty(entry.Author))
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(ImGuiColors.DalamudGrey3, $" 作者：{entry.Author}");
-        }
-
+        var dateWidth = 0f;
         if (entry.DateUtc != DateTime.MinValue)
         {
             var localDate = entry.DateUtc.ToLocalTime();
-            var whenText = localDate.LocRelativePastLong();
-            var whenSize = ImGui.CalcTextSize(whenText);
-            ImGui.SameLine(MathF.Max(cursor.X, ImGui.GetWindowWidth() - whenSize.X - (25 * ImGuiHelpers.GlobalScale)));
-            ImGui.TextColored(ImGuiColors.DalamudGrey3, whenText);
+            var dateText = localDate.LocRelativePastLong();
+            dateWidth = ImGui.CalcTextSize(dateText).X;
+            ImGui.SetCursorScreenPos(start + new Vector2(width - dateWidth, 0f));
+            ImGui.TextColored(InstallerTheme.TextMuted, dateText);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("发布于：" + localDate.LocAbsolute());
+                ImGui.SetTooltip(localDate.LocAbsolute());
+            dateWidth += 12f * scale;
         }
 
-        cursor.Y += ImGui.GetTextLineHeightWithSpacing();
-        ImGui.SetCursorPos(cursor);
+        var title = InstallerText.Fit(entry.Title, (width - textLeft - dateWidth) * 0.6f);
+        var x = start.X + textLeft;
+        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.Text), title.Text ?? string.Empty);
+        x += title.Width + (8f * scale);
+        var version = InstallerText.Fit(entry.Version, start.X + width - dateWidth - x);
+        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.AccentText), version.Text ?? string.Empty);
+        x += version.Width + (10f * scale);
+        var author = InstallerText.Fit(entry.Author, start.X + width - dateWidth - x);
+        if (author.Text != null)
+            drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.TextMuted), author.Text);
 
-        ImGui.TextWrapped(entry.Text ?? string.Empty);
+        ImGui.SetCursorScreenPos(start + new Vector2(textLeft, ImGui.GetTextLineHeight() + (6f * scale)));
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - textLeft);
+        ImGui.TextColored(InstallerTheme.TextSecondary, entry.Text?.Trim() ?? string.Empty);
+        ImGui.PopTextWrapPos();
 
-        var endCursor = ImGui.GetCursorPos();
-        var sectionSize = Math.Max(66 * ImGuiHelpers.GlobalScale, endCursor.Y - startCursor.Y);
-        startCursor.Y += sectionSize;
-        ImGui.SetCursorPos(startCursor);
+        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (12f * scale);
+        ImGui.SetCursorScreenPos(new Vector2(start.X, bottom));
+        ImGui.Dummy(Vector2.Zero);
+    }
+
+    private IDalamudTextureWrap GetChangelogIcon(ChangelogEntryDto entry)
+    {
+        if (entry.IsDalamud)
+            return this.imageCache.CorePluginIcon;
+
+        if (string.IsNullOrEmpty(entry.PluginKey) || string.IsNullOrEmpty(entry.InternalName))
+            return this.imageCache.DefaultIcon;
+
+        var source = new PluginImageSource(
+            entry.PluginKey,
+            entry.InternalName,
+            entry.IconUrl,
+            null,
+            entry.Dip17Channel,
+            entry.DevPluginDirectory);
+        return this.imageCache.TryGetIcon(in source, out var icon, out _) && icon != null ? icon : this.imageCache.DefaultIcon;
     }
 }

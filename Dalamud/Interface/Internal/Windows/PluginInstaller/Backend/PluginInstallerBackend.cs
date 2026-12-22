@@ -10,6 +10,7 @@ using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Internal;
+using Dalamud.Plugin.Internal.Exceptions;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
@@ -657,9 +658,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                 null,
                 _ =>
                 {
-                    var retryResult = this.SubmitUpdateCore(pluginKey, enableAfterUpdate);
-                    if (!retryResult.Success && !string.IsNullOrEmpty(retryResult.ErrorMessage))
-                        Notify($"重试更新失败：{retryResult.ErrorMessage}", "更新失败", NotificationType.Error);
+                    EnsureRetrySubmitted(this.SubmitUpdateCore(pluginKey, enableAfterUpdate), "重试更新失败", "更新失败");
 
                     return Task.CompletedTask;
                 },
@@ -980,6 +979,55 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
+    /// 清除未运行插件的启用状态，使其不再于启动时自动加载。
+    /// </summary>
+    /// <param name="pluginKey">插件键。</param>
+    /// <returns>命令执行结果。</returns>
+    public CommandResult StopAutoLoad(string pluginKey)
+    {
+        var pm = this.GetPluginManager();
+        var prof = this.GetProfileManager();
+        if (pm == null || prof == null)
+            return FailPrecondition("插件管理器尚未就绪");
+
+        var plugin = this.FindLocalPlugin(pluginKey);
+        if (plugin == null)
+            return FailPrecondition("未找到指定插件");
+
+        if (!pm.OperationTracker.TryBegin(
+                GetLockKey(plugin),
+                pluginKey,
+                plugin.Name,
+                PluginOperationKind.Disable,
+                null,
+                null,
+                out var handle))
+        {
+            return FailPrecondition("此插件正在操作中");
+        }
+
+        using var opHandle = handle!;
+
+        // 持有操作锁后再检查，避免与进行中的加载竞争。
+        if (!this.GetPluginCapabilities(pluginKey).CanStopAutoLoad)
+        {
+            const string message = "此插件正在运行，或未设置为自动加载";
+            opHandle.MarkFailed(PluginErrorCategory.PreconditionFailed, message);
+            return FailPrecondition(message);
+        }
+
+        // apply 为 false 时只写入状态，不会等待任何异步操作。
+        prof.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false)
+            .GetAwaiter()
+            .GetResult();
+        opHandle.MarkCompleted();
+
+        this.InvalidateListAndDetail();
+        this.RaiseStateChanged();
+        return new CommandResult(true, OperationId: opHandle.OperationId);
+    }
+
+    /// <summary>
     /// 卸载或切换指定插件的计划删除状态。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>
@@ -1211,6 +1259,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         {
             var succeeded = 0;
             var failed = 0;
+            var skipped = 0;
 
             foreach (var plugin in targets)
             {
@@ -1219,7 +1268,10 @@ internal sealed class PluginInstallerBackend : IDisposable
                 var kind = enabled ? PluginOperationKind.Enable : PluginOperationKind.Disable;
 
                 if (!pm.OperationTracker.TryBegin(lockKey, pluginKey, plugin.Name, kind, batchId, null, out var handle))
+                {
+                    skipped++;
                     continue;
+                }
 
                 using (handle!)
                 {
@@ -1251,8 +1303,8 @@ internal sealed class PluginInstallerBackend : IDisposable
             this.RaiseStateChanged();
 
             var title = enabled ? "批量启用" : "批量禁用";
-            if (failed > 0)
-                Notify($"已{(enabled ? "启用" : "禁用")} {succeeded} 个插件，{failed} 个失败", title, NotificationType.Warning);
+            if (failed > 0 || skipped > 0)
+                Notify($"已{(enabled ? "启用" : "禁用")} {succeeded} 个插件，{failed} 个失败，{skipped} 个因正在操作中而跳过", title, NotificationType.Warning);
             else
                 Notify($"已{(enabled ? "启用" : "禁用")} {succeeded} 个插件", title, NotificationType.Success);
         });
@@ -2017,7 +2069,13 @@ internal sealed class PluginInstallerBackend : IDisposable
         _ = releases.GetVersionForCurrentTrack().ContinueWith(t =>
         {
             if (!t.IsCompletedSuccessfully)
+            {
+                // Try again the next time the installer is opened.
+                using (this.stateLock.EnterScope())
+                    this.dalamudUpdateCheckStarted = false;
+
                 return;
+            }
 
             var versionInfo = t.Result;
             if (versionInfo.AssemblyVersion != Versioning.GetScmVersion())
@@ -2636,12 +2694,6 @@ internal sealed class PluginInstallerBackend : IDisposable
         }
 
         var cloned = prof.CloneProfile(profile);
-        if (cloned == null)
-        {
-            ReportProfileError("合集数据不完整，无法复制", "无法复制合集", onError);
-            return null;
-        }
-
         this.InvalidateListAndDetail();
         this.RaiseStateChanged();
         return cloned.Guid;
@@ -2880,6 +2932,19 @@ internal sealed class PluginInstallerBackend : IDisposable
     private static CommandResult FailPrecondition(string message) =>
         new(false, ErrorCategory: PluginErrorCategory.PreconditionFailed, ErrorMessage: message);
 
+    /// <summary>
+    /// Reports a retry that could not be submitted. Throws so that the tracker keeps the failed operation around,
+    /// allowing the user to retry again once the precondition is met.
+    /// </summary>
+    private static void EnsureRetrySubmitted(CommandResult result, string message, string title)
+    {
+        if (result.Success)
+            return;
+
+        Notify($"{message}：{result.ErrorMessage}", title, NotificationType.Error);
+        throw new PluginPreconditionFailedException(result.ErrorMessage ?? message);
+    }
+
     private static void Notify(string content, string title, NotificationType type) =>
         Service<NotificationManager>.GetNullable()?.AddNotification(content, title, type);
 
@@ -2930,9 +2995,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                 null,
                 _ =>
                 {
-                    var retryResult = this.SubmitInstall(repoUrl, internalName, effectiveUseTesting);
-                    if (!retryResult.Success && !string.IsNullOrEmpty(retryResult.ErrorMessage))
-                        Notify($"重试安装失败：{retryResult.ErrorMessage}", "安装失败", NotificationType.Error);
+                    EnsureRetrySubmitted(this.SubmitInstall(repoUrl, internalName, effectiveUseTesting), "重试安装失败", "安装失败");
 
                     return Task.CompletedTask;
                 },
