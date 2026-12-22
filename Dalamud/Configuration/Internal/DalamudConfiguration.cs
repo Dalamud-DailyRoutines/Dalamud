@@ -401,6 +401,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool ProfilesEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the activation state of legacy collections was already migrated
+    /// into the plugin state store. The legacy state can only be interpreted once, as it is reset by the migration.
+    /// </summary>
+    public bool LegacyCollectionStateMigrated { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the user has seen the profiles tutorial.
     /// </summary>
     public bool ProfilesHasSeenTutorial { get; set; }

@@ -433,9 +433,13 @@ internal partial class ProfileManager : IServiceType
     /// </summary>
     /// <param name="toClone">The profile to clone.</param>
     /// <returns>The cloned profile, or <see langword="null"/> if the profile data is invalid.</returns>
-    public Profile? CloneProfile(Profile toClone)
+    public Profile CloneProfile(Profile toClone)
     {
-        return this.ImportProfile(toClone.Model.SerializeForShare());
+        // Don't go through the share string here. It drops the plugin IDs, which are needed to tell apart
+        // a regular plugin and a dev plugin with the same internal name.
+        return this.CreateProfileFromPlugins(
+            toClone.Name,
+            toClone.Plugins.Select(x => (x.WorkingPluginId, (string?)x.InternalName, x.IsEnabled)).ToList());
     }
 
     /// <summary>
@@ -480,6 +484,18 @@ internal partial class ProfileManager : IServiceType
                     plugin.WorkingPluginId = Guid.Empty;
                 }
             }
+
+            // Share strings only carry internal names, so entries that were distinct when exporting
+            // (e.g. a regular and a dev version of the same plugin) may resolve to the same plugin here.
+            modelV1.Plugins = modelV1.Plugins
+                                     .GroupBy(x => x.InternalName, StringComparer.OrdinalIgnoreCase)
+                                     .Select(group =>
+                                     {
+                                         var merged = group.First();
+                                         merged.IsEnabled = group.Any(x => x.IsEnabled);
+                                         return merged;
+                                     })
+                                     .ToList();
         }
         else
         {
@@ -1168,7 +1184,10 @@ internal partial class ProfileManager : IServiceType
             {
                 characterBoundModels.Add(modelV1);
 
-                if (policy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable)
+                // Collections that were turned off must not start applying themselves on login.
+                // IsEnabled is always reset below, so RememberState can only be evaluated on the first migration.
+                if (policy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable ||
+                    (!legacyEnabled && !this.config.LegacyCollectionStateMigrated))
                 {
                     modelV1.EnableForCharacters = false;
                     changed = true;
@@ -1208,6 +1227,12 @@ internal partial class ProfileManager : IServiceType
                 migratedCount++;
                 changed = true;
             }
+        }
+
+        if (!this.config.LegacyCollectionStateMigrated)
+        {
+            this.config.LegacyCollectionStateMigrated = true;
+            changed = true;
         }
 
         if (changed)
