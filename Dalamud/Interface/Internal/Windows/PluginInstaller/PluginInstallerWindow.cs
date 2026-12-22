@@ -1,13 +1,11 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using System.Threading;
 
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
-using Dalamud.Interface.Colors;
-using Dalamud.Interface.Components;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -24,13 +22,16 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal partial class PluginInstallerWindow : Window, IDisposable
 {
-    private const float SidebarWidth = 128f;
-    private const float CompactDefaultWidth = 760f;
-    private const float DefaultDetailWidth = 480f;
-    private const float WideUtilityDefaultWidth = 980f;
-    private const float MinCompactWidth = 540f;
-    private const float MinExpandedWidth = 900f;
-    private const float MinManagementWidth = 860f;
+    private const float CompactDefaultWidth = 640f;
+    private const float DefaultDetailWidth = 400f;
+    private const float WideUtilityDefaultWidth = 860f;
+    private const float MinCompactWidth = 460f;
+    private const float MinExpandedWidth = 780f;
+    private const float MinManagementWidth = 740f;
+    private const float MinListWidth = 340f;
+    private const float MinPinnedListWidth = 420f;
+    private const float MinDetailWidth = 340f;
+    private const float MinUtilityContentWidth = 640f;
     private const float DefaultWindowHeight = 640f;
     private const float MinWindowHeight = 480f;
 
@@ -57,6 +58,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly DalamudConfiguration configuration;
     private readonly PluginInstallerBackend backend;
     private readonly InstallerModalsView modalsView;
+    private readonly PluginActions pluginActions;
+    private readonly SidebarView sidebarView;
     private readonly PluginListView listView;
     private readonly PluginDetailPane detailPane;
     private readonly OperationBarView operationBarView;
@@ -68,6 +71,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly HashSet<string> busyLockKeys = new(StringComparer.Ordinal);
     private readonly HashSet<PluginCategoryManager.CategoryKind> highlightedCategories = [];
     private readonly HashSet<string> retryingRepoUrls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<RepoStatusDto> failedRepos = [];
+    private readonly Action closeDetail;
+    private readonly Action searchAllPlugins;
+    private readonly Action openRepositories;
 
     private PluginCategoryManager.GroupKind currentGroupKind = PluginCategoryManager.GroupKind.Available;
     private PluginCategoryManager.CategoryKind currentCategoryKind = PluginCategoryManager.CategoryKind.All;
@@ -87,13 +94,14 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private float lastLogicalHeight = DefaultWindowHeight;
     private float? pendingTargetWidth;
     private bool appliedOneShotSize;
-    private float lastCompactListLogicalWidth = CompactDefaultWidth - SidebarWidth - 26f;
+    private float lastCompactListWidth = CompactDefaultWidth - SidebarView.CollapsedWidth;
+    private bool wasDetailOpen;
 
     private int selectionResolveDirty;
     private int operationsDirty = 1;
     private IReadOnlyList<PluginOperationSnapshot> cachedOperations = [];
     private IReadOnlyList<PluginCategoryManager.CategoryKind>? lastHighlightedRef;
-    private bool failedReposExpanded;
+    private IReadOnlyList<RepoStatusDto>? lastReposRef;
     private bool disposed;
 
     /// <summary>
@@ -122,12 +130,17 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         this.backend.OperationsChanged += this.OnBackendOperationsChanged;
 
         this.modalsView = new InstallerModalsView(this.WindowName, this.backend);
-        this.listView = new PluginListView(this.backend, this.imageCache, this.configuration, this.modalsView);
-        this.detailPane = new PluginDetailPane(this.backend, this.imageCache, this.configuration, this.modalsView);
-        this.operationBarView = new OperationBarView(this.backend, this.configuration, this.modalsView);
+        this.pluginActions = new PluginActions(this.backend, this.configuration, this.modalsView);
+        this.sidebarView = new SidebarView(this.backend, this.configuration, this.Navigate);
+        this.listView = new PluginListView(this.backend, this.imageCache, this.configuration, this.pluginActions);
+        this.detailPane = new PluginDetailPane(this.backend, this.imageCache, this.configuration, this.pluginActions);
+        this.operationBarView = new OperationBarView(this.backend);
         this.profileManagerWidget = new ProfileManagerWidget(this.backend, this.modalsView.ShowError);
         this.repoManagerView = new RepoManagerView(this.backend);
 
+        this.closeDetail = this.CloseDetailAndRestoreScroll;
+        this.searchAllPlugins = this.SearchAllPlugins;
+        this.openRepositories = this.OpenToRepositories;
         this.timeLoaded = DateTime.Now;
     }
 
@@ -163,11 +176,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     public void OpenToRepositories()
     {
         this.IsOpen = true;
-        this.currentGroupKind = PluginCategoryManager.GroupKind.Management;
-        this.currentCategoryKind = PluginCategoryManager.CategoryKind.Repositories;
-        this.selectedPluginKey = null;
-        this.narrowShowingDetail = false;
-        this.listView.ResetScroll();
+        this.Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Repositories);
     }
 
     /// <summary>
@@ -210,6 +219,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// <inheritdoc/>
     public override void OnOpen()
     {
+        InstallerText.ClearCache();
         this.backend.RefreshAllRepos(false);
         this.backend.ScanDevPlugins();
 
@@ -307,10 +317,13 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         if (this.backend.ReposReady && this.retryingRepoUrls.Count > 0)
             this.retryingRepoUrls.Clear();
 
-        this.DrawMainContent(result);
-        var isRepositoriesPage = this.currentGroupKind == PluginCategoryManager.GroupKind.Management &&
-                                 this.currentCategoryKind == PluginCategoryManager.CategoryKind.Repositories;
-        this.operationBarView.Draw(result, this.cachedOperations, isRepositoriesPage, this.OpenToRepositories);
+        this.UpdateFailedRepos(result.Repos);
+
+        InstallerTheme.Refresh();
+
+        // 主题的浮层底色可能半透明，菜单与弹窗盖在列表上时须保证可读
+        using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, InstallerTheme.Popup);
+        this.DrawLayout(result);
         this.modalsView.Draw();
     }
 
@@ -530,134 +543,365 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         }
     }
 
-    private void DrawHeader()
+    private void Navigate(PluginCategoryManager.GroupKind group, PluginCategoryManager.CategoryKind category)
     {
+        this.currentGroupKind = group;
+        this.currentCategoryKind = category;
+        this.CloseDetail();
+        this.listView.ResetScroll();
+    }
+
+    private void CloseDetail()
+    {
+        this.selectedPluginKey = null;
+        this.narrowShowingDetail = false;
+    }
+
+    private void CloseDetailAndRestoreScroll()
+    {
+        this.CloseDetail();
+        this.listView.RequestRestoreScroll();
+    }
+
+    private void SearchAllPlugins()
+    {
+        this.currentGroupKind = PluginCategoryManager.GroupKind.Available;
+        this.currentCategoryKind = PluginCategoryManager.CategoryKind.All;
+        this.narrowShowingDetail = false;
+        this.listView.ResetScroll();
+    }
+
+    /// <summary>
+    /// 绘制窗口布局：左侧栏、中部页面、右侧详情面板与底部任务栏。
+    /// 侧栏、详情与任务栏的底色铺满到窗口边缘，以底色层次代替分隔线与边框。
+    /// </summary>
+    private void DrawLayout(PluginListResult result)
+    {
+        var scale = InstallerTheme.Scale;
         var style = ImGui.GetStyle();
-        var scale = ImGuiHelpers.GlobalScale;
-        var isChangelog = this.currentGroupKind == PluginCategoryManager.GroupKind.Management &&
-                          this.currentCategoryKind == PluginCategoryManager.CategoryKind.PluginChangelogs;
-        var isIconTester = this.currentGroupKind == PluginCategoryManager.GroupKind.DevTools &&
-                           this.currentCategoryKind == PluginCategoryManager.CategoryKind.IconTester;
-        var disableListControls = isChangelog || isIconTester;
+        var drawList = ImGui.GetWindowDrawList();
+        var windowPos = ImGui.GetWindowPos();
+        var windowSize = ImGui.GetWindowSize();
+        var border = style.WindowBorderSize;
 
-        var availableWidth = ImGui.GetContentRegionAvail().X;
-        var buttonSize = new Vector2(ImGui.GetFrameHeight());
-        var sortWidth = SortOptions.Max(o => ImGui.CalcTextSize(o.Label).X) +
-                        (style.FramePadding.X * 2f) +
-                        ImGui.GetFrameHeight() +
-                        (20f * scale);
+        var min = new Vector2(windowPos.X + border, ImGui.GetCursorScreenPos().Y - style.WindowPadding.Y);
+        var max = windowPos + windowSize - new Vector2(border);
+        var trayHeight = this.operationBarView.Update(this.cachedOperations);
+        var bodyBottom = max.Y - trayHeight;
 
-        // 工具栏布局：[搜索框(弹性)] [清空]  |  [排序下拉] [筛选] [分组|平铺]
-        var groupSegW = ImGui.CalcTextSize("分组").X + (style.FramePadding.X * 2f);
-        var flatSegW = ImGui.CalcTextSize("平铺").X + (style.FramePadding.X * 2f);
-        var clearAndRightButtonsWidth = (buttonSize.X * 2f) + groupSegW + flatSegW + (style.ItemSpacing.X * 4f) + sortWidth;
-        var searchWidth = MathF.Max(80f * scale, availableWidth - clearAndRightButtonsWidth);
+        var isNarrow = GetMaxViewportLogicalWidth(scale) < MinExpandedWidth;
+        var showDetail = this.IsPluginListPage() && !string.IsNullOrEmpty(this.selectedPluginKey) && this.wasDetailOpen && !isNarrow;
+        this.wasDetailOpen = !string.IsNullOrEmpty(this.selectedPluginKey);
 
-        using (ImRaii.Disabled(isIconTester))
+        // 展开侧栏须为内容保留可用宽度，否则退回图标条并以浮层展示导航
+        var logicalWidth = (max.X - min.X) / scale;
+        var requiredContentWidth = showDetail ? MinListWidth + MinDetailWidth : this.IsPluginListPage() ? MinPinnedListWidth : MinUtilityContentWidth;
+        var sidebarHasRoom = logicalWidth - SidebarView.ExpandedWidth >= requiredContentWidth;
+        var sidebarWidth = (this.sidebarView.IsExpanded(sidebarHasRoom) ? SidebarView.ExpandedWidth : SidebarView.CollapsedWidth) * scale;
+
+        var contentLeft = min.X + sidebarWidth;
+        var contentWidth = max.X - contentLeft;
+        var detailWidth = 0f;
+        if (showDetail)
         {
-            ImGui.SetNextItemWidth(searchWidth);
-            var searchChanged = ImGui.InputTextWithHint(
-                "###XlPluginInstaller_Search"u8,
-                isChangelog ? "搜索日志" : "搜索插件",
-                ref this.searchText,
-                256,
-                ImGuiInputTextFlags.AutoSelectAll);
+            // 列表保持打开详情前的宽度，避免展开时行内容重新排版
+            var listWidth = Math.Clamp(this.lastCompactListWidth * scale, MinListWidth * scale, MathF.Max(MinListWidth * scale, contentWidth - (MinDetailWidth * scale)));
+            detailWidth = contentWidth - listWidth;
+        }
+        else if (this.IsPluginListPage() && !this.appliedOneShotSize && !this.pendingTargetWidth.HasValue && string.IsNullOrEmpty(this.selectedPluginKey))
+        {
+            this.lastCompactListWidth = contentWidth / scale;
+        }
 
-            var clearSearch = ImGui.IsItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape);
+        var rounding = style.WindowRounding;
+        drawList.PushClipRect(min, max, false);
+        drawList.AddRectFilled(
+            min,
+            new Vector2(contentLeft, bodyBottom),
+            InstallerTheme.U32(InstallerTheme.Sunken),
+            rounding,
+            trayHeight > 0f ? ImDrawFlags.RoundCornersNone : ImDrawFlags.RoundCornersBottomLeft);
+        if (showDetail)
+        {
+            drawList.AddRectFilled(
+                new Vector2(max.X - detailWidth, min.Y),
+                new Vector2(max.X, bodyBottom),
+                InstallerTheme.U32(InstallerTheme.Raised),
+                rounding,
+                trayHeight > 0f ? ImDrawFlags.RoundCornersNone : ImDrawFlags.RoundCornersBottomRight);
+        }
 
-            ImGui.SameLine();
-            using (ImRaii.Disabled(this.searchText.Length == 0))
-                clearSearch |= ImGuiComponents.IconButton("###XlPluginInstaller_ClearSearch", FontAwesomeIcon.Times, buttonSize / scale);
+        if (trayHeight > 0f)
+        {
+            drawList.AddRectFilled(
+                new Vector2(min.X, bodyBottom),
+                max,
+                InstallerTheme.U32(InstallerTheme.Control),
+                rounding,
+                ImDrawFlags.RoundCornersBottom);
+        }
 
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("清空搜索");
+        drawList.PopClipRect();
 
-            if (clearSearch)
+        const ImGuiWindowFlags paneFlags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground;
+        var inset = 6f * scale;
+        using var background = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero);
+
+        ImGui.SetCursorScreenPos(min + new Vector2(inset, inset + scale));
+        using (var sidebar = ImRaii.Child("##XlInstallerNav"u8, new Vector2(sidebarWidth - (inset * 2f), bodyBottom - min.Y - (inset * 2f)), false, paneFlags))
+        {
+            if (sidebar)
             {
-                this.ClearSearch();
-            }
-            else if (searchChanged)
-            {
-                this.narrowShowingDetail = false;
-                this.listView.ResetScroll();
+                this.sidebarView.Draw(new SidebarView.SidebarContext(
+                    result,
+                    this.currentGroupKind,
+                    this.currentCategoryKind,
+                    this.highlightedCategories,
+                    this.failedRepos.Count,
+                    sidebarHasRoom));
             }
         }
 
-        ImGui.SameLine();
-        using (ImRaii.Disabled(disableListControls))
-            this.DrawPluginSortSelector(sortWidth);
-
-        ImGui.SameLine();
-        using (ImRaii.Disabled(disableListControls))
+        var gutter = 10f * scale;
+        var pageMin = new Vector2(contentLeft + gutter, min.Y + gutter);
+        var pageMax = new Vector2(max.X - detailWidth - gutter, bodyBottom - (4f * scale));
+        ImGui.SetCursorScreenPos(pageMin);
+        using (var page = ImRaii.Child("##XlInstallerContent"u8, Vector2.Max(Vector2.One, pageMax - pageMin), false, paneFlags))
         {
-            const string filterPopupId = "###XlPluginInstaller_FilterPopup";
-            var filterActive = this.HasActivePluginFilters();
-            if (ImGuiComponents.IconButton(
-                "###XlPluginInstaller_FilterToggle",
-                FontAwesomeIcon.Filter,
-                filterActive ? ImGuiColors.SuccessBackground with { W = 0.35f } : null,
-                null,
-                null,
-                buttonSize / scale))
+            if (page)
+                this.DrawPage(result, isNarrow);
+        }
+
+        if (showDetail)
+        {
+            var padding = 14f * scale;
+            var detailMin = new Vector2(max.X - detailWidth + padding, min.Y + gutter);
+            ImGui.SetCursorScreenPos(detailMin);
+            using var detail = ImRaii.Child("##XlInstallerDetail"u8, new Vector2(max.X - padding + (6f * scale), bodyBottom - (4f * scale)) - detailMin, false, paneFlags);
+            if (detail)
+                this.detailPane.Draw(this.selectedPluginKey, false, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
+        }
+
+        if (trayHeight > 0f)
+        {
+            ImGui.PushClipRect(min, max, false);
+            this.operationBarView.Draw(new Vector2(min.X, bodyBottom), new Vector2(max.X - min.X, trayHeight));
+            ImGui.PopClipRect();
+        }
+    }
+
+    private bool IsPluginListPage() =>
+        this.currentGroupKind != PluginCategoryManager.GroupKind.Management &&
+        this.currentCategoryKind != PluginCategoryManager.CategoryKind.IconTester;
+
+    private void DrawPage(PluginListResult result, bool isNarrow)
+    {
+        switch (this.currentCategoryKind)
+        {
+            case PluginCategoryManager.CategoryKind.IconTester:
+                this.DrawPageTitle(null);
+                using (var scroll = ImRaii.Child("##XlInstallerTesterScroll"u8, new Vector2(-1, -1), false))
+                {
+                    if (scroll)
+                        this.DrawImageTester();
+                }
+
+                return;
+
+            case PluginCategoryManager.CategoryKind.PluginProfiles:
+                this.profileManagerWidget.Draw();
+                return;
+
+            case PluginCategoryManager.CategoryKind.Repositories:
+                this.repoManagerView.Draw();
+                return;
+
+            case PluginCategoryManager.CategoryKind.PluginChangelogs:
+                this.DrawPageTitle(null);
+                InstallerWidgets.SearchBox("##changelog_search", "搜索更新日志", ref this.searchText, ImGui.GetContentRegionAvail().X);
+                ImGuiHelpers.ScaledDummy(4f);
+                using (var scroll = ImRaii.Child("##XlInstallerChangelogScroll"u8, new Vector2(-1, -1), false))
+                {
+                    if (scroll)
+                        this.DrawChangelogList(false, true);
+                }
+
+                return;
+        }
+
+        if (isNarrow && this.narrowShowingDetail && !string.IsNullOrEmpty(this.selectedPluginKey))
+        {
+            this.detailPane.Draw(this.selectedPluginKey, true, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
+            return;
+        }
+
+        this.DrawPluginListPage(result);
+    }
+
+    private void DrawPluginListPage(PluginListResult result)
+    {
+        this.DrawPageTitle(result);
+        this.DrawListToolbar();
+        ImGuiHelpers.ScaledDummy(2f);
+        this.DrawNotices(result);
+
+        using var listChild = ImRaii.Child("##XlInstallerListScroll"u8, new Vector2(-1, -1), false);
+        if (!listChild)
+            return;
+
+        var context = new PluginListContext(
+            result,
+            this.currentGroupKind,
+            this.currentCategoryKind,
+            this.searchText,
+            this.HasActivePluginFilters(),
+            this.configuration.UseSoilPluginManager,
+            this.selectedPluginKey,
+            this.operationsByPluginKey,
+            this.busyLockKeys,
+            this.searchAllPlugins,
+            this.openRepositories);
+        if (this.listView.Draw(in context) is not { } clickedKey)
+            return;
+
+        // 再次点击已选中的插件会收起详情
+        if (string.Equals(clickedKey, this.selectedPluginKey, StringComparison.Ordinal))
+        {
+            this.CloseDetail();
+        }
+        else
+        {
+            this.selectedPluginKey = clickedKey;
+            this.narrowShowingDetail = true;
+        }
+    }
+
+    /// <summary>
+    /// 绘制页面标题；传入列表结果时在右侧提供更新与刷新操作。
+    /// </summary>
+    private void DrawPageTitle(PluginListResult? result)
+    {
+        var scale = InstallerTheme.Scale;
+        var gap = 4f * scale;
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var x = start.X + width;
+
+        void Place(float itemWidth)
+        {
+            x -= itemWidth;
+            ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
+            x -= gap;
+        }
+
+        if (result != null)
+        {
+            var isRefreshing = !this.backend.ReposReady;
+            Place(InstallerWidgets.IconButtonSize);
+            if (InstallerWidgets.IconButton("##refresh", FontAwesomeIcon.Sync, isRefreshing ? "正在刷新仓库" : "刷新仓库并检查更新", enabled: !isRefreshing))
+                this.backend.RefreshAllRepos(true);
+
+            if (this.currentGroupKind == PluginCategoryManager.GroupKind.DevTools)
             {
-                ImGui.OpenPopup(filterPopupId);
+                const string scanLabel = "扫描本地插件";
+                Place(InstallerWidgets.GetButtonWidth(scanLabel));
+                if (InstallerWidgets.Button("##scan_dev", scanLabel))
+                    this.backend.ScanDevPlugins();
             }
+            else if (this.backend.IsReady && !result.SafeMode)
+            {
+                this.DrawUpdateAllButton(result, Place);
+            }
+        }
 
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("筛选");
+        var title = this.sidebarView.GetTitle(this.currentGroupKind, this.currentCategoryKind) ?? string.Empty;
+        var count = result == null ? null : SidebarView.GetCount(result, this.currentGroupKind, this.currentCategoryKind);
+        ImGui.SetCursorScreenPos(start);
+        InstallerWidgets.PageTitle(title, count?.ToString(), MathF.Max(1f, x - start.X));
+        ImGuiHelpers.ScaledDummy(2f);
+    }
 
-            var popupPosition = ImGui.GetItemRectMin() + new Vector2(0, ImGui.GetItemRectSize().Y + style.ItemSpacing.Y);
-            ImGui.SetNextWindowPos(popupPosition, ImGuiCond.Appearing);
+    private void DrawUpdateAllButton(PluginListResult result, Action<float> place)
+    {
+        if (this.backend.IsCheckingUpdatesAll)
+        {
+            const string checkingLabel = "正在检查更新";
+            place(InstallerWidgets.GetButtonWidth(checkingLabel));
+            InstallerWidgets.Button("##checking_updates", checkingLabel, enabled: false);
+            return;
+        }
 
-            using var filterPopup = ImRaii.Popup(filterPopupId, ImGuiWindowFlags.AlwaysAutoResize);
-            if (filterPopup)
+        if (result.ReadyUpdatableCount <= 0)
+            return;
+
+        var label = $"全部更新 ({result.ReadyUpdatableCount})";
+        place(InstallerWidgets.GetButtonWidth(label));
+        if (InstallerWidgets.Button("##update_all", label, ButtonKind.Primary))
+            this.pluginActions.Report(this.backend.SubmitUpdateAll(this.configuration.UpdateDisabledPluginsOnManualUpdate));
+    }
+
+    private void DrawListToolbar()
+    {
+        const string filterPopupId = "##filter_popup";
+        var scale = InstallerTheme.Scale;
+        var gap = 6f * scale;
+        var width = ImGui.GetContentRegionAvail().X;
+        var sortWidth = this.GetSortSelectorWidth();
+        var searchWidth = MathF.Max(80f * scale, width - sortWidth - (InstallerWidgets.IconButtonSize * 2f) - (gap * 3f));
+
+        if (InstallerWidgets.SearchBox("##plugin_search", "搜索插件", ref this.searchText, searchWidth))
+        {
+            this.narrowShowingDetail = false;
+            this.listView.ResetScroll();
+        }
+
+        ImGui.SameLine(0f, gap);
+        this.DrawPluginSortSelector(sortWidth);
+
+        ImGui.SameLine(0f, gap);
+        var filterActive = this.HasActivePluginFilters();
+        if (InstallerWidgets.IconButton("##filter", FontAwesomeIcon.Filter, filterActive ? "筛选（已启用）" : "筛选", selected: filterActive, filled: true))
+            ImGui.OpenPopup(filterPopupId);
+
+        var popupPos = new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + (4f * scale));
+        ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
+        using (InstallerWidgets.PushMenuStyle())
+        using (var popup = ImRaii.Popup(filterPopupId, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (popup)
                 this.DrawPluginFilterPopup();
         }
 
-        ImGui.SameLine();
-        using (ImRaii.Disabled(disableListControls))
+        ImGui.SameLine(0f, gap);
+        var grouped = this.configuration.UseSoilPluginManager;
+        if (InstallerWidgets.IconButton("##group_by_repo", FontAwesomeIcon.LayerGroup, grouped ? "按仓库分组：开" : "按仓库分组：关", selected: grouped, filled: true))
         {
-            var grouped = this.configuration.UseSoilPluginManager;
-            if (DrawSegmentButton("分组##XlPluginInstaller_SegGroup", new Vector2(groupSegW, buttonSize.Y), grouped) && !grouped)
-            {
-                this.configuration.UseSoilPluginManager = true;
-                this.configuration.QueueSave();
-                this.listView.ResetScroll();
-            }
-
-            ImGui.SameLine(0f, 0f);
-            if (DrawSegmentButton("平铺##XlPluginInstaller_SegFlat", new Vector2(flatSegW, buttonSize.Y), !grouped) && grouped)
-            {
-                this.configuration.UseSoilPluginManager = false;
-                this.configuration.QueueSave();
-                this.listView.ResetScroll();
-            }
+            this.configuration.UseSoilPluginManager = !grouped;
+            this.configuration.QueueSave();
+            this.listView.ResetScroll();
         }
-
-        ImGui.Separator();
     }
 
-    private static bool DrawSegmentButton(string label, Vector2 size, bool selected)
+    private float GetSortSelectorWidth()
     {
-        var btnCol = selected ? ImGuiColors.TankBlue with { W = 0.55f } : ImGuiColors.DalamudGrey with { W = 0.14f };
-        var hoverCol = selected ? ImGuiColors.TankBlue with { W = 0.68f } : ImGuiColors.DalamudGrey with { W = 0.26f };
-        var activeCol = selected ? ImGuiColors.TankBlue with { W = 0.80f } : ImGuiColors.DalamudGrey with { W = 0.36f };
-        var textCol = selected ? Vector4.One : ImGuiColors.DalamudGrey2;
-
-        using var c1 = ImRaii.PushColor(ImGuiCol.Button, btnCol);
-        using var c2 = ImRaii.PushColor(ImGuiCol.ButtonHovered, hoverCol);
-        using var c3 = ImRaii.PushColor(ImGuiCol.ButtonActive, activeCol);
-        using var c4 = ImRaii.PushColor(ImGuiCol.Text, textCol);
-        return ImGui.Button(label, size);
+        var textWidth = 0f;
+        foreach (var option in SortOptions)
+            textWidth = MathF.Max(textWidth, ImGui.CalcTextSize(option.Label).X);
+        return textWidth + InstallerTheme.ControlHeight + (14f * InstallerTheme.Scale);
     }
 
     private void DrawPluginSortSelector(float width)
     {
-        var sortLabel = SortOptions.First(option => option.Kind == this.sortKind).Label;
+        var current = Array.Find(SortOptions, option => option.Kind == this.sortKind).Label;
         ImGui.SetNextItemWidth(width);
-        using var combo = ImRaii.Combo("###XlPluginInstaller_Sort", sortLabel);
+        using var padding = InstallerWidgets.PushInputStyle();
+        using var colors = InstallerWidgets.PushInputColors();
+        using var combo = ImRaii.Combo("##plugin_sort", current);
         if (!combo)
+        {
+            InstallerWidgets.Tooltip("排序方式");
             return;
+        }
 
         foreach (var option in SortOptions)
         {
@@ -671,601 +915,130 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void DrawPluginFilterPopup()
     {
+        var isDevPage = this.IsInstalledDevPluginsCategory();
+        var installedLocked = this.currentGroupKind == PluginCategoryManager.GroupKind.Installed || isDevPage;
+        var includeInstalled = installedLocked || this.showInstalledPlugins;
+        var includeUnsupported = isDevPage || this.showUnsupportedPlugins;
         var changed = false;
-        var isDevCategory = this.IsInstalledDevPluginsCategory();
-        var installedDisabled = this.currentGroupKind == PluginCategoryManager.GroupKind.Installed || isDevCategory;
 
-        var includeInstalled = installedDisabled || this.showInstalledPlugins;
-        var includeUnsupported = isDevCategory || this.showUnsupportedPlugins;
-
-        using (ImRaii.Disabled(installedDisabled))
+        using (InstallerWidgets.PushInputColors())
         {
-            if (ImGui.Checkbox("包含已安装插件###XlPluginInstaller_FilterInstalled", ref includeInstalled) && !installedDisabled)
+            using (ImRaii.Disabled(installedLocked))
             {
-                this.showInstalledPlugins = includeInstalled;
-                changed = true;
+                if (ImGui.Checkbox("包含已安装插件", ref includeInstalled))
+                {
+                    this.showInstalledPlugins = includeInstalled;
+                    changed = true;
+                }
+            }
+
+            using (ImRaii.Disabled(isDevPage))
+            {
+                if (ImGui.Checkbox("包含不兼容插件", ref includeUnsupported))
+                {
+                    this.showUnsupportedPlugins = includeUnsupported;
+                    changed = true;
+                }
             }
         }
 
-        using (ImRaii.Disabled(isDevCategory))
+        if (this.HasActivePluginFilters() && InstallerWidgets.Button("##reset_filters", "重置筛选", ButtonKind.Ghost))
         {
-            if (ImGui.Checkbox("包含未兼容插件###XlPluginInstaller_FilterUnsupported", ref includeUnsupported) && !isDevCategory)
-            {
-                this.showUnsupportedPlugins = includeUnsupported;
-                changed = true;
-            }
-        }
-
-        ImGui.Separator();
-
-        using (ImRaii.Disabled(!this.HasActivePluginFilters()))
-        {
-            if (ImGui.Button("重置筛选"))
-            {
-                this.showInstalledPlugins = true;
-                this.showUnsupportedPlugins = false;
-                changed = true;
-            }
+            this.showInstalledPlugins = true;
+            this.showUnsupportedPlugins = false;
+            changed = true;
         }
 
         if (changed)
             this.listView.ResetScroll();
     }
 
-    private void DrawMainContent(PluginListResult result)
+    /// <summary>
+    /// 绘制列表上方的提示条；均不阻塞已就绪的内容。
+    /// </summary>
+    private void DrawNotices(PluginListResult result)
     {
-        var scale = ImGuiHelpers.GlobalScale;
-        var mainHeight = MathF.Max(120f * scale, ImGui.GetContentRegionAvail().Y - OperationBarView.GetBarHeight());
-        var isNarrow = GetMaxViewportLogicalWidth(scale) < MinExpandedWidth;
-        var wasExpandedAtFrameStart = !string.IsNullOrEmpty(this.selectedPluginKey);
-
-        using var mainChild = ImRaii.Child("##XlInstallerMain"u8, new Vector2(-1, mainHeight), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-        if (!mainChild)
-            return;
-
-        // 左侧导航栏（固定约 128 * GlobalScale）
-        using (var navChild = ImRaii.Child("##XlInstallerNav"u8, new Vector2(SidebarWidth * scale, -1), false))
+        // 尚无内容时由空状态说明加载进度，仅在加载过久时额外提示
+        var isStuck = DateTime.Now - this.timeLoaded > TimeSpan.FromSeconds(30);
+        if (!this.backend.IsReady && (isStuck || result.Rows.Count > 0))
         {
-            if (navChild)
-                this.DrawCategorySidebar(result);
-        }
-
-        ImGui.SameLine();
-
-        // 右侧主区域（非插件列表页 / 插件列表 + 详情）
-        using var rightChild = ImRaii.Child("##XlInstallerContent"u8, new Vector2(-1, -1), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
-        if (!rightChild)
-            return;
-
-        switch (this.currentGroupKind)
-        {
-            case PluginCategoryManager.GroupKind.DevTools when this.currentCategoryKind == PluginCategoryManager.CategoryKind.IconTester:
-                this.DrawHeader();
-                using (var scroll = ImRaii.Child("##XlInstallerTesterScroll"u8, new Vector2(-1, -1), false))
-                {
-                    if (scroll)
-                        this.DrawImageTester();
-                }
-
-                return;
-
-            case PluginCategoryManager.GroupKind.Management when this.currentCategoryKind == PluginCategoryManager.CategoryKind.PluginProfiles:
-                this.profileManagerWidget.Draw();
-                return;
-
-            case PluginCategoryManager.GroupKind.Management when this.currentCategoryKind == PluginCategoryManager.CategoryKind.Repositories:
-                this.repoManagerView.Draw();
-                return;
-
-            case PluginCategoryManager.GroupKind.Management when this.currentCategoryKind == PluginCategoryManager.CategoryKind.PluginChangelogs:
-                this.DrawHeader();
-                using (var scroll = ImRaii.Child("##XlInstallerChangelogScroll"u8, new Vector2(-1, -1), false))
-                {
-                    if (scroll)
-                        this.DrawChangelogList(false, true);
-                }
-
-                return;
-        }
-
-        var showInstalledTag = this.currentGroupKind == PluginCategoryManager.GroupKind.Available;
-        var hasFilters = this.HasActivePluginFilters();
-        var groupByRepo = this.configuration.UseSoilPluginManager;
-        Action searchAllCallback = () =>
-        {
-            this.currentGroupKind = PluginCategoryManager.GroupKind.Available;
-            this.currentCategoryKind = PluginCategoryManager.CategoryKind.All;
-            this.narrowShowingDetail = false;
-            this.listView.ResetScroll();
-        };
-        Action closeDetailCallback = () =>
-        {
-            this.selectedPluginKey = null;
-            this.narrowShowingDetail = false;
-            this.listView.RequestRestoreScroll();
-        };
-        Action openReposCallback = this.OpenToRepositories;
-
-        if (isNarrow)
-        {
-            if (this.narrowShowingDetail && !string.IsNullOrEmpty(this.selectedPluginKey))
+            var clicked = InstallerWidgets.Notice(
+                "##loading",
+                isStuck ? NoticeTone.Warning : NoticeTone.Info,
+                isStuck ? "加载时间过长，可能有插件阻止了加载" : "正在加载插件与仓库",
+                new NoticeAction(isStuck ? "以安全模式重启游戏" : null));
+            if (clicked == 0)
             {
-                this.detailPane.Draw(
-                    this.selectedPluginKey,
-                    true,
-                    closeDetailCallback,
-                    this.operationsByPluginKey,
-                    this.busyLockKeys);
-            }
-            else
-            {
-                this.DrawListColumnContent(
-                    result,
-                    showInstalledTag,
-                    hasFilters,
-                    groupByRepo,
-                    searchAllCallback,
-                    openReposCallback);
+                this.configuration.PluginSafeMode = true;
+                this.configuration.ForceSave();
+                Dalamud.RestartGame();
             }
 
-            return;
+            ImGuiHelpers.ScaledDummy(4f);
         }
 
-        // 无选中详情（或刚在同帧点选、尚未完成下一帧扩容）时，仅渲染列表占满主区域
-        // 与展开态保持相同的 ##XlInstallerListColumn 容器路径，避免子窗口重建导致滚动条闪烁抖动
-        if (!wasExpandedAtFrameStart || string.IsNullOrEmpty(this.selectedPluginKey))
-        {
-            if (!this.appliedOneShotSize && !this.pendingTargetWidth.HasValue && string.IsNullOrEmpty(this.selectedPluginKey) && scale > 0f)
-            {
-                var availLogical = ImGui.GetContentRegionAvail().X / scale;
-                if (availLogical > 100f)
-                    this.lastCompactListLogicalWidth = availLogical;
-            }
-
-            using var compactListColumn = ImRaii.Child("##XlInstallerListColumn"u8, new Vector2(-1, -1), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
-            if (compactListColumn)
-            {
-                this.DrawListColumnContent(
-                    result,
-                    showInstalledTag,
-                    hasFilters,
-                    groupByRepo,
-                    searchAllCallback,
-                    openReposCallback);
-            }
-
-            return;
-        }
-
-        // 宽窗口三栏并排：中列表（锁定紧凑态宽度）| 右详情
-        var detailKeyForFrame = this.selectedPluginKey;
-        var contentAvailX = ImGui.GetContentRegionAvail().X;
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var maxListPx = MathF.Max(260f * scale, contentAvailX - spacing - (300f * scale));
-        var listWidth = Math.Clamp(this.lastCompactListLogicalWidth * scale, 260f * scale, maxListPx);
-
-        using (var listColumn = ImRaii.Child("##XlInstallerListColumn"u8, new Vector2(listWidth, -1), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground))
-        {
-            if (listColumn)
-            {
-                this.DrawListColumnContent(
-                    result,
-                    showInstalledTag,
-                    hasFilters,
-                    groupByRepo,
-                    searchAllCallback,
-                    openReposCallback);
-            }
-        }
-
-        ImGui.SameLine();
-
-        using var detailWrap = ImRaii.Child("##XlInstallerDetailWrap"u8, new Vector2(-1, -1), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-        if (detailWrap)
-        {
-            this.detailPane.Draw(
-                detailKeyForFrame,
-                false,
-                closeDetailCallback,
-                this.operationsByPluginKey,
-                this.busyLockKeys);
-        }
-    }
-
-    private void DrawListColumnContent(
-        PluginListResult result,
-        bool showInstalledTag,
-        bool hasFilters,
-        bool groupByRepo,
-        Action searchAllCallback,
-        Action openReposCallback)
-    {
-        this.DrawHeader();
-        this.DrawNonBlockingBanners(result);
-
-        using var listChild = ImRaii.Child("##XlInstallerListScroll"u8, new Vector2(-1, -1), false);
-        if (!listChild)
-            return;
-
-        if (this.listView.Draw(
-            result,
-            this.currentGroupKind,
-            this.currentCategoryKind,
-            this.searchText,
-            showInstalledTag,
-            hasFilters,
-            groupByRepo,
-            this.selectedPluginKey,
-            this.operationsByPluginKey,
-            this.busyLockKeys,
-            out var clickedKey,
-            searchAllCallback,
-            openReposCallback))
-        {
-            if (clickedKey == this.selectedPluginKey)
-            {
-                this.selectedPluginKey = null;
-                this.narrowShowingDetail = false;
-            }
-            else
-            {
-                this.selectedPluginKey = clickedKey;
-                this.narrowShowingDetail = true;
-            }
-        }
-    }
-
-    private void DrawCategorySidebar(PluginListResult result)
-    {
-        var groups = this.backend.GetGroups();
-        var categories = this.backend.GetCategories();
-        var scale = ImGuiHelpers.GlobalScale;
-        var drawList = ImGui.GetWindowDrawList();
-        var highlightColor = Vector4.One;
-        unsafe
-        {
-            var ptr = ImGui.GetStyleColorVec4(ImGuiCol.NavHighlight);
-            if (ptr != null)
-                highlightColor = *ptr;
-        }
-
-        // 顶层无标题列表
-        ReadOnlySpan<(PluginCategoryManager.GroupKind Group, PluginCategoryManager.CategoryKind Category)> topItems =
-        [
-            (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.EnabledPlugins),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DisabledPlugins),
-            (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.AvailableForTesting),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.FavoritePlugins),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.IsTesting),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.IncompatiblePlugins),
-        ];
-
-        foreach (var (groupKind, categoryKind) in topItems)
-            this.DrawSidebarCategoryItem(result, categories, groupKind, categoryKind, highlightColor, scale, drawList);
-
-        // 分类（Tag 分类 + 已隐藏）
-        ImGuiHelpers.ScaledDummy(3);
-        ImGui.Separator();
-        ImGuiHelpers.ScaledDummy(2);
-        using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
-            ImGui.TextUnformatted("分类");
-        ImGuiHelpers.ScaledDummy(1);
-
-        var availableGroup = groups.FirstOrDefault(g => g.GroupKind == PluginCategoryManager.GroupKind.Available);
-        if (availableGroup.Categories != null)
-        {
-            foreach (var categoryKind in availableGroup.Categories)
-            {
-                if ((int)categoryKind < 100)
-                    continue;
-
-                this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.Available, categoryKind, highlightColor, scale, drawList);
-            }
-        }
-
-        this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.Hidden, highlightColor, scale, drawList);
-
-        // 无标题管理列表（不含 Repositories，其入口位于底栏）
-        ImGuiHelpers.ScaledDummy(3);
-        ImGui.Separator();
-        ImGuiHelpers.ScaledDummy(2);
-        this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.PluginProfiles, highlightColor, scale, drawList);
-        this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.PluginChangelogs, highlightColor, scale, drawList);
-
-        // 开发工具（仅开发者模式）
-        if (this.configuration.DevMode == true)
-        {
-            ImGuiHelpers.ScaledDummy(3);
-            ImGui.Separator();
-            ImGuiHelpers.ScaledDummy(2);
-            using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
-                ImGui.TextUnformatted("开发工具");
-            ImGuiHelpers.ScaledDummy(1);
-            this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.DevTools, PluginCategoryManager.CategoryKind.DevInstalled, highlightColor, scale, drawList);
-            this.DrawSidebarCategoryItem(result, categories, PluginCategoryManager.GroupKind.DevTools, PluginCategoryManager.CategoryKind.IconTester, highlightColor, scale, drawList);
-        }
-    }
-
-    private void DrawSidebarCategoryItem(
-        PluginListResult result,
-        IReadOnlyList<PluginCategoryManager.CategoryInfo> categories,
-        PluginCategoryManager.GroupKind groupKind,
-        PluginCategoryManager.CategoryKind categoryKind,
-        Vector4 highlightColor,
-        float scale,
-        ImDrawListPtr drawList)
-    {
-        var categoryInfo = categories.FirstOrDefault(x => x.CategoryKind == categoryKind);
-        if (string.IsNullOrEmpty(categoryInfo.Name))
-            return;
-
-        if (categoryInfo.Condition == PluginCategoryManager.CategoryInfo.AppearCondition.DoPluginTest && !this.configuration.DoPluginTest)
-            return;
-
-        if (categoryInfo.Condition == PluginCategoryManager.CategoryInfo.AppearCondition.AnyHiddenPlugins && !result.HasHiddenPlugins)
-            return;
-
-        if (groupKind == PluginCategoryManager.GroupKind.Installed &&
-            categoryKind == PluginCategoryManager.CategoryKind.IncompatiblePlugins &&
-            result.IncompatibleCount == 0)
-        {
-            return;
-        }
-
-        var displayName = GetCategoryDisplayName(groupKind, categoryKind, categoryInfo.Name);
-        var count = GetCategoryBadgeCount(result, groupKind, categoryKind);
-        var hasHighlight = groupKind == PluginCategoryManager.GroupKind.Available && this.highlightedCategories.Contains(categoryKind);
-        var isSelected = this.currentGroupKind == groupKind && this.currentCategoryKind == categoryKind;
-
-        var indent = 6f * scale;
-        var rowPos = ImGui.GetCursorScreenPos();
-        var rowWidth = MathF.Max(20f, ImGui.GetContentRegionAvail().X - (4f * scale));
-        var rowSize = new Vector2(rowWidth, ImGui.GetTextLineHeightWithSpacing());
-
-        ImGui.Indent(indent);
-        using (ImRaii.PushColor(ImGuiCol.Text, hasHighlight ? highlightColor : null))
-        {
-            var labelWidth = MathF.Max(20f, rowWidth - indent);
-            if (ImGui.Selectable($"{displayName}##cat_{(int)groupKind}_{(int)categoryKind}", isSelected, ImGuiSelectableFlags.None, new Vector2(labelWidth, rowSize.Y)))
-            {
-                this.currentGroupKind = groupKind;
-                this.currentCategoryKind = categoryKind;
-                this.selectedPluginKey = null;
-                this.narrowShowingDetail = false;
-                this.listView.ResetScroll();
-            }
-        }
-
-        ImGui.Unindent(indent);
-
-        // 在分类行右侧绘制数量角标
-        if (count.HasValue)
-        {
-            var badgeText = count.Value.ToString();
-            var badgeSize = ImGui.CalcTextSize(badgeText);
-            var padX = 5f * scale;
-            var badgeMin = new Vector2(rowPos.X + rowWidth - badgeSize.X - (padX * 2f) - (2f * scale), rowPos.Y + 1f);
-            var badgeMax = new Vector2(badgeMin.X + badgeSize.X + (padX * 2f), rowPos.Y + ImGui.GetTextLineHeight() + 1f);
-            var badgeColor = categoryKind == PluginCategoryManager.CategoryKind.UpdateablePlugins && count.Value > 0
-                ? ImGuiColors.TankBlue
-                : categoryKind == PluginCategoryManager.CategoryKind.IncompatiblePlugins && count.Value > 0
-                    ? ImGuiColors.ErrorForeground
-                    : ImGuiColors.DalamudGrey2;
-
-            drawList.AddRectFilled(badgeMin, badgeMax, ImGui.ColorConvertFloat4ToU32(badgeColor with { W = 0.22f }), 6f * scale);
-            drawList.AddText(new Vector2(badgeMin.X + padX, rowPos.Y + 1f), ImGui.GetColorU32(badgeColor), badgeText);
-        }
-    }
-
-    private static string GetCategoryDisplayName(
-        PluginCategoryManager.GroupKind groupKind,
-        PluginCategoryManager.CategoryKind categoryKind,
-        string fallbackName)
-    {
-        return (groupKind, categoryKind) switch
-        {
-            (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.All) => "全部",
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All) => "已安装",
-            (PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.PluginChangelogs) => "更新日志",
-            _ => fallbackName,
-        };
-    }
-
-    private static int? GetCategoryBadgeCount(
-        PluginListResult result,
-        PluginCategoryManager.GroupKind groupKind,
-        PluginCategoryManager.CategoryKind categoryKind)
-    {
-        if (groupKind == PluginCategoryManager.GroupKind.Available)
-        {
-            return result.AvailableCategoryCounts != null &&
-                   result.AvailableCategoryCounts.TryGetValue(categoryKind, out var availableCount)
-                ? availableCount
-                : null;
-        }
-
-        if (groupKind == PluginCategoryManager.GroupKind.Installed)
-        {
-            return categoryKind switch
-            {
-                PluginCategoryManager.CategoryKind.All => result.InstalledCount,
-                PluginCategoryManager.CategoryKind.UpdateablePlugins => result.UpdatableCount,
-                PluginCategoryManager.CategoryKind.EnabledPlugins => result.EnabledCount,
-                PluginCategoryManager.CategoryKind.DisabledPlugins => result.DisabledCount,
-                PluginCategoryManager.CategoryKind.IncompatiblePlugins => result.IncompatibleCount,
-                PluginCategoryManager.CategoryKind.FavoritePlugins => result.FavoriteCount,
-                PluginCategoryManager.CategoryKind.IsTesting => result.TestingCount,
-                _ => null,
-            };
-        }
-
-        if (groupKind == PluginCategoryManager.GroupKind.Management &&
-            categoryKind == PluginCategoryManager.CategoryKind.PluginProfiles)
-        {
-            return result.PresetCount;
-        }
-
-        if (groupKind == PluginCategoryManager.GroupKind.DevTools &&
-            categoryKind == PluginCategoryManager.CategoryKind.DevInstalled)
-        {
-            return result.DevCount;
-        }
-
-        return null;
-    }
-
-    private void DrawNonBlockingBanners(PluginListResult result)
-    {
-        // 加载中非阻塞提示
-        if (!this.backend.IsReady)
-        {
-            DrawBannerBox(ImGuiColors.InfoBackground with { W = 0.25f }, () =>
-            {
-                ImGui.TextColored(ImGuiColors.InfoForeground, "正在加载插件与仓库……");
-
-                if (DateTime.Now - this.timeLoaded > TimeSpan.FromSeconds(30))
-                {
-                    ImGui.TextColored(ImGuiColors.AttentionForeground, "有插件正在阻止插件安装器加载，可尝试以安全模式重启。");
-                    if (ImGui.SmallButton("以安全模式重启"))
-                    {
-                        this.configuration.PluginSafeMode = true;
-                        this.configuration.ForceSave();
-                        Dalamud.RestartGame();
-                    }
-                }
-            });
-        }
-
-        // 安全模式警告
         if (result.SafeMode)
         {
-            DrawBannerBox(ImGuiColors.WarningBackground with { W = 0.28f }, () =>
-            {
-                ImGui.TextColored(ImGuiColors.WarningForeground, "安全模式已启用；请在“已安装”中删除问题插件后重启游戏。");
-            });
+            InstallerWidgets.Notice("##safe_mode", NoticeTone.Warning, "安全模式：插件均未加载。请在“已安装”中删除问题插件，然后重启游戏。");
+            ImGuiHelpers.ScaledDummy(4f);
         }
 
-        // Dalamud 新版本提示
         if (!string.IsNullOrEmpty(result.StaleDalamudNewVersion))
         {
-            DrawBannerBox(ImGuiColors.AttentionBackground with { W = 0.28f }, () =>
-            {
-                ImGui.TextColored(
-                    ImGuiColors.AttentionForeground,
-                    $"Dalamud 有新版本可用（当前：{Versioning.GetScmVersion()}；新版本：{result.StaleDalamudNewVersion}），请重启游戏以保持兼容。");
-            });
+            InstallerWidgets.Notice(
+                "##stale_dalamud",
+                NoticeTone.Warning,
+                $"Dalamud {result.StaleDalamudNewVersion} 已可用（当前 {Versioning.GetScmVersion()}），重启游戏后生效");
+            ImGuiHelpers.ScaledDummy(4f);
         }
 
-        // 单行可折叠失败仓库 Banner（不阻塞其余已就绪仓库）
-        var failedRepos = result.Repos.Where(r => r.State == PluginRepositoryState.Fail).ToList();
-        if (failedRepos.Count > 0)
-        {
-            DrawBannerBox(ImGuiColors.ErrorBackground with { W = 0.22f }, () =>
-            {
-                using (ImRaii.PushFont(InterfaceManager.IconFont))
-                using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground))
-                    ImGui.TextUnformatted(FontAwesomeIcon.ExclamationTriangle.ToIconString());
-
-                ImGui.SameLine();
-                ImGui.TextColored(ImGuiColors.ErrorForeground, $"{failedRepos.Count} 个仓库刷新失败");
-
-                ImGui.SameLine();
-                var anyRetrying = failedRepos.Any(r => this.retryingRepoUrls.Contains(r.RepoUrl));
-                using (ImRaii.Disabled(anyRetrying))
-                {
-                    if (ImGui.SmallButton(anyRetrying ? "重试中……" : "重试全部"))
-                    {
-                        foreach (var repo in failedRepos)
-                            this.retryingRepoUrls.Add(repo.RepoUrl);
-                        this.backend.RetryAllFailedRepos();
-                    }
-                }
-
-                ImGui.SameLine();
-                if (ImGui.SmallButton(this.failedReposExpanded ? "收起" : "展开"))
-                    this.failedReposExpanded = !this.failedReposExpanded;
-
-                ImGui.SameLine();
-                if (ImGui.SmallButton("管理仓库"))
-                    this.OpenToRepositories();
-
-                if (this.failedReposExpanded)
-                {
-                    ImGui.Separator();
-                    for (var i = 0; i < failedRepos.Count; i++)
-                    {
-                        var repo = failedRepos[i];
-                        var isRetrying = this.retryingRepoUrls.Contains(repo.RepoUrl);
-                        using var repoId = ImRaii.PushId($"failed_repo_row|{repo.RepoUrl}");
-
-                        using (ImRaii.Disabled(isRetrying))
-                        {
-                            if (ImGui.SmallButton(isRetrying ? "重试中……" : "重试"))
-                            {
-                                this.retryingRepoUrls.Add(repo.RepoUrl);
-                                this.backend.RefreshSingleRepo(repo.RepoUrl);
-                            }
-                        }
-
-                        ImGui.SameLine();
-                        var repoName = PluginInstallerFormatting.FormatRepoDisplayName(repo.RepoUrl);
-                        ImGui.TextColored(ImGuiColors.ErrorForeground, repoName);
-                        if (ImGui.IsItemHovered())
-                        {
-                            var tip = repo.LastSuccessUtc is { } lastOk
-                                ? $"{repo.RepoUrl}\n上次刷新：{lastOk.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
-                                : repo.RepoUrl;
-                            if (!string.IsNullOrEmpty(repo.LastError))
-                                tip += $"\n原因：{repo.LastError}";
-                            ImGui.SetTooltip(tip);
-                        }
-
-                        if (!string.IsNullOrEmpty(repo.LastError))
-                        {
-                            ImGui.SameLine();
-                            var errSummary = PluginInstallerFormatting.ExtractFirstLine(repo.LastError, 72);
-                            ImGui.TextColored(ImGuiColors.DalamudGrey2, $"· {errSummary}");
-                            if (ImGui.IsItemHovered())
-                                ImGui.SetTooltip(repo.LastError);
-                        }
-                    }
-                }
-            });
-        }
-        else if (this.failedReposExpanded)
-        {
-            this.failedReposExpanded = false;
-        }
+        this.DrawFailedReposNotice();
     }
 
-    private static void DrawBannerBox(Vector4 bgColor, Action drawContent)
+    private void DrawFailedReposNotice()
     {
-        var pad = ImGuiHelpers.ScaledVector2(8, 5);
-        using (ImRaii.PushColor(ImGuiCol.FrameBg, bgColor))
-        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, pad))
+        if (this.failedRepos.Count == 0)
+            return;
+
+        var isRetrying = this.failedRepos.Exists(repo => this.retryingRepoUrls.Contains(repo.RepoUrl));
+        var first = this.failedRepos[0];
+        var text = this.failedRepos.Count == 1
+            ? $"{PluginInstallerFormatting.FormatRepoDisplayName(first.RepoUrl)} 刷新失败"
+            : $"{this.failedRepos.Count} 个仓库刷新失败";
+        if (this.failedRepos.TrueForAll(repo => repo.LastSuccessUtc.HasValue))
+            text += "，正在显示上次的数据";
+
+        var clicked = InstallerWidgets.Notice(
+            "##failed_repos",
+            NoticeTone.Error,
+            text,
+            new NoticeAction(isRetrying ? "正在重试" : "重试", !isRetrying),
+            new NoticeAction("查看"));
+        if (clicked == 0)
         {
-            var drawList = ImGui.GetWindowDrawList();
-            var startPos = ImGui.GetCursorScreenPos();
-            var availX = ImGui.GetContentRegionAvail().X;
+            foreach (var repo in this.failedRepos)
+                this.retryingRepoUrls.Add(repo.RepoUrl);
+            this.backend.RetryAllFailedRepos();
+        }
+        else if (clicked == 1)
+        {
+            this.OpenToRepositories();
+        }
 
-            drawList.ChannelsSplit(2);
-            drawList.ChannelsSetCurrent(1);
+        ImGuiHelpers.ScaledDummy(4f);
+    }
 
-            ImGui.SetCursorScreenPos(startPos + pad);
-            ImGui.BeginGroup();
-            drawContent();
-            ImGui.EndGroup();
-            var endPos = ImGui.GetItemRectMax() + pad;
+    private void UpdateFailedRepos(IReadOnlyList<RepoStatusDto> repos)
+    {
+        if (ReferenceEquals(this.lastReposRef, repos))
+            return;
 
-            drawList.ChannelsSetCurrent(0);
-            drawList.AddRectFilled(startPos, new Vector2(startPos.X + availX, endPos.Y), ImGui.ColorConvertFloat4ToU32(bgColor), 4f * ImGuiHelpers.GlobalScale);
-            drawList.ChannelsMerge();
-
-            ImGui.SetCursorScreenPos(new Vector2(startPos.X, endPos.Y + (4f * ImGuiHelpers.GlobalScale)));
-            ImGui.Dummy(Vector2.Zero);
+        this.lastReposRef = repos;
+        this.failedRepos.Clear();
+        for (var i = 0; i < repos.Count; i++)
+        {
+            if (repos[i].State == PluginRepositoryState.Fail)
+                this.failedRepos.Add(repos[i]);
         }
     }
 }

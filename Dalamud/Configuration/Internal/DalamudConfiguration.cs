@@ -89,6 +89,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool UseSoilPluginManager { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the sidebar of the plugin installer shows labels instead of icons only.
+    /// </summary>
+    public bool PluginInstallerSidebarExpanded { get; set; }
+
+    /// <summary>
     /// Gets or sets a list of muted words.
     /// </summary>
     public List<string>? BadWords { get; set; }

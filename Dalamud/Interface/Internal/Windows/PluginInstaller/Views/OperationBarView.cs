@@ -2,10 +2,8 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Dalamud.Bindings.ImGui;
-using Dalamud.Configuration.Internal;
-using Dalamud.Interface.Colors;
-using Dalamud.Interface.Components;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
@@ -14,34 +12,32 @@ using Dalamud.Plugin.Internal.Types;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
 /// <summary>
-/// 插件安装器底部非阻塞任务栏与任务队列浮层视图。
+/// 底部任务栏：仅在有值得关注的任务时出现，点击可展开任务列表。
 /// </summary>
 internal sealed class OperationBarView
 {
-    private const string OpsPopupId = "##XlInstallerOpsPopup";
+    private const string PopupId = "##XlInstallerOpsPopup";
+    private const float BaseHeight = 36f;
+
+    /// <summary>
+    /// 启用、禁用等短操作在此时长内完成时不显示任务栏，避免列表随任务栏出现而跳动。
+    /// </summary>
+    private static readonly TimeSpan QuickOperationGrace = TimeSpan.FromSeconds(1.5);
 
     private readonly PluginInstallerBackend backend;
-    private readonly DalamudConfiguration configuration;
-    private readonly InstallerModalsView modalsView;
+    private readonly List<PluginOperationSnapshot> visibleOperations = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OperationBarView"/> class.
     /// </summary>
     /// <param name="backend">安装器后端协调器。</param>
-    /// <param name="configuration">Dalamud 配置实例。</param>
-    /// <param name="modalsView">弹窗视图。</param>
-    public OperationBarView(
-        PluginInstallerBackend backend,
-        DalamudConfiguration configuration,
-        InstallerModalsView modalsView)
+    public OperationBarView(PluginInstallerBackend backend)
     {
         this.backend = backend;
-        this.configuration = configuration;
-        this.modalsView = modalsView;
     }
 
     /// <summary>
-    /// 判断操作快照是否处于活跃（非终态）阶段。
+    /// 判断操作是否处于活跃（非终态）阶段。
     /// </summary>
     /// <param name="stage">操作阶段。</param>
     /// <returns>若仍在排队或执行中则为 <see langword="true"/>。</returns>
@@ -49,390 +45,221 @@ internal sealed class OperationBarView
         stage is not (PluginOperationStage.Completed or PluginOperationStage.Failed or PluginOperationStage.Canceled);
 
     /// <summary>
-    /// 判断操作快照是否处于具有确定进度的下载阶段（仅该阶段显示进度条）。
+    /// 获取确定的下载进度。
     /// </summary>
     /// <param name="operation">操作快照。</param>
-    /// <returns>若可绘制确定下载进度条则为 <see langword="true"/>。</returns>
-    public static bool HasDownloadProgressBar(PluginOperationSnapshot operation) =>
-        operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is not null;
+    /// <returns>进度；不在下载或总大小未知时为空。</returns>
+    public static float? GetDownloadFraction(PluginOperationSnapshot operation) =>
+        operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is { } fraction ? fraction : null;
 
     /// <summary>
-    /// 绘制插件确定下载进度条；非确定下载阶段不绘制滚动条。
+    /// 更新可见任务并返回本帧任务栏高度；没有需要展示的任务时为 0。
     /// </summary>
-    /// <param name="operation">操作快照。</param>
-    /// <param name="size">进度条尺寸。</param>
-    /// <param name="overlay">覆盖文本；可为空。</param>
-    public static void DrawOperationProgressBar(PluginOperationSnapshot operation, Vector2 size, string? overlay = null)
-    {
-        if (operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is { } fraction)
-            ImGui.ProgressBar(fraction, size, overlay ?? string.Empty);
-    }
-
-    /// <summary>
-    /// 获取底部任务栏推荐高度。
-    /// </summary>
+    /// <param name="operations">全部操作快照。</param>
     /// <returns>高度（像素）。</returns>
-    public static float GetBarHeight()
+    public float Update(IReadOnlyList<PluginOperationSnapshot> operations)
     {
-        var style = ImGui.GetStyle();
-        return ImGui.GetFrameHeight() + (style.ItemSpacing.Y * 2f) + (4f * ImGuiHelpers.GlobalScale);
-    }
-
-    /// <summary>
-    /// 绘制底部非阻塞任务栏及任务浮层。
-    /// </summary>
-    /// <param name="result">当前列表查询快照。</param>
-    /// <param name="operations">当前全部操作快照。</param>
-    /// <param name="isRepositoriesPage">当前是否处于插件仓库管理页面。</param>
-    /// <param name="onOpenRepositories">点击“插件仓库”按钮时的回调。</param>
-    public void Draw(
-        PluginListResult result,
-        IReadOnlyList<PluginOperationSnapshot> operations,
-        bool isRepositoriesPage,
-        Action onOpenRepositories)
-    {
-        ImGui.Separator();
-
-        var style = ImGui.GetStyle();
-        var scale = ImGuiHelpers.GlobalScale;
-        var rowStartX = ImGui.GetCursorPosX();
-        var availWidth = ImGui.GetContentRegionAvail().X;
-
-        // 左侧主要动作按钮：[全部更新] [刷新] [扫描本地插件] [插件仓库管理] [Dalamud设置]
-        this.DrawUpdateAllButton(result);
-
-        ImGui.SameLine();
-        using (ImRaii.Disabled(!this.backend.ReposReady))
-        {
-            if (ImGui.Button(this.backend.ReposReady ? "刷新" : "刷新中……"))
-                this.backend.RefreshAllRepos(true);
-        }
-
-        ImGui.SameLine();
-        if (ImGui.Button("扫描本地插件"))
-            this.backend.ScanDevPlugins();
-
-        var failedRepoCount = 0;
-        for (var i = 0; i < result.Repos.Count; i++)
-        {
-            if (result.Repos[i].State == PluginRepositoryState.Fail)
-                failedRepoCount++;
-        }
-
-        var reposLabel = failedRepoCount > 0 ? $"插件仓库管理 ({failedRepoCount})" : "插件仓库管理";
-        Vector4? reposBtnCol = isRepositoriesPage
-            ? ImGuiColors.TankBlue with { W = 0.55f }
-            : failedRepoCount > 0
-                ? ImGuiColors.ErrorBackground with { W = 0.65f }
-                : null;
-
-        ImGui.SameLine();
-        using (ImRaii.PushColor(ImGuiCol.Button, reposBtnCol))
-        {
-            if (ImGui.Button(reposLabel))
-                onOpenRepositories();
-        }
-
-        ImGui.SameLine();
-        if (ImGui.Button("Dalamud设置"))
-            Service<DalamudInterface>.Get().OpenSettings();
-
-        // 计算任务摘要（仅关注进行中与失败项）
-        var activeCount = 0;
-        var downloadingCount = 0;
-        var failedCount = 0;
-        var totalSpeed = 0d;
-
+        this.visibleOperations.Clear();
+        var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < operations.Count; i++)
         {
-            var op = operations[i];
-            if (IsActiveStage(op.Stage))
-            {
-                activeCount++;
-                if (op.Stage == PluginOperationStage.Downloading)
-                {
-                    downloadingCount++;
-                    if (op.Download is { BytesPerSecond: > 0 } dl)
-                        totalSpeed += dl.BytesPerSecond;
-                }
-            }
-            else if (op.Stage == PluginOperationStage.Failed)
+            var operation = operations[i];
+            var isVisible = operation.Stage == PluginOperationStage.Failed ||
+                            (IsActiveStage(operation.Stage) &&
+                             (operation.Kind is PluginOperationKind.Install or PluginOperationKind.Update ||
+                              now - operation.StartedAtUtc > QuickOperationGrace));
+            if (isVisible)
+                this.visibleOperations.Add(operation);
+        }
+
+        return this.visibleOperations.Count > 0 ? MathF.Max(BaseHeight * InstallerTheme.Scale, InstallerTheme.ControlHeight + (6f * InstallerTheme.Scale)) : 0f;
+    }
+
+    /// <summary>
+    /// 绘制任务栏。须在 <see cref="Update"/> 返回非零高度时调用。
+    /// </summary>
+    /// <param name="min">任务栏左上角（屏幕坐标）。</param>
+    /// <param name="size">任务栏尺寸。</param>
+    public void Draw(Vector2 min, Vector2 size)
+    {
+        PluginOperationSnapshot? current = null;
+        var activeCount = 0;
+        var failedCount = 0;
+        var totalSpeed = 0d;
+        foreach (var operation in this.visibleOperations)
+        {
+            if (operation.Stage == PluginOperationStage.Failed)
             {
                 failedCount++;
+                continue;
             }
+
+            activeCount++;
+            if (current == null || (current.Stage != PluginOperationStage.Downloading && operation.Stage == PluginOperationStage.Downloading))
+                current = operation;
+            if (operation is { Stage: PluginOperationStage.Downloading, Download: { } download })
+                totalSpeed += download.BytesPerSecond;
         }
 
-        var leftEndX = ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetScrollX();
-        var rightEdgeX = rowStartX + availWidth;
-        var rightBudget = rightEdgeX - leftEndX - style.ItemSpacing.X;
+        var scale = InstallerTheme.Scale;
+        var drawList = ImGui.GetWindowDrawList();
+        var centerY = min.Y + (size.Y * 0.5f);
+        var textY = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+        var controlY = centerY - (InstallerTheme.ControlHeight * 0.5f);
 
-        // 右侧任务汇总与可展开队列按钮（空闲时不显示）
-        if (rightBudget > 60f * scale && (activeCount > 0 || failedCount > 0))
+        const string detailsLabel = "查看任务";
+        var right = min.X + size.X - (8f * scale) - InstallerWidgets.GetButtonWidth(detailsLabel);
+        ImGui.SetCursorScreenPos(new Vector2(right, controlY));
+        if (InstallerWidgets.Button("##tasks", detailsLabel, ButtonKind.Ghost))
+            ImGui.OpenPopup(PopupId);
+        this.DrawPopup(new Vector2(min.X + size.X - (8f * scale), min.Y - (4f * scale)));
+
+        if (activeCount == 0)
         {
-            var summaryText = BuildSummaryText(activeCount, downloadingCount, totalSpeed);
-            var toggleLabel = activeCount > 0
-                ? $"任务 ({activeCount})"
-                : $"{failedCount} 个失败";
-
-            var toggleBtnWidth = ImGui.CalcTextSize(toggleLabel).X + (style.FramePadding.X * 2f);
-            var summaryTextWidth = summaryText.Length > 0 ? ImGui.CalcTextSize(summaryText).X : 0f;
-            var groupWidth = toggleBtnWidth + (summaryTextWidth > 0f && activeCount > 0 ? summaryTextWidth + style.ItemSpacing.X : 0f);
-            var anchorX = MathF.Max(leftEndX + style.ItemSpacing.X, rightEdgeX - groupWidth);
-
-            if (activeCount > 0 && summaryTextWidth > 0f && rightBudget > groupWidth + (8f * scale))
-            {
-                ImGui.SameLine(anchorX);
-                ImGui.TextColored(ImGuiColors.DalamudGrey, summaryText);
-                ImGui.SameLine();
-            }
-            else
-            {
-                ImGui.SameLine(MathF.Max(leftEndX + style.ItemSpacing.X, rightEdgeX - toggleBtnWidth));
-            }
-
-            Vector4? btnCol = failedCount > 0 && activeCount == 0
-                ? ImGuiColors.ErrorBackground
-                : activeCount > 0
-                    ? ImGuiColors.InfoBackground
-                    : null;
-
-            using (ImRaii.PushColor(ImGuiCol.Button, btnCol))
-            {
-                if (ImGui.Button(toggleLabel))
-                    ImGui.OpenPopup(OpsPopupId);
-            }
-
-            var btnMin = ImGui.GetItemRectMin();
-            var btnMax = ImGui.GetItemRectMax();
-            ImGui.SetNextWindowPos(new Vector2(btnMax.X, btnMin.Y - (4f * scale)), ImGuiCond.Appearing, new Vector2(1f, 1f));
-            ImGui.SetNextWindowSize(ImGuiHelpers.ScaledVector2(460, 320), ImGuiCond.Appearing);
-
-            this.DrawOperationsPopup(operations);
-        }
-    }
-
-    private static string BuildSummaryText(
-        int activeCount,
-        int downloadingCount,
-        double totalSpeed)
-    {
-        if (activeCount <= 0)
-            return string.Empty;
-
-        var rateText = PluginInstallerFormatting.FormatTransferRate(totalSpeed);
-        if (downloadingCount > 0)
-        {
-            return rateText.Length > 0
-                ? $"正在下载 {downloadingCount} 项 · {rateText}"
-                : $"正在下载 {downloadingCount} 项";
+            const string clearLabel = "清除";
+            right -= InstallerWidgets.GetButtonWidth(clearLabel);
+            ImGui.SetCursorScreenPos(new Vector2(right, controlY));
+            if (InstallerWidgets.Button("##clear_failed", clearLabel, ButtonKind.Ghost))
+                this.backend.ClearFinishedOperations();
         }
 
-        return $"正在处理 {activeCount} 项";
-    }
+        var x = min.X + (14f * scale);
+        var (icon, color) = current == null
+            ? (FontAwesomeIcon.ExclamationTriangle, InstallerTheme.Error)
+            : (FontAwesomeIcon.Download, InstallerTheme.AccentText);
+        InstallerWidgets.DrawIcon(drawList, icon, new Vector2(x + (7f * scale), centerY), color);
+        x += 24f * scale;
 
-    private void DrawUpdateAllButton(PluginListResult result)
-    {
-        if (result.SafeMode)
+        void Append(string text, Vector4 textColor, float maxWidth)
         {
-            ImGuiComponents.DisabledButton("安全模式");
+            var fitted = InstallerText.Fit(text, MathF.Min(maxWidth, right - x - (8f * scale)));
+            if (fitted.Text == null)
+                return;
+
+            drawList.AddText(new Vector2(x, textY), InstallerTheme.U32(textColor), fitted.Text);
+            x += fitted.Width + (12f * scale);
+        }
+
+        if (current == null)
+        {
+            Append($"{failedCount} 个任务失败", InstallerTheme.Text, size.X);
             return;
         }
 
-        if (!this.backend.IsReady)
+        var kind = PluginInstallerFormatting.FormatOperationKindLabel(current.Kind);
+        Append($"正在{(kind.Length > 0 ? kind : "处理")} {current.DisplayName}", InstallerTheme.Text, size.X * 0.4f);
+        if (activeCount > 1)
+            Append($"另有 {activeCount - 1} 项", InstallerTheme.TextMuted, size.X);
+        if (failedCount > 0)
+            Append($"{failedCount} 项失败", InstallerTheme.Error, size.X);
+
+        var rate = PluginInstallerFormatting.FormatTransferRate(totalSpeed);
+        if (rate.Length > 0)
         {
-            ImGuiComponents.DisabledButton("全部更新");
-            return;
-        }
-
-        if (this.backend.IsCheckingUpdatesAll)
-        {
-            ImGuiComponents.DisabledButton("检查更新中……");
-            return;
-        }
-
-        var hasUpdates = result.ReadyUpdatableCount > 0;
-        var label = hasUpdates
-            ? $"全部更新 ({result.ReadyUpdatableCount})"
-            : "全部更新";
-
-        Vector4? btnCol = hasUpdates ? ImGuiColors.TankBlue with { W = 0.55f } : null;
-        Vector4? hoverCol = hasUpdates ? ImGuiColors.TankBlue with { W = 0.68f } : null;
-        Vector4? activeCol = hasUpdates ? ImGuiColors.TankBlue with { W = 0.80f } : null;
-
-        using (ImRaii.PushColor(ImGuiCol.Button, btnCol))
-        using (ImRaii.PushColor(ImGuiCol.ButtonHovered, hoverCol))
-        using (ImRaii.PushColor(ImGuiCol.ButtonActive, activeCol))
-        {
-            if (ImGui.Button(label))
+            var rateWidth = ImGui.CalcTextSize(rate).X;
+            if (right - rateWidth - (12f * scale) > x)
             {
-                var cmdResult = this.backend.SubmitUpdateAll(this.configuration.UpdateDisabledPluginsOnManualUpdate);
-                if (!cmdResult.Success && !string.IsNullOrEmpty(cmdResult.ErrorMessage))
-                    this.modalsView.ShowError(cmdResult.ErrorMessage);
+                right -= rateWidth + (8f * scale);
+                drawList.AddText(new Vector2(right, textY), InstallerTheme.U32(InstallerTheme.TextSecondary), rate);
+                right -= 12f * scale;
             }
+        }
+
+        if (GetDownloadFraction(current) is { } fraction && right - x > 60f * scale)
+        {
+            var height = 4f * scale;
+            InstallerWidgets.DrawProgressLine(drawList, new Vector2(x, centerY - (height * 0.5f)), new Vector2(right - x, height), fraction);
         }
     }
 
-    private void DrawOperationsPopup(IReadOnlyList<PluginOperationSnapshot> operations)
+    private void DrawPopup(Vector2 bottomRight)
     {
-        using var popup = ImRaii.Popup(OpsPopupId);
+        ImGui.SetNextWindowPos(bottomRight, ImGuiCond.Always, Vector2.One);
+        ImGui.SetNextWindowSize(new Vector2(440f * InstallerTheme.Scale, 0f));
+        using var style = InstallerWidgets.PushMenuStyle();
+        using var popup = ImRaii.Popup(PopupId);
         if (!popup)
             return;
 
-        var visibleOps = new List<PluginOperationSnapshot>();
-        var hasFailed = false;
-        for (var i = 0; i < operations.Count; i++)
-        {
-            var candidate = operations[i];
-            if (IsActiveStage(candidate.Stage))
-            {
-                visibleOps.Add(candidate);
-            }
-            else if (candidate.Stage == PluginOperationStage.Failed)
-            {
-                visibleOps.Add(candidate);
-                hasFailed = true;
-            }
-        }
-
-        if (visibleOps.Count == 0)
+        if (this.visibleOperations.Count == 0)
         {
             ImGui.CloseCurrentPopup();
             return;
         }
 
-        var scale = ImGuiHelpers.GlobalScale;
-        ImGui.Text("任务队列"u8);
-
+        var scale = InstallerTheme.Scale;
+        var hasFailed = this.visibleOperations.Exists(x => x.Stage == PluginOperationStage.Failed);
+        const string clearLabel = "清除失败项";
+        InstallerWidgets.PageTitle("任务", $"{this.visibleOperations.Count}", ImGui.GetContentRegionAvail().X - (hasFailed ? InstallerWidgets.GetButtonWidth(clearLabel) + (8f * scale) : 0f));
         if (hasFailed)
         {
             ImGui.SameLine();
-            var clearLabel = "清除失败";
-            var clearWidth = ImGui.CalcTextSize(clearLabel).X + (ImGui.GetStyle().FramePadding.X * 2f);
-            var availX = ImGui.GetContentRegionAvail().X;
-            if (availX > clearWidth + (8f * scale))
-                ImGui.SameLine(ImGui.GetCursorPosX() + availX - clearWidth);
-
-            if (ImGui.SmallButton(clearLabel))
+            if (InstallerWidgets.Button("##clear", clearLabel, ButtonKind.Ghost))
                 this.backend.ClearFinishedOperations();
         }
 
-        ImGui.Separator();
-
-        using var child = ImRaii.Child("##XlInstallerOpsScroll"u8, new Vector2(-1, MathF.Min(260f * scale, ImGui.GetContentRegionAvail().Y)), false);
-        if (!child)
+        var rowHeight = 50f * scale;
+        var listHeight = MathF.Min(rowHeight * 6f, rowHeight * this.visibleOperations.Count);
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        using var list = ImRaii.Child("##XlInstallerOpsScroll"u8, new Vector2(-1, listHeight), false);
+        if (!list)
             return;
 
-        for (var i = 0; i < visibleOps.Count; i++)
-        {
-            var op = visibleOps[i];
-            using var id = ImRaii.PushId(op.OperationId.ToString("N"));
-
-            var kindLabel = PluginInstallerFormatting.FormatOperationKindLabel(op.Kind);
-            var title = kindLabel.Length > 0 ? $"[{kindLabel}] {op.DisplayName}" : op.DisplayName;
-            ImGui.TextUnformatted(title);
-
-            var isActive = IsActiveStage(op.Stage);
-            var progressText = op.Stage == PluginOperationStage.Failed
-                ? PluginInstallerFormatting.ExtractFirstLine(op.ErrorMessage ?? "操作失败", 48)
-                : PluginInstallerFormatting.FormatOperationProgressText(op.Stage, op.Download);
-
-            if (HasDownloadProgressBar(op))
-            {
-                var buttonAreaWidth = op.CanCancel && isActive ? 48f * scale : 0f;
-                var barWidth = MathF.Max(80f * scale, ImGui.GetContentRegionAvail().X - buttonAreaWidth - (8f * scale));
-                DrawOperationProgressBar(op, new Vector2(barWidth, 18f * scale), progressText);
-
-                if (op.CanCancel && isActive)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton("取消"))
-                        this.backend.CancelOperation(op.OperationId);
-                }
-            }
-            else if (op.Stage == PluginOperationStage.Failed)
-            {
-                var style = ImGui.GetStyle();
-                var buttonsW = ImGui.CalcTextSize("日志").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X;
-                if (op.CanRetry)
-                    buttonsW += ImGui.CalcTextSize("重试").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X;
-
-                var textMaxW = MathF.Max(60f * scale, ImGui.GetContentRegionAvail().X - buttonsW);
-                var displayErr = TruncateTextByWidth(op.ErrorMessage ?? "操作失败", textMaxW);
-                ImGui.TextColored(ImGuiColors.ErrorForeground, displayErr);
-                if (!string.IsNullOrEmpty(op.ErrorMessage) && ImGui.IsItemHovered())
-                    ImGui.SetTooltip(op.ErrorMessage);
-
-                if (op.CanRetry)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton("重试"))
-                        this.backend.RetryOperation(op.OperationId);
-                }
-
-                ImGui.SameLine();
-                if (ImGui.SmallButton("日志"))
-                    Service<DalamudInterface>.Get().OpenLogWindow();
-            }
-            else
-            {
-                var style = ImGui.GetStyle();
-                var cancelW = op.CanCancel && isActive
-                    ? ImGui.CalcTextSize("取消").X + (style.FramePadding.X * 2f) + style.ItemSpacing.X
-                    : 0f;
-                var textMaxW = MathF.Max(60f * scale, ImGui.GetContentRegionAvail().X - cancelW);
-                var displayText = TruncateTextByWidth(progressText, textMaxW);
-                ImGui.TextColored(ImGuiColors.DalamudGrey2, displayText);
-                if (!string.Equals(displayText, progressText, StringComparison.Ordinal) && ImGui.IsItemHovered())
-                    ImGui.SetTooltip(progressText);
-
-                if (op.CanCancel && isActive)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.SmallButton("取消"))
-                        this.backend.CancelOperation(op.OperationId);
-                }
-            }
-
-            if (i < visibleOps.Count - 1)
-                ImGui.Separator();
-        }
+        foreach (var operation in this.visibleOperations)
+            this.DrawPopupRow(operation, rowHeight);
     }
 
-    private static string TruncateTextByWidth(string text, float maxWidth)
+    private void DrawPopupRow(PluginOperationSnapshot operation, float height)
     {
-        if (string.IsNullOrEmpty(text) || maxWidth <= 0f)
-            return string.Empty;
+        using var id = ImRaii.PushId(operation.OperationId.ToString("N"));
+        var scale = InstallerTheme.Scale;
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var drawList = ImGui.GetWindowDrawList();
+        var controlY = start.Y + ((height - InstallerTheme.ControlHeight) * 0.5f);
+        var right = start.X + width - (4f * scale);
+        var isFailed = operation.Stage == PluginOperationStage.Failed;
 
-        var singleLine = PluginInstallerFormatting.ExtractFirstLine(text, text.Length);
-        if (ImGui.CalcTextSize(singleLine).X <= maxWidth)
-            return singleLine;
-
-        const string ellipsis = "…";
-        var availW = maxWidth - ImGui.CalcTextSize(ellipsis).X;
-        if (availW <= 0f)
-            return ellipsis;
-
-        var low = 0;
-        var high = singleLine.Length;
-        var best = 0;
-        while (low <= high)
+        bool Action(string actionId, string label)
         {
-            var mid = (low + high) / 2;
-            var width = mid == 0 ? 0f : ImGui.CalcTextSize(singleLine[..mid]).X;
-            if (width <= availW)
-            {
-                best = mid;
-                low = mid + 1;
-            }
-            else
-            {
-                high = mid - 1;
-            }
+            right -= InstallerWidgets.GetButtonWidth(label);
+            ImGui.SetCursorScreenPos(new Vector2(right, controlY));
+            return InstallerWidgets.Button(actionId, label, ButtonKind.Ghost);
         }
 
-        if (best > 0 && best < singleLine.Length && char.IsLowSurrogate(singleLine[best]))
-            best--;
+        if (isFailed)
+        {
+            if (Action("##log", "日志"))
+                Service<DalamudInterface>.Get().OpenLogWindow();
+            if (operation.CanRetry && Action("##retry", "重试"))
+                this.backend.RetryOperation(operation.OperationId);
+        }
+        else if (operation.CanCancel && Action("##cancel", "取消"))
+        {
+            this.backend.CancelOperation(operation.OperationId);
+        }
 
-        return best <= 0 ? ellipsis : $"{singleLine[..best].TrimEnd()}{ellipsis}";
+        var textWidth = right - start.X - (8f * scale);
+        var line1Y = start.Y + (height * 0.5f) - ImGui.GetTextLineHeight() - scale;
+        var line2Y = start.Y + (height * 0.5f) + (2f * scale);
+        var title = InstallerText.Fit($"{PluginInstallerFormatting.FormatOperationKindLabel(operation.Kind)} {operation.DisplayName}".Trim(), textWidth);
+        drawList.AddText(new Vector2(start.X, line1Y), InstallerTheme.U32(InstallerTheme.Text), title.Text ?? string.Empty);
+
+        var message = isFailed
+            ? operation.ErrorMessage ?? "操作失败"
+            : PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
+        var detail = InstallerText.Fit(message, textWidth);
+        drawList.AddText(
+            new Vector2(start.X, line2Y),
+            InstallerTheme.U32(isFailed ? InstallerTheme.Error : InstallerTheme.TextMuted),
+            detail.Text ?? string.Empty);
+
+        if (GetDownloadFraction(operation) is { } fraction)
+            InstallerWidgets.DrawProgressLine(drawList, new Vector2(start.X, start.Y + height - (3f * scale)), new Vector2(width, 2f * scale), fraction);
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(width, height));
+        if (detail.IsTruncated && ImGui.IsMouseHoveringRect(start, new Vector2(right, start.Y + height)))
+            ImGui.SetTooltip(message);
     }
 }
