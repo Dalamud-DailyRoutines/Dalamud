@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
-
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Text;
@@ -18,17 +17,14 @@ using Dalamud.Memory;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
-
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-
 using Lumina.Text;
 using Lumina.Text.Payloads;
 using Lumina.Text.ReadOnly;
-
 using SeString = Dalamud.Game.Text.SeStringHandling.SeString;
 using SeStringBuilder = Dalamud.Game.Text.SeStringHandling.SeStringBuilder;
 
@@ -42,15 +38,15 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ChatGui>();
 
-    private readonly ConcurrentQueue<XivChatEntry> chatQueue = new();
-    private readonly Dictionary<(string PluginName, uint CommandId), Action<uint, SeString>> dalamudLinkHandlers = [];
-    private readonly Lock dalamudLinkHandlersLock = new();
-    private readonly List<nint> seenLogMessageObjects = [];
+    private readonly ConcurrentQueue<XivChatEntry>                                           chatQueue               = new();
+    private readonly Dictionary<(string PluginName, uint CommandId), Action<uint, SeString>> dalamudLinkHandlers     = [];
+    private readonly Lock                                                                    dalamudLinkHandlersLock = new();
+    private readonly List<nint>                                                              seenLogMessageObjects   = [];
 
     private readonly Hook<RaptureLogModule.Delegates.PrintMessage> printMessageHook;
-    private readonly Hook<InventoryItem.Delegates.Copy> inventoryItemCopyHook;
-    private readonly Hook<LogViewer.Delegates.HandleLinkClick> handleLinkClickHook;
-    private readonly Hook<RaptureLogModule.Delegates.Update> handleLogModuleUpdate;
+    private readonly Hook<InventoryItem.Delegates.Copy>            inventoryItemCopyHook;
+    private readonly Hook<LogViewer.Delegates.HandleLinkClick>     handleLinkClickHook;
+    private readonly Hook<RaptureLogModule.Delegates.Update>       handleLogModuleUpdate;
 
     [ServiceManager.ServiceDependency]
     private readonly Framework framework = Service<Framework>.Get();
@@ -59,15 +55,17 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     private readonly DalamudConfiguration configuration = Service<DalamudConfiguration>.Get();
 
     private ImmutableDictionary<(string PluginName, uint CommandId), Action<uint, SeString>>? dalamudLinkHandlersCopy;
-    private uint dalamudChatHandlerId = 1000;
-    private ChatMessage currentChatMessage = new();
+    private uint                                                                              dalamudChatHandlerId = 1000;
+    private ChatMessage                                                                       currentChatMessage   = new();
 
     [ServiceManager.ServiceConstructor]
     private ChatGui()
     {
-        this.printMessageHook = Hook<RaptureLogModule.Delegates.PrintMessage>.FromAddress(RaptureLogModule.Addresses.PrintMessage.Value, this.HandlePrintMessageDetour);
-        this.inventoryItemCopyHook = Hook<InventoryItem.Delegates.Copy>.FromAddress((nint)InventoryItem.StaticVirtualTablePointer->Copy, this.InventoryItemCopyDetour);
-        this.handleLinkClickHook = Hook<LogViewer.Delegates.HandleLinkClick>.FromAddress(LogViewer.Addresses.HandleLinkClick.Value, this.HandleLinkClickDetour);
+        this.printMessageHook = Hook<RaptureLogModule.Delegates.PrintMessage>.FromAddress
+            (RaptureLogModule.Addresses.PrintMessage.Value, this.HandlePrintMessageDetour);
+        this.inventoryItemCopyHook = Hook<InventoryItem.Delegates.Copy>.FromAddress
+            ((nint)InventoryItem.StaticVirtualTablePointer->Copy, this.InventoryItemCopyDetour);
+        this.handleLinkClickHook   = Hook<LogViewer.Delegates.HandleLinkClick>.FromAddress(LogViewer.Addresses.HandleLinkClick.Value, this.HandleLinkClickDetour);
         this.handleLogModuleUpdate = Hook<RaptureLogModule.Delegates.Update>.FromAddress(RaptureLogModule.Addresses.Update.Value, this.UpdateDetour);
 
         this.printMessageHook.Enable();
@@ -188,9 +186,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     /// <param name="commandAction">The action to be executed.</param>
     /// <returns>Returns an SeString payload for the link.</returns>
     public DalamudLinkPayload AddChatLinkHandler(Action<uint, SeString> commandAction)
-    {
-        return this.AddChatLinkHandler("Dalamud", Interlocked.Increment(ref this.dalamudChatHandlerId) - 1, commandAction);
-    }
+        => this.AddChatLinkHandler("Dalamud", Interlocked.Increment(ref this.dalamudChatHandlerId) - 1, commandAction);
 
     /// <inheritdoc/>
     /// <remarks>Internal use only.</remarks>
@@ -224,7 +220,11 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     /// <returns>A payload for handling.</returns>
     internal DalamudLinkPayload AddChatLinkHandler(string pluginName, uint commandId, Action<uint, SeString> commandAction)
     {
-        var payload = new DalamudLinkPayload { Plugin = pluginName, CommandId = commandId };
+        var payload = new DalamudLinkPayload
+        {
+            Plugin    = pluginName,
+            CommandId = commandId
+        };
 
         using (this.dalamudLinkHandlersLock.EnterScope())
         {
@@ -277,13 +277,15 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
         if (this.chatQueue.IsEmpty)
             return;
 
-        using var rssb = new RentedSeStringBuilder();
+        using var  rssb    = new RentedSeStringBuilder();
         Span<byte> namebuf = stackalloc byte[256];
-        using var sender = new Utf8String();
-        using var message = new Utf8String();
+        using var  sender  = new Utf8String();
+        using var  message = new Utf8String();
+
         while (this.chatQueue.TryDequeue(out var chat))
         {
             rssb.Builder.Clear();
+
             foreach (var c in UtfEnumerator.From(chat.MessageBytes, UtfEnumeratorFlags.Utf8SeString))
             {
                 if (c.IsSeStringPayload)
@@ -309,13 +311,18 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
 
             var targetChannel = chat.Type ?? this.configuration.GeneralChatType;
 
-            this.HandlePrintMessageDetour(
+            this.HandlePrintMessageDetour
+            (
                 RaptureLogModule.Instance(),
-                new LogInfo { LogKind = (ushort)targetChannel },
+                new LogInfo
+                {
+                    LogKind = (ushort)targetChannel
+                },
                 &sender,
                 &message,
                 chat.Timestamp,
-                chat.Silent);
+                chat.Silent
+            );
         }
     }
 
@@ -335,11 +342,14 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
             }
         }
 
-        this.Print(new XivChatEntry
-        {
-            Message = builder.Build().Append(message),
-            Type = channel,
-        });
+        this.Print
+        (
+            new XivChatEntry
+            {
+                Message = builder.Build().Append(message),
+                Type    = channel,
+            }
+        );
     }
 
     private void PrintTagged(ReadOnlySpan<byte> message, XivChatType channel, string? tag, ushort? color)
@@ -361,11 +371,14 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
             }
         }
 
-        this.Print(new XivChatEntry
-        {
-            MessageBytes = rssb.Builder.Append((ReadOnlySeStringSpan)message).ToArray(),
-            Type = channel,
-        });
+        this.Print
+        (
+            new XivChatEntry
+            {
+                MessageBytes = rssb.Builder.Append((ReadOnlySeStringSpan)message).ToArray(),
+                Type         = channel,
+            }
+        );
     }
 
     private void InventoryItemCopyDetour(InventoryItem* thisPtr, InventoryItem* otherPtr)
@@ -374,7 +387,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
 
         try
         {
-            this.LastLinkedItemId = otherPtr->ItemId;
+            this.LastLinkedItemId    = otherPtr->ItemId;
             this.LastLinkedItemFlags = (byte)otherPtr->Flags;
 
             // Log.Verbose($"InventoryItemCopyDetour {thisPtr} {otherPtr} - linked:{this.LastLinkedItemId}");
@@ -391,7 +404,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
 
         try
         {
-            var logKind = (XivChatType)logInfo.LogKind;
+            var logKind    = (XivChatType)logInfo.LogKind;
             var sourceKind = (XivChatRelationKind)logInfo.SourceKind;
             var targetKind = (XivChatRelationKind)logInfo.TargetKind;
 
@@ -430,14 +443,20 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
             if (this.currentChatMessage.SenderModified)
             {
                 var encoded = this.currentChatMessage.Sender.EncodeWithNullTerminator();
-                Log.Verbose($"HandlePrintMessageDetour Sender modified: {sender->AsReadOnlySeStringSpan().ToMacroString()} -> {new ReadOnlySeStringSpan(encoded).ToMacroString()}");
+                Log.Verbose
+                (
+                    $"HandlePrintMessageDetour Sender modified: {sender->AsReadOnlySeStringSpan().ToMacroString()} -> {new ReadOnlySeStringSpan(encoded).ToMacroString()}"
+                );
                 sender->SetString(encoded);
             }
 
             if (this.currentChatMessage.MessageModified)
             {
                 var encoded = this.currentChatMessage.Message.EncodeWithNullTerminator();
-                Log.Verbose($"HandlePrintMessageDetour Message modified: {message->AsReadOnlySeStringSpan().ToMacroString()} -> {new ReadOnlySeStringSpan(encoded).ToMacroString()}");
+                Log.Verbose
+                (
+                    $"HandlePrintMessageDetour Message modified: {message->AsReadOnlySeStringSpan().ToMacroString()} -> {new ReadOnlySeStringSpan(encoded).ToMacroString()}"
+                );
                 message->SetString(encoded);
             }
 
@@ -448,9 +467,9 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
             }
 
             // Third pass
-            var callback = this.currentChatMessage.IsHandled
-                ? this.ChatMessageHandled
-                : this.ChatMessageUnhandled;
+            var callback = this.currentChatMessage.IsHandled ?
+                               this.ChatMessageHandled :
+                               this.ChatMessageUnhandled;
 
             foreach (var action in Delegate.EnumerateInvocationList(callback))
             {
@@ -494,10 +513,10 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
             {
                 rssb.Builder.Append(payload);
 
-                if (payload.Type == ReadOnlySePayloadType.Macro &&
-                    payload.MacroCode == MacroCode.Link &&
-                    payload.TryGetExpression(out var expr1) &&
-                    expr1.TryGetInt(out var expr1Val) &&
+                if (payload.Type      == ReadOnlySePayloadType.Macro &&
+                    payload.MacroCode == MacroCode.Link              &&
+                    payload.TryGetExpression(out var expr1)          &&
+                    expr1.TryGetInt(out var expr1Val)                &&
                     expr1Val == (int)LinkMacroPayloadType.Terminator)
                 {
                     break;
@@ -529,7 +548,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
         try
         {
             var sharedLogMessage = Chat.LogMessage.Instance;
-            var sharedParams = Chat.LogMessageParameterList.Instance;
+            var sharedParams     = Chat.LogMessageParameterList.Instance;
 
             foreach (ref var item in thisPtr->LogMessageQueue)
             {
@@ -540,7 +559,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
                     continue;
 
                 sharedLogMessage.Pointer = address;
-                sharedParams.Pointer = &address->Parameters;
+                sharedParams.Pointer     = &address->Parameters;
 
                 foreach (var action in Delegate.EnumerateInvocationList(this.LogMessage))
                 {
@@ -561,17 +580,18 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
                     // setting a non-existent row would "properly" skip the entry,
                     // but the game attempts to read that row for 150 frames before
                     // continuing with the next item in the queue
-                    item.LogMessageId = 0;
+                    item.LogMessageId          = 0;
                 }
             }
 
             sharedLogMessage.Pointer = null;
-            sharedParams.Pointer = null;
+            sharedParams.Pointer     = null;
 
             this.handleLogModuleUpdate.Original(thisPtr);
 
             // record the log messages for that we already called the event, but are still in the queue
             this.seenLogMessageObjects.Clear();
+
             foreach (ref var item in thisPtr->LogMessageQueue)
             {
                 this.seenLogMessageObjects.Add((nint)Unsafe.AsPointer(ref item));
@@ -605,12 +625,12 @@ internal class ChatGuiPluginScoped : IInternalDisposableService, IChatGui
     /// <param name="plugin">The plugin.</param>
     internal ChatGuiPluginScoped(LocalPlugin plugin)
     {
-        this.plugin = plugin;
-        this.chatGuiService.ChatMessage += this.OnMessageForward;
-        this.chatGuiService.CheckMessageHandled += this.OnCheckMessageHandledForward;
-        this.chatGuiService.ChatMessageHandled += this.OnMessageHandledForward;
+        this.plugin                              =  plugin;
+        this.chatGuiService.ChatMessage          += this.OnMessageForward;
+        this.chatGuiService.CheckMessageHandled  += this.OnCheckMessageHandledForward;
+        this.chatGuiService.ChatMessageHandled   += this.OnMessageHandledForward;
         this.chatGuiService.ChatMessageUnhandled += this.OnMessageUnhandledForward;
-        this.chatGuiService.LogMessage += this.OnLogMessageForward;
+        this.chatGuiService.LogMessage           += this.OnLogMessageForward;
     }
 
     /// <inheritdoc/>
@@ -640,17 +660,17 @@ internal class ChatGuiPluginScoped : IInternalDisposableService, IChatGui
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
-        this.chatGuiService.ChatMessage -= this.OnMessageForward;
-        this.chatGuiService.CheckMessageHandled -= this.OnCheckMessageHandledForward;
-        this.chatGuiService.ChatMessageHandled -= this.OnMessageHandledForward;
+        this.chatGuiService.ChatMessage          -= this.OnMessageForward;
+        this.chatGuiService.CheckMessageHandled  -= this.OnCheckMessageHandledForward;
+        this.chatGuiService.ChatMessageHandled   -= this.OnMessageHandledForward;
         this.chatGuiService.ChatMessageUnhandled -= this.OnMessageUnhandledForward;
-        this.chatGuiService.LogMessage -= this.OnLogMessageForward;
+        this.chatGuiService.LogMessage           -= this.OnLogMessageForward;
 
-        this.ChatMessage = null;
-        this.CheckMessageHandled = null;
-        this.ChatMessageHandled = null;
+        this.ChatMessage          = null;
+        this.CheckMessageHandled  = null;
+        this.ChatMessageHandled   = null;
         this.ChatMessageUnhandled = null;
-        this.LogMessage = null;
+        this.LogMessage           = null;
     }
 
     /// <inheritdoc/>

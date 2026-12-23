@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Game;
 using Dalamud.Utility;
 
@@ -47,11 +46,11 @@ internal class ServiceScopeImpl : IServiceScope
 {
     private readonly ServiceContainer container;
 
-    private readonly List<object> privateScopedObjects = [];
-    private readonly ConcurrentDictionary<Type, Task<object>> scopeCreatedObjects = new();
+    private readonly List<object>                             privateScopedObjects = [];
+    private readonly ConcurrentDictionary<Type, Task<object>> scopeCreatedObjects  = new();
 
     private readonly ReaderWriterLockSlim disposeLock = new(LockRecursionPolicy.SupportsRecursion);
-    private bool disposed;
+    private          bool                 disposed;
 
     /// <summary>Initializes a new instance of the <see cref="ServiceScopeImpl" /> class.</summary>
     /// <param name="container">The container this scope will use to create services.</param>
@@ -59,14 +58,13 @@ internal class ServiceScopeImpl : IServiceScope
 
     /// <inheritdoc/>
     public object? GetService(Type serviceType)
-    {
-        return this.container.TryGetService(serviceType, this, []).ConfigureAwait(false).GetAwaiter().GetResult();
-    }
+        => this.container.TryGetService(serviceType, this, []).ConfigureAwait(false).GetAwaiter().GetResult();
 
     /// <inheritdoc/>
     public void RegisterPrivateScopes(params object[] scopes)
     {
         this.disposeLock.EnterReadLock();
+
         try
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
@@ -82,6 +80,7 @@ internal class ServiceScopeImpl : IServiceScope
     public Task<object> CreateAsync(Type objectType, ObjectInstanceVisibility allowedVisibility, params object[] scopedObjects)
     {
         this.disposeLock.EnterReadLock();
+
         try
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
@@ -97,6 +96,7 @@ internal class ServiceScopeImpl : IServiceScope
     public Task InjectPropertiesAsync(object instance, params object[] scopedObjects)
     {
         this.disposeLock.EnterReadLock();
+
         try
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
@@ -117,17 +117,22 @@ internal class ServiceScopeImpl : IServiceScope
     public Task<object> CreatePrivateScopedObject(Type objectType, params object[] scopedObjects)
     {
         this.disposeLock.EnterReadLock();
+
         try
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
-            return this.scopeCreatedObjects.GetOrAdd(
+            return this.scopeCreatedObjects.GetOrAdd
+            (
                 objectType,
-                static (objectType, p) => p.Scope.container.CreateAsync(
+                static (objectType, p) => p.Scope.container.CreateAsync
+                (
                     objectType,
                     ObjectInstanceVisibility.Internal, // We are allowed to resolve internal services here since this is a private scoped object.
                     p.Objects.Concat(p.Scope.privateScopedObjects).ToArray(),
-                    p.Scope),
-                (Scope: this, Objects: scopedObjects));
+                    p.Scope
+                ),
+                (Scope: this, Objects: scopedObjects)
+            );
         }
         finally
         {
@@ -143,13 +148,15 @@ internal class ServiceScopeImpl : IServiceScope
         this.disposeLock.ExitWriteLock();
 
         List<Exception>? exceptions = null;
+
         while (!this.scopeCreatedObjects.IsEmpty)
         {
             try
             {
-                await Task.WhenAll(
-                    this.scopeCreatedObjects.Keys.Select(
-                        async type =>
+                await Task.WhenAll
+                (
+                    this.scopeCreatedObjects.Keys.Select
+                    (async type =>
                         {
                             if (!this.scopeCreatedObjects.Remove(type, out var serviceTask))
                                 return;
@@ -166,7 +173,9 @@ internal class ServiceScopeImpl : IServiceScope
                                     d.Dispose();
                                     break;
                             }
-                        }));
+                        }
+                    )
+                );
             }
             catch (AggregateException ae)
             {
