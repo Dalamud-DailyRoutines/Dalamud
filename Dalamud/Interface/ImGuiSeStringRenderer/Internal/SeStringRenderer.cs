@@ -173,8 +173,8 @@ internal class SeStringRenderer : IServiceType
         using var stateStorage = new SeStringDrawState(
             sss,
             drawParams,
-            ThreadSafety.IsMainThread ? this.colorStackSetMainThread : new(this.colorStackSetMainThread.ColorTypes),
-            ThreadSafety.IsMainThread ? this.fragmentsMainThread : [],
+            ThreadSafety.IsActualMainThread ? this.colorStackSetMainThread : new(this.colorStackSetMainThread.ColorTypes),
+            ThreadSafety.IsActualMainThread ? this.fragmentsMainThread : [],
             font);
         ref var state = ref Unsafe.AsRef(in stateStorage);
 

@@ -51,7 +51,9 @@ internal class PluginRepository
         // 小戴
         "https://raw.githubusercontent.com/BlackCleaverLoli/MissFisher/refs/heads/main/MissFisher.json",
         // Nukoooo
-        "https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"
+        "https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json",
+        // FirstMelody
+        "https://raw.githubusercontent.com/FirstMelody/DalamudPlugins/main/pluginmaster.json"
     ];
 
     private const int HTTP_REQUEST_TIMEOUT_SECONDS = 20;

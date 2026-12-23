@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Numerics;
 using System.Threading;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
@@ -11,10 +10,9 @@ using Dalamud.Interface.WebView.Protocol;
 using Dalamud.Logging.Internal;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
-
+using Dalamud.Utility.Internal;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
-
 using static TerraFX.Interop.Windows.Windows;
 
 namespace Dalamud.Interface.WebView.Internal;
@@ -28,37 +26,37 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
     private readonly Lock handleLock = new();
 
-    private WebViewPixelBuffer? pixels;
+    private WebViewPixelBuffer?             pixels;
     private WebViewIPC.FramePresentedEvent? pendingPixels;
-    private nint pendingHandle0;
-    private nint pendingHandle1;
-    private int pendingWidth;
-    private int pendingHeight;
-    private int pendingSlot;
-    private int pendingValidWidth;
-    private int pendingValidHeight;
-    private bool handlesDirty;
+    private nint                            pendingHandle0;
+    private nint                            pendingHandle1;
+    private int                             pendingWidth;
+    private int                             pendingHeight;
+    private int                             pendingSlot;
+    private int                             pendingValidWidth;
+    private int                             pendingValidHeight;
+    private bool                            handlesDirty;
 
-    private nint openHandle0;
-    private nint openHandle1;
-    private ComPtr<ID3D11Texture2D> tex0;
-    private ComPtr<ID3D11Texture2D> tex1;
+    private nint                             openHandle0;
+    private nint                             openHandle1;
+    private ComPtr<ID3D11Texture2D>          tex0;
+    private ComPtr<ID3D11Texture2D>          tex1;
     private ComPtr<ID3D11ShaderResourceView> srv0;
     private ComPtr<ID3D11ShaderResourceView> srv1;
 
-    private int activeSlot;
-    private int gpuWidth;
-    private int gpuHeight;
-    private int slot0ValidWidth;
-    private int slot0ValidHeight;
-    private int slot1ValidWidth;
-    private int slot1ValidHeight;
-    private int presentedValidWidth;
-    private int presentedValidHeight;
-    private long totalPresents;
-    private long releaseEpoch;
-    private double lastBindMs;
-    private volatile bool disposed;
+    private          int    activeSlot;
+    private          int    gpuWidth;
+    private          int    gpuHeight;
+    private          int    slot0ValidWidth;
+    private          int    slot0ValidHeight;
+    private          int    slot1ValidWidth;
+    private          int    slot1ValidHeight;
+    private          int    presentedValidWidth;
+    private          int    presentedValidHeight;
+    private          long   totalPresents;
+    private          long   releaseEpoch;
+    private          double lastBindMs;
+    private volatile bool   disposed;
 
     /// <summary>Finalizes an instance of the <see cref="WebViewSharedTextureWrap"/> class.</summary>
     ~WebViewSharedTextureWrap() => ((IDeferredDisposable)this).RealDispose();
@@ -69,10 +67,13 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         get
         {
             ID3D11ShaderResourceView* srv;
+
             lock (this.handleLock)
             {
                 var slot = Volatile.Read(ref this.activeSlot);
-                srv = slot == 1 ? this.srv1.Get() : this.srv0.Get();
+                srv = slot == 1 ?
+                          this.srv1.Get() :
+                          this.srv0.Get();
                 if (srv == null)
                     srv = this.srv0.Get();
                 if (srv == null)
@@ -87,10 +88,14 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
     }
 
     /// <inheritdoc/>
-    public int Width => this.gpuWidth > 0 ? this.gpuWidth : this.pendingWidth;
+    public int Width => this.gpuWidth > 0 ?
+                            this.gpuWidth :
+                            this.pendingWidth;
 
     /// <inheritdoc/>
-    public int Height => this.gpuHeight > 0 ? this.gpuHeight : this.pendingHeight;
+    public int Height => this.gpuHeight > 0 ?
+                             this.gpuHeight :
+                             this.pendingHeight;
 
     /// <summary>Gets the pixel dimensions of the currently presented valid sub-rect.</summary>
     public Vector2 ValidContentSize =>
@@ -120,39 +125,58 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         lock (this.handleLock)
         {
             var slot = this.activeSlot;
-            var srv = slot == 1 ? this.srv1.Get() : this.srv0.Get();
-            var vw = slot == 1 ? this.slot1ValidWidth : this.slot0ValidWidth;
-            var vh = slot == 1 ? this.slot1ValidHeight : this.slot0ValidHeight;
+            var srv = slot == 1 ?
+                          this.srv1.Get() :
+                          this.srv0.Get();
+            var vw = slot == 1 ?
+                         this.slot1ValidWidth :
+                         this.slot0ValidWidth;
+            var vh = slot == 1 ?
+                         this.slot1ValidHeight :
+                         this.slot0ValidHeight;
+
             if (srv == null)
             {
-                srv = slot == 1 ? this.srv0.Get() : this.srv1.Get();
-                vw = slot == 1 ? this.slot0ValidWidth : this.slot1ValidWidth;
-                vh = slot == 1 ? this.slot0ValidHeight : this.slot1ValidHeight;
+                srv = slot == 1 ?
+                          this.srv0.Get() :
+                          this.srv1.Get();
+                vw = slot == 1 ?
+                         this.slot0ValidWidth :
+                         this.slot1ValidWidth;
+                vh = slot == 1 ?
+                         this.slot0ValidHeight :
+                         this.slot1ValidHeight;
             }
 
             if (srv != null && this.gpuWidth > 0 && this.gpuHeight > 0 && vw > 0 && vh > 0)
             {
-                handle = new ImTextureID(srv);
+                handle      = new ImTextureID(srv);
                 contentSize = new Vector2(vw, vh);
-                uvMax = new Vector2(
-                    Math.Clamp(vw / (float)this.gpuWidth, 0f, 1f),
-                    Math.Clamp(vh / (float)this.gpuHeight, 0f, 1f));
+                uvMax = new Vector2
+                (
+                    Math.Clamp(vw / (float)this.gpuWidth,  0f, 1f),
+                    Math.Clamp(vh / (float)this.gpuHeight, 0f, 1f)
+                );
                 return true;
             }
         }
 
-        handle = this.Handle;
+        handle      = this.Handle;
         contentSize = Vector2.Zero;
-        uvMax = Vector2.One;
+        uvMax       = Vector2.One;
         return false;
     }
 
     // Called by the IPC reader. Superseded notifications never enqueue GPU work.
     internal void CommitPixels(WebViewIPC.FramePresentedEvent frame)
     {
-        if (frame.PixelBufferId is not { } id || frame.Width is <= 0 or > 4096 ||
-            frame.Height is <= 0 or > 4096 || frame.PixelCapacity < frame.Width * frame.Height * 4 ||
-            frame.PixelCapacity > 4096 * 4096 * 4 || (uint)frame.Slot > 1 || frame.PixelStamp <= 0)
+        if (frame.PixelBufferId is not { } id                    ||
+            frame.Width is <= 0 or > 4096                        ||
+            frame.Height is <= 0 or > 4096                       ||
+            frame.PixelCapacity < frame.Width * frame.Height * 4 ||
+            frame.PixelCapacity > 4096        * 4096         * 4 ||
+            (uint)frame.Slot    > 1                              ||
+            frame.PixelStamp    <= 0)
             return;
 
         lock (this.handleLock)
@@ -170,6 +194,7 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
         // The previous mapping can disappear before its last resize notification arrives.
         WebViewPixelBuffer next;
+
         try
         {
             next = new WebViewPixelBuffer(frame.PixelCapacity, id);
@@ -188,9 +213,9 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             }
 
             this.pixels?.Dispose();
-            this.pixels = next;
+            this.pixels        = next;
             this.pendingPixels = frame;
-            this.handlesDirty = false;
+            this.handlesDirty  = false;
         }
     }
 
@@ -203,21 +228,29 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
     /// <summary>
     /// Atomically commits shared handles, allocated dimensions, front slot, and valid content rect.
     /// </summary>
-    public void CommitFrame(
+    public void CommitFrame
+    (
         nint handle0,
         nint handle1,
-        int allocW,
-        int allocH,
-        int slot,
-        int validW,
-        int validH)
+        int  allocW,
+        int  allocH,
+        int  slot,
+        int  validW,
+        int  validH
+    )
     {
         if (this.disposed || handle0 == 0 || handle1 == 0 || allocW <= 0 || allocH <= 0)
             return;
 
-        var clampedSlot = slot == 1 ? 1 : 0;
-        var nextValidW = validW > 0 ? validW : allocW;
-        var nextValidH = validH > 0 ? validH : allocH;
+        var clampedSlot = slot == 1 ?
+                              1 :
+                              0;
+        var nextValidW = validW > 0 ?
+                             validW :
+                             allocW;
+        var nextValidH = validH > 0 ?
+                             validH :
+                             allocH;
 
         lock (this.handleLock)
         {
@@ -225,39 +258,36 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
                 return;
 
             this.ReleasePixels();
-            if (!this.handlesDirty
-                && handle0 == this.openHandle0
-                && handle1 == this.openHandle1
-                && this.srv0.Get() != null
-                && this.srv1.Get() != null)
+
+            if (!this.handlesDirty && handle0 == this.openHandle0 && handle1 == this.openHandle1 && this.srv0.Get() != null && this.srv1.Get() != null)
             {
                 if (clampedSlot == 1)
                 {
-                    this.slot1ValidWidth = nextValidW;
+                    this.slot1ValidWidth  = nextValidW;
                     this.slot1ValidHeight = nextValidH;
                 }
                 else
                 {
-                    this.slot0ValidWidth = nextValidW;
+                    this.slot0ValidWidth  = nextValidW;
                     this.slot0ValidHeight = nextValidH;
                 }
 
-                Volatile.Write(ref this.activeSlot, clampedSlot);
-                Volatile.Write(ref this.presentedValidWidth, nextValidW);
+                Volatile.Write(ref this.activeSlot,           clampedSlot);
+                Volatile.Write(ref this.presentedValidWidth,  nextValidW);
                 Volatile.Write(ref this.presentedValidHeight, nextValidH);
                 _ = Interlocked.Increment(ref this.totalPresents);
                 return;
             }
 
             // Stage new handles and wait for UploadIfDirty on the render thread before flipping slot.
-            this.pendingHandle0 = handle0;
-            this.pendingHandle1 = handle1;
-            this.pendingWidth = allocW;
-            this.pendingHeight = allocH;
-            this.pendingSlot = clampedSlot;
-            this.pendingValidWidth = nextValidW;
+            this.pendingHandle0     = handle0;
+            this.pendingHandle1     = handle1;
+            this.pendingWidth       = allocW;
+            this.pendingHeight      = allocH;
+            this.pendingSlot        = clampedSlot;
+            this.pendingValidWidth  = nextValidW;
             this.pendingValidHeight = nextValidH;
-            this.handlesDirty = true;
+            this.handlesDirty       = true;
         }
     }
 
@@ -272,11 +302,11 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
         nint h0;
         nint h1;
-        int width;
-        int height;
-        int slot;
-        int validW;
-        int validH;
+        int  width;
+        int  height;
+        int  slot;
+        int  validW;
+        int  validH;
         long epochBefore;
 
         lock (this.handleLock)
@@ -291,32 +321,31 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             if (!this.handlesDirty || this.pendingHandle0 == 0 || this.pendingHandle1 == 0)
                 return;
 
-            epochBefore = this.releaseEpoch;
-            h0 = this.pendingHandle0;
-            h1 = this.pendingHandle1;
-            width = this.pendingWidth;
-            height = this.pendingHeight;
-            slot = this.pendingSlot;
-            validW = this.pendingValidWidth;
-            validH = this.pendingValidHeight;
+            epochBefore       = this.releaseEpoch;
+            h0                = this.pendingHandle0;
+            h1                = this.pendingHandle1;
+            width             = this.pendingWidth;
+            height            = this.pendingHeight;
+            slot              = this.pendingSlot;
+            validW            = this.pendingValidWidth;
+            validH            = this.pendingValidHeight;
             this.handlesDirty = false;
 
-            if (h0 == this.openHandle0 && h1 == this.openHandle1
-                && this.srv0.Get() != null && this.srv1.Get() != null)
+            if (h0 == this.openHandle0 && h1 == this.openHandle1 && this.srv0.Get() != null && this.srv1.Get() != null)
             {
                 if (slot == 1)
                 {
-                    this.slot1ValidWidth = validW;
+                    this.slot1ValidWidth  = validW;
                     this.slot1ValidHeight = validH;
                 }
                 else
                 {
-                    this.slot0ValidWidth = validW;
+                    this.slot0ValidWidth  = validW;
                     this.slot0ValidHeight = validH;
                 }
 
-                Volatile.Write(ref this.activeSlot, slot);
-                Volatile.Write(ref this.presentedValidWidth, validW);
+                Volatile.Write(ref this.activeSlot,           slot);
+                Volatile.Write(ref this.presentedValidWidth,  validW);
                 Volatile.Write(ref this.presentedValidHeight, validH);
                 _ = Interlocked.Increment(ref this.totalPresents);
                 return;
@@ -330,8 +359,8 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         using var nextSrv0 = default(ComPtr<ID3D11ShaderResourceView>);
         using var nextSrv1 = default(ComPtr<ID3D11ShaderResourceView>);
 
-        if (!TryOpenSharedSlot(device, h0, nextTex0.GetAddressOf(), nextSrv0.GetAddressOf())
-            || !TryOpenSharedSlot(device, h1, nextTex1.GetAddressOf(), nextSrv1.GetAddressOf()))
+        if (!TryOpenSharedSlot(device, h0, nextTex0.GetAddressOf(), nextSrv0.GetAddressOf()) ||
+            !TryOpenSharedSlot(device, h1, nextTex1.GetAddressOf(), nextSrv1.GetAddressOf()))
         {
             return;
         }
@@ -345,48 +374,49 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             nextTex1.Swap(ref this.tex1);
             nextSrv0.Swap(ref this.srv0);
             nextSrv1.Swap(ref this.srv1);
-            this.openHandle0 = h0;
-            this.openHandle1 = h1;
-            this.slot0ValidWidth = 0;
+            this.openHandle0      = h0;
+            this.openHandle1      = h1;
+            this.slot0ValidWidth  = 0;
             this.slot0ValidHeight = 0;
-            this.slot1ValidWidth = 0;
+            this.slot1ValidWidth  = 0;
             this.slot1ValidHeight = 0;
-            Volatile.Write(ref this.gpuWidth, width);
+            Volatile.Write(ref this.gpuWidth,  width);
             Volatile.Write(ref this.gpuHeight, height);
 
             if (this.pendingHandle0 == h0 && this.pendingHandle1 == h1)
             {
-                slot = this.pendingSlot;
+                slot   = this.pendingSlot;
                 validW = this.pendingValidWidth;
                 validH = this.pendingValidHeight;
             }
 
             if (slot == 1)
             {
-                this.slot1ValidWidth = validW;
+                this.slot1ValidWidth  = validW;
                 this.slot1ValidHeight = validH;
             }
             else
             {
-                this.slot0ValidWidth = validW;
+                this.slot0ValidWidth  = validW;
                 this.slot0ValidHeight = validH;
             }
 
-            Volatile.Write(ref this.activeSlot, slot);
-            Volatile.Write(ref this.presentedValidWidth, validW);
+            Volatile.Write(ref this.activeSlot,           slot);
+            Volatile.Write(ref this.presentedValidWidth,  validW);
             Volatile.Write(ref this.presentedValidHeight, validH);
             _ = Interlocked.Increment(ref this.totalPresents);
         }
 
         // Retire prior textures and SRVs strictly after the current GPU frame finishes.
-        if (nextTex0.Get() != null || nextTex1.Get() != null
-            || nextSrv0.Get() != null || nextSrv1.Get() != null)
+        if (nextTex0.Get() != null || nextTex1.Get() != null || nextSrv0.Get() != null || nextSrv1.Get() != null)
         {
-            var retired = new DeferredSlotPair(
+            var retired = new DeferredSlotPair
+            (
                 nextTex0.Detach(),
                 nextTex1.Detach(),
                 nextSrv0.Detach(),
-                nextSrv1.Detach());
+                nextSrv1.Detach()
+            );
             if (Service<InterfaceManager>.GetNullable() is { } im)
                 im.EnqueueDeferredDispose(retired);
             else
@@ -413,24 +443,26 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
         try
         {
-            var start = Stopwatch.GetTimestamp();
-            var width = (frame.Width + 63) & ~63;
+            var start  = Stopwatch.GetTimestamp();
+            var width  = (frame.Width  + 63) & ~63;
             var height = (frame.Height + 63) & ~63;
+
             if (this.openHandle0 != 0 || this.tex0.Get() == null || width != this.gpuWidth || height != this.gpuHeight)
             {
                 using var texture = default(ComPtr<ID3D11Texture2D>);
-                using var srv = default(ComPtr<ID3D11ShaderResourceView>);
+                using var srv     = default(ComPtr<ID3D11ShaderResourceView>);
                 var desc = new D3D11_TEXTURE2D_DESC
                 {
-                    Width = (uint)width,
-                    Height = (uint)height,
-                    MipLevels = 1,
-                    ArraySize = 1,
-                    Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    Width      = (uint)width,
+                    Height     = (uint)height,
+                    MipLevels  = 1,
+                    ArraySize  = 1,
+                    Format     = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
                     SampleDesc = new(1, 0),
-                    Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
-                    BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+                    Usage      = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                    BindFlags  = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
                 };
+
                 if (device->CreateTexture2D(&desc, null, texture.GetAddressOf()).FAILED ||
                     device->CreateShaderResourceView((ID3D11Resource*)texture.Get(), null, srv.GetAddressOf()).FAILED)
                 {
@@ -438,13 +470,21 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
                     return;
                 }
 
-                var retired = this.tex0.Get() == null && this.tex1.Get() == null ? null : new DeferredSlotPair(
-                    this.tex0.Detach(), this.tex1.Detach(), this.srv0.Detach(), this.srv1.Detach());
+                var retired = this.tex0.Get() == null && this.tex1.Get() == null ?
+                                  null :
+                                  new DeferredSlotPair
+                                  (
+                                      this.tex0.Detach(),
+                                      this.tex1.Detach(),
+                                      this.srv0.Detach(),
+                                      this.srv1.Detach()
+                                  );
                 texture.Swap(ref this.tex0);
                 srv.Swap(ref this.srv0);
                 this.openHandle0 = this.openHandle1 = 0;
-                this.gpuWidth = width;
-                this.gpuHeight = height;
+                this.gpuWidth    = width;
+                this.gpuHeight   = height;
+
                 if (retired != null)
                 {
                     if (Service<InterfaceManager>.GetNullable() is { } im)
@@ -456,12 +496,17 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
             using var context = default(ComPtr<ID3D11DeviceContext>);
             device->GetImmediateContext(context.GetAddressOf());
-            var box = new D3D11_BOX { right = (uint)frame.Width, bottom = (uint)frame.Height, back = 1 };
+            var box = new D3D11_BOX
+            {
+                right  = (uint)frame.Width,
+                bottom = (uint)frame.Height,
+                back   = 1
+            };
             context.Get()->UpdateSubresource((ID3D11Resource*)this.tex0.Get(), 0, &box, src, (uint)frame.Width * 4, 0);
-            this.slot0ValidWidth = frame.Width;
+            this.slot0ValidWidth  = frame.Width;
             this.slot0ValidHeight = frame.Height;
-            Volatile.Write(ref this.activeSlot, 0);
-            Volatile.Write(ref this.presentedValidWidth, frame.Width);
+            Volatile.Write(ref this.activeSlot,           0);
+            Volatile.Write(ref this.presentedValidWidth,  frame.Width);
             Volatile.Write(ref this.presentedValidHeight, frame.Height);
             _ = Interlocked.Increment(ref this.totalPresents);
             Volatile.Write(ref this.lastBindMs, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
@@ -478,8 +523,8 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
     /// </summary>
     public void ReleaseCurrentFrame()
     {
-        ComPtr<ID3D11Texture2D> retiredTex0 = default;
-        ComPtr<ID3D11Texture2D> retiredTex1 = default;
+        ComPtr<ID3D11Texture2D>          retiredTex0 = default;
+        ComPtr<ID3D11Texture2D>          retiredTex1 = default;
         ComPtr<ID3D11ShaderResourceView> retiredSrv0 = default;
         ComPtr<ID3D11ShaderResourceView> retiredSrv1 = default;
 
@@ -490,24 +535,24 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
             this.releaseEpoch++;
             this.ReleasePixels();
-            this.handlesDirty = false;
-            this.pendingHandle0 = 0;
-            this.pendingHandle1 = 0;
-            this.pendingWidth = 0;
-            this.pendingHeight = 0;
-            this.pendingSlot = 0;
-            this.pendingValidWidth = 0;
+            this.handlesDirty       = false;
+            this.pendingHandle0     = 0;
+            this.pendingHandle1     = 0;
+            this.pendingWidth       = 0;
+            this.pendingHeight      = 0;
+            this.pendingSlot        = 0;
+            this.pendingValidWidth  = 0;
             this.pendingValidHeight = 0;
-            this.openHandle0 = 0;
-            this.openHandle1 = 0;
-            this.slot0ValidWidth = 0;
-            this.slot0ValidHeight = 0;
-            this.slot1ValidWidth = 0;
-            this.slot1ValidHeight = 0;
-            Volatile.Write(ref this.activeSlot, 0);
-            Volatile.Write(ref this.gpuWidth, 0);
-            Volatile.Write(ref this.gpuHeight, 0);
-            Volatile.Write(ref this.presentedValidWidth, 0);
+            this.openHandle0        = 0;
+            this.openHandle1        = 0;
+            this.slot0ValidWidth    = 0;
+            this.slot0ValidHeight   = 0;
+            this.slot1ValidWidth    = 0;
+            this.slot1ValidHeight   = 0;
+            Volatile.Write(ref this.activeSlot,           0);
+            Volatile.Write(ref this.gpuWidth,             0);
+            Volatile.Write(ref this.gpuHeight,            0);
+            Volatile.Write(ref this.presentedValidWidth,  0);
             Volatile.Write(ref this.presentedValidHeight, 0);
 
             retiredTex0.Attach(this.tex0.Detach());
@@ -516,14 +561,15 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             retiredSrv1.Attach(this.srv1.Detach());
         }
 
-        if (retiredTex0.Get() != null || retiredTex1.Get() != null
-            || retiredSrv0.Get() != null || retiredSrv1.Get() != null)
+        if (retiredTex0.Get() != null || retiredTex1.Get() != null || retiredSrv0.Get() != null || retiredSrv1.Get() != null)
         {
-            var retired = new DeferredSlotPair(
+            var retired = new DeferredSlotPair
+            (
                 retiredTex0.Detach(),
                 retiredTex1.Detach(),
                 retiredSrv0.Detach(),
-                retiredSrv1.Detach());
+                retiredSrv1.Detach()
+            );
             if (Service<InterfaceManager>.GetNullable() is { } im)
                 im.EnqueueDeferredDispose(retired);
             else
@@ -538,10 +584,11 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
             return;
 
         this.disposed = true;
+
         lock (this.handleLock)
         {
             this.ReleasePixels();
-            this.handlesDirty = false;
+            this.handlesDirty   = false;
             this.pendingHandle0 = 0;
             this.pendingHandle1 = 0;
         }
@@ -561,45 +608,53 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
         this.srv1.Reset();
         this.tex0.Reset();
         this.tex1.Reset();
-        this.openHandle0 = 0;
-        this.openHandle1 = 0;
-        this.slot0ValidWidth = 0;
+        this.openHandle0      = 0;
+        this.openHandle1      = 0;
+        this.slot0ValidWidth  = 0;
         this.slot0ValidHeight = 0;
-        this.slot1ValidWidth = 0;
+        this.slot1ValidWidth  = 0;
         this.slot1ValidHeight = 0;
-        Volatile.Write(ref this.gpuWidth, 0);
-        Volatile.Write(ref this.gpuHeight, 0);
-        Volatile.Write(ref this.presentedValidWidth, 0);
+        Volatile.Write(ref this.gpuWidth,             0);
+        Volatile.Write(ref this.gpuHeight,            0);
+        Volatile.Write(ref this.presentedValidWidth,  0);
         Volatile.Write(ref this.presentedValidHeight, 0);
     }
 
-    private static bool TryOpenSharedSlot(
-        ID3D11Device* device,
-        nint sharedHandle,
-        ID3D11Texture2D** outTex,
-        ID3D11ShaderResourceView** outSrv)
+    private static bool TryOpenSharedSlot
+    (
+        ID3D11Device*              device,
+        nint                       sharedHandle,
+        ID3D11Texture2D**          outTex,
+        ID3D11ShaderResourceView** outSrv
+    )
     {
-        var iid = typeof(ID3D11Texture2D).GUID;
+        var       iid = typeof(ID3D11Texture2D).GUID;
         using var tex = default(ComPtr<ID3D11Texture2D>);
-        var hr = device->OpenSharedResource((HANDLE)sharedHandle, &iid, (void**)tex.GetAddressOf());
+        var       hr  = device->OpenSharedResource((HANDLE)sharedHandle, &iid, (void**)tex.GetAddressOf());
+
         if (hr.FAILED || tex.Get() == null)
         {
-            Log.Warning(
+            Log.Warning
+            (
                 "[WebViewSharedTextureWrap] OpenSharedResource failed handle=0x{Handle:X} hr=0x{Hr:X8}",
                 (long)sharedHandle,
-                hr.Value);
+                hr.Value
+            );
             return false;
         }
 
-        var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC(tex, D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D);
-        using var srv = default(ComPtr<ID3D11ShaderResourceView>);
+        var       srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC(tex, D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D);
+        using var srv     = default(ComPtr<ID3D11ShaderResourceView>);
         hr = device->CreateShaderResourceView((ID3D11Resource*)tex.Get(), &srvDesc, srv.GetAddressOf());
+
         if (hr.FAILED || srv.Get() == null)
         {
-            Log.Warning(
+            Log.Warning
+            (
                 "[WebViewSharedTextureWrap] CreateShaderResourceView failed handle=0x{Handle:X} hr=0x{Hr:X8}",
                 (long)sharedHandle,
-                hr.Value);
+                hr.Value
+            );
             return false;
         }
 
@@ -610,16 +665,18 @@ internal sealed unsafe class WebViewSharedTextureWrap : IDalamudTextureWrap, IDe
 
     private sealed class DeferredSlotPair : IDeferredDisposable
     {
-        private ComPtr<ID3D11Texture2D> retiredTex0;
-        private ComPtr<ID3D11Texture2D> retiredTex1;
+        private ComPtr<ID3D11Texture2D>          retiredTex0;
+        private ComPtr<ID3D11Texture2D>          retiredTex1;
         private ComPtr<ID3D11ShaderResourceView> retiredSrv0;
         private ComPtr<ID3D11ShaderResourceView> retiredSrv1;
 
-        public DeferredSlotPair(
-            ID3D11Texture2D* tex0,
-            ID3D11Texture2D* tex1,
+        public DeferredSlotPair
+        (
+            ID3D11Texture2D*          tex0,
+            ID3D11Texture2D*          tex1,
             ID3D11ShaderResourceView* srv0,
-            ID3D11ShaderResourceView* srv1)
+            ID3D11ShaderResourceView* srv1
+        )
         {
             this.retiredTex0.Attach(tex0);
             this.retiredTex1.Attach(tex1);

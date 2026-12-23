@@ -374,6 +374,7 @@ internal sealed unsafe class ClientState : IInternalDisposableService, IClientSt
                 {
                     var rouletteRowId = queueInfo.Id;
                     var rowRef        = LuminaUtils.CreateRef<ContentRoulette>(rouletteRowId);
+
                     if (!rowRef.TryGetValue(out var contentRoulette))
                     {
                         Log.Error("ContentRoulette key {RouletteKey} not found", rouletteRowId);
@@ -391,6 +392,7 @@ internal sealed unsafe class ClientState : IInternalDisposableService, IClientSt
                 {
                     var cfcId  = packet->ContentFinderConditionId;
                     var cfcRef = LuminaUtils.CreateRef<ContentFinderCondition>(cfcId);
+
                     if (!cfcRef.TryGetValue(out var contentFinderCondition))
                     {
                         Log.Error("CFC key {CfcId} not found", cfcId);

@@ -160,7 +160,9 @@ internal class SeStringCreatorWidget : IDataWindowWidget
 
     private enum TextEntryType
     {
-        String, Macro, Fixed
+        String,
+        Macro,
+        Fixed
     }
 
     /// <inheritdoc/>
@@ -1288,11 +1290,11 @@ internal class SeStringCreatorWidget : IDataWindowWidget
                 if (parameters.ContainsKey(index))
                     return;
 
-                if (expressionType == (int)ExpressionType.LocalNumber)
+                if (expressionType == ExpressionType.LocalNumber)
                 {
                     parameters[index] = new SeStringParameter(0);
                 }
-                else if (expressionType == (int)ExpressionType.LocalString)
+                else if (expressionType == ExpressionType.LocalString)
                 {
                     parameters[index] = new SeStringParameter(string.Empty);
                 }

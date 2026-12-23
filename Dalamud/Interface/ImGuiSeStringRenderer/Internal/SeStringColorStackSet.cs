@@ -1,11 +1,8 @@
 using System.Buffers.Binary;
 using System.Collections.Generic;
-
 using Dalamud.Excel.Sheets;
-
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.Text;
-
 using Lumina.Excel;
 using Lumina.Text.Expressions;
 using Lumina.Text.Payloads;
@@ -37,6 +34,7 @@ internal sealed class SeStringColorStackSet
             maxId = (int)Math.Max(row.RowId, maxId);
 
         this.ColorTypes = new uint[maxId + 1, 9];
+
         foreach (var row in uiColor)
         {
             // Contains ABGR.
@@ -82,8 +80,8 @@ internal sealed class SeStringColorStackSet
         this.colorStack.Add(drawState.Color);
         this.edgeColorStack.Add(drawState.EdgeColor);
         this.shadowColorStack.Add(drawState.ShadowColor);
-        drawState.Color = ColorHelpers.ApplyOpacity(drawState.Color, drawState.Opacity);
-        drawState.EdgeColor = ColorHelpers.ApplyOpacity(drawState.EdgeColor, drawState.EdgeOpacity);
+        drawState.Color       = ColorHelpers.ApplyOpacity(drawState.Color,       drawState.Opacity);
+        drawState.EdgeColor   = ColorHelpers.ApplyOpacity(drawState.EdgeColor,   drawState.EdgeOpacity);
         drawState.ShadowColor = ColorHelpers.ApplyOpacity(drawState.ShadowColor, drawState.Opacity);
     }
 
@@ -96,9 +94,11 @@ internal sealed class SeStringColorStackSet
     /// <summary>Handles a <see cref="MacroCode.EdgeColor"/> payload.</summary>
     /// <param name="drawState">Draw state.</param>
     /// <param name="payload">Payload to handle.</param>
-    internal void HandleEdgeColorPayload(
+    internal void HandleEdgeColorPayload
+    (
         scoped ref SeStringDrawState drawState,
-        ReadOnlySePayloadSpan payload)
+        ReadOnlySePayloadSpan        payload
+    )
     {
         var newColor = AdjustStack(this.edgeColorStack, payload);
         if (!drawState.ForceEdgeColor)
@@ -110,28 +110,36 @@ internal sealed class SeStringColorStackSet
     /// <summary>Handles a <see cref="MacroCode.ShadowColor"/> payload.</summary>
     /// <param name="drawState">Draw state.</param>
     /// <param name="payload">Payload to handle.</param>
-    internal void HandleShadowColorPayload(
+    internal void HandleShadowColorPayload
+    (
         scoped ref SeStringDrawState drawState,
-        ReadOnlySePayloadSpan payload) =>
+        ReadOnlySePayloadSpan        payload
+    ) =>
         drawState.ShadowColor =
             ColorHelpers.ApplyOpacity(AdjustStack(this.shadowColorStack, payload), drawState.Opacity);
 
     /// <summary>Handles a <see cref="MacroCode.ColorType"/> payload.</summary>
     /// <param name="drawState">Draw state.</param>
     /// <param name="payload">Payload to handle.</param>
-    internal void HandleColorTypePayload(
+    internal void HandleColorTypePayload
+    (
         scoped ref SeStringDrawState drawState,
-        ReadOnlySePayloadSpan payload) =>
-        drawState.Color = ColorHelpers.ApplyOpacity(
+        ReadOnlySePayloadSpan        payload
+    ) =>
+        drawState.Color = ColorHelpers.ApplyOpacity
+        (
             this.AdjustStackByType(this.colorStack, payload, drawState.ThemeIndex),
-            drawState.Opacity);
+            drawState.Opacity
+        );
 
     /// <summary>Handles a <see cref="MacroCode.EdgeColorType"/> payload.</summary>
     /// <param name="drawState">Draw state.</param>
     /// <param name="payload">Payload to handle.</param>
-    internal void HandleEdgeColorTypePayload(
+    internal void HandleEdgeColorTypePayload
+    (
         scoped ref SeStringDrawState drawState,
-        ReadOnlySePayloadSpan payload)
+        ReadOnlySePayloadSpan        payload
+    )
     {
         var newColor = this.AdjustStackByType(this.edgeColorStack, payload, drawState.ThemeIndex);
         if (!drawState.ForceEdgeColor)
@@ -147,7 +155,7 @@ internal sealed class SeStringColorStackSet
 
         // Color payloads have BGRA values as its parameter. ImGui expects RGBA values.
         // Opacity component is ignored.
-        if (expr.TryGetPlaceholderExpression(out var p) && p == (int)ExpressionType.StackColor)
+        if (expr.TryGetPlaceholderExpression(out var p) && p == ExpressionType.StackColor)
         {
             // First item in the stack is the color we started to draw with.
             if (rgbaStack.Count > 1)
@@ -166,12 +174,13 @@ internal sealed class SeStringColorStackSet
             return rgbaStack[^1];
         }
 
-        if (expr.TryGetParameterExpression(out var et, out var op) &&
-            et == (int)ExpressionType.GlobalNumber &&
-            op.TryGetInt(out var i) &&
-            RaptureTextModule.Instance() is var rtm &&
-            rtm is not null &&
-            i > 0 && i <= rtm->TextModule.MacroDecoder.GlobalParameters.Count &&
+        if (expr.TryGetParameterExpression(out var et, out var op)   &&
+            et == ExpressionType.GlobalNumber                        &&
+            op.TryGetInt(out var i)                                  &&
+            RaptureTextModule.Instance() is var rtm                  &&
+            rtm is not null                                          &&
+            i > 0                                                    &&
+            i <= rtm->TextModule.MacroDecoder.GlobalParameters.Count &&
             rtm->TextModule.MacroDecoder.GlobalParameters[i - 1] is { Type: TextParameterType.Integer } gp)
         {
             rgbaStack.Add(ColorHelpers.SwapRedBlue((uint)gp.IntValue) | 0xFF000000u);
@@ -200,10 +209,11 @@ internal sealed class SeStringColorStackSet
         }
 
         // Opacity component is ignored.
-        var color = themeIndex >= 0 && themeIndex < this.ColorTypes.GetLength(1) &&
-                    colorTypeIndex < this.ColorTypes.GetLength(0)
-                        ? this.ColorTypes[colorTypeIndex, themeIndex]
-                        : 0u;
+        var color = themeIndex     >= 0                           &&
+                    themeIndex     < this.ColorTypes.GetLength(1) &&
+                    colorTypeIndex < this.ColorTypes.GetLength(0) ?
+                        this.ColorTypes[colorTypeIndex, themeIndex] :
+                        0u;
 
         rgbaStack.Add(color | 0xFF000000u);
         return rgbaStack[^1];

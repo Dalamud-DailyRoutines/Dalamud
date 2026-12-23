@@ -12,6 +12,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
+using Dalamud.Utility.Internal;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 
@@ -107,7 +108,10 @@ internal partial class PluginInstallerWindow
                     "###XlPluginInstaller_FilterToggle",
                     FontAwesomeIcon.Filter,
                     filterActive ?
-                        ImGuiColors.SuccessBackground with { W = 0.35f } :
+                        ImGuiColors.SuccessBackground with
+                        {
+                            W = 0.35f
+                        } :
                         null,
                     null,
                     null,

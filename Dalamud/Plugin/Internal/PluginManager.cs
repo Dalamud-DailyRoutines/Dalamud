@@ -404,17 +404,15 @@ internal class PluginManager : IInternalDisposableService
         // Any unload/dispose operation called from this function log errors on their own.
         // Ignore all errors.
 
+        var unloadGroups = disposablePlugins.ToLookup(plugin => plugin.CanUnloadAsync);
+
         // Unload plugins that requires to be unloaded synchronously,
         // just in case some plugin codes are still running via callbacks initiated externally.
-        foreach (var plugin in disposablePlugins.Where(plugin => !plugin.Manifest.CanUnloadAsync))
+        foreach (var plugin in unloadGroups[false])
             await plugin.UnloadAsync(PluginLoaderDisposalMode.None).SuppressException();
 
         // Unload plugins that can be unloaded from any thread.
-        await Task.WhenAll
-                  (
-                      disposablePlugins.Where(plugin => plugin.Manifest.CanUnloadAsync)
-                                       .Select(plugin => plugin.UnloadAsync(PluginLoaderDisposalMode.None))
-                  )
+        await Task.WhenAll(unloadGroups[true].Select(plugin => plugin.UnloadAsync(PluginLoaderDisposalMode.None)))
                   .SuppressException();
 
         // Just in case plugins still have tasks running that they didn't cancel when they should have,

@@ -1,13 +1,10 @@
 using Dalamud.Excel.Sheets;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text;
-
 using Lumina.Text;
 using Lumina.Text.Payloads;
 using Lumina.Text.ReadOnly;
-
 using Newtonsoft.Json;
-
 using SeString = Dalamud.Game.Text.SeString;
 
 namespace Dalamud.Utility;
@@ -63,15 +60,15 @@ public static class SeStringBuilderExtensions
         public SeStringBuilder PushDalamudLink(uint commandId, string pluginName, int extra1, int extra2, string extraString)
         {
             return builder
-                .BeginMacro(MacroCode.Link)
-                .AppendIntExpression((int)DalamudLinkPayload.LinkType)
-                .AppendUIntExpression(commandId)
-                .AppendIntExpression(extra1)
-                .AppendIntExpression(extra2)
-                .BeginStringExpression()
-                .Append(JsonConvert.SerializeObject(new[] { pluginName, extraString }))
-                .EndExpression()
-                .EndMacro();
+                   .BeginMacro(MacroCode.Link)
+                   .AppendIntExpression((int)DalamudLinkPayload.LinkType)
+                   .AppendUIntExpression(commandId)
+                   .AppendIntExpression(extra1)
+                   .AppendIntExpression(extra2)
+                   .BeginStringExpression()
+                   .Append(JsonConvert.SerializeObject(new[] { pluginName, extraString }))
+                   .EndExpression()
+                   .EndMacro();
         }
 
         /// <summary>
