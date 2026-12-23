@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Dalamud.Logging.Internal;
+using Dalamud.Plugin.Internal.Loader;
 
 namespace Dalamud.Plugin.Internal;
 
@@ -22,10 +24,20 @@ internal static class ResolveHandlerCleaner
     private static readonly ConditionalWeakTable<AssemblyLoadContext, AssemblyLoadContext> ChildOwners = new();
     private static readonly ConcurrentQueue<WeakReference<AssemblyLoadContext>> UnloadedChildren = new();
 
-    internal static void TrackChild(AssemblyLoadContext child, AssemblyLoadContext owner)
+    internal static bool TryTrackChild(AssemblyLoadContext child)
     {
+        if (ChildOwners.TryGetValue(child, out _))
+            return true;
+
+        // 自定义上下文由插件或其子模块定义。通用上下文仅在明确的插件反射作用域中跟踪。
+        var owner = child.GetType() == typeof(AssemblyLoadContext)
+                        ? AssemblyLoadContext.CurrentContextualReflectionContext
+                        : AssemblyLoadContext.GetLoadContext(child.GetType().Assembly);
+        if (owner == null || (owner is not ManagedLoadContext && !ChildOwners.TryGetValue(owner, out _)))
+            return false;
+
         if (!ChildOwners.TryAdd(child, owner))
-            return;
+            return true;
 
         child.Unloading += static context =>
         {
@@ -35,14 +47,21 @@ internal static class ResolveHandlerCleaner
         };
 
         RemoveUnloadedChildren();
+        return true;
     }
 
     /// <summary>在下一次加载插件或子模块前补查上次卸载的子上下文。</summary>
     internal static void RemoveUnloadedChildren()
     {
-        while (UnloadedChildren.TryDequeue(out var reference))
+        // Unloading 返回后运行时才从 All 中移除上下文。并发加载不能提前消耗这次补查。
+        for (var remaining = UnloadedChildren.Count; remaining > 0 && UnloadedChildren.TryDequeue(out var reference); remaining--)
         {
-            if (reference.TryGetTarget(out var context))
+            if (!reference.TryGetTarget(out var context))
+                continue;
+
+            if (AssemblyLoadContext.All.Contains(context, ReferenceEqualityComparer.Instance))
+                UnloadedChildren.Enqueue(reference);
+            else
                 RemoveFrom(context);
         }
     }
@@ -88,9 +107,18 @@ internal static class ResolveHandlerCleaner
             if (!assembly.IsCollectible)
                 return false;
 
+            // 卸载父插件时也补查嵌套子模块在 Unloading 期间留下的回调。
             var owner = AssemblyLoadContext.GetLoadContext(assembly);
-            // 卸载父插件时也补查子模块在 Unloading 期间留下的回调。
-            return owner == context || (owner != null && ChildOwners.TryGetValue(owner, out var parent) && parent == context);
+            while (owner != null)
+            {
+                if (owner == context)
+                    return true;
+
+                if (!ChildOwners.TryGetValue(owner, out owner))
+                    break;
+            }
+
+            return false;
         }
     }
 

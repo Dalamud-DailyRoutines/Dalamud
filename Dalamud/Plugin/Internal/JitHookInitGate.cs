@@ -29,9 +29,9 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
     private readonly SemaphoreSlim semaphore = new(1, 1);
 
     /// <summary>
-    /// 获取所有插件共用的实例。
+    /// 获取所有插件共用的实例。排队时间包含前面所有插件的耗时，与插件默认加载时限对齐。
     /// </summary>
-    public static JitHookInitGate Shared { get; } = new(TimeSpan.FromSeconds(15));
+    public static JitHookInitGate Shared { get; } = new(TimeSpan.FromMinutes(1));
 
     /// <summary>
     /// 检查程序集是否会在模块初始化时接触 JIT。只读取已加载的元数据，不会触发模块初始化。
@@ -87,10 +87,10 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             Task.CompletedTask;
 
     /// <summary>
-    /// 插件的子模块自行初始化和卸载，不经过主程序集的闸门。仅检查元数据，不在加载事件里执行插件代码。
+    /// 私有依赖和子模块不经过主程序集的初始化闸门。只检查元数据，不在加载事件里执行插件代码。
     /// </summary>
-    /// <param name="module">子上下文中新加载的程序集。</param>
-    internal static void TrackChildModule(Assembly module)
+    /// <param name="module">插件加载的非主程序集。</param>
+    internal static void TrackModule(Assembly module)
     {
         if (!module.IsDynamic && IsRequiredFor(module))
             PreserveHookOwner(module);

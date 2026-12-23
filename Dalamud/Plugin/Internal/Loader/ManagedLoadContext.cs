@@ -91,12 +91,17 @@ internal class ManagedLoadContext : AssemblyLoadContext
         }
     }
 
-    /// <summary>
-    /// Load an assembly from a filepath.
-    /// </summary>
-    /// <param name="path">Assembly path.</param>
-    /// <returns>A loaded assembly.</returns>
-    public Assembly LoadAssemblyFromFilePath(string path)
+    /// <summary>主程序集的 AssemblyLoad 事件先于加载方法返回。之后该上下文中新加载的是私有依赖。</summary>
+    internal bool HasLoadedMainAssembly { get; private set; }
+
+    internal Assembly LoadMainAssembly()
+    {
+        var assembly = this.LoadAssemblyFromFilePath(this.mainAssemblyPath);
+        this.HasLoadedMainAssembly = true;
+        return assembly;
+    }
+
+    private Assembly LoadAssemblyFromFilePath(string path)
     {
         if (!this.loadInMemory)
             return this.LoadFromAssemblyPath(path);

@@ -18,7 +18,6 @@ namespace Dalamud.Plugin.Internal.Loader;
 /// </summary>
 internal class PluginLoader : IDisposable
 {
-    private readonly LoaderConfig config;
     private readonly AssemblyLoadContextBuilder contextBuilder;
     private ManagedLoadContext context;
     private volatile bool disposed;
@@ -29,7 +28,7 @@ internal class PluginLoader : IDisposable
     /// <param name="config">The configuration for the plugin.</param>
     public PluginLoader(LoaderConfig config)
     {
-        this.config = config ?? throw new ArgumentNullException(nameof(config));
+        ArgumentNullException.ThrowIfNull(config);
         this.contextBuilder = CreateLoadContextBuilder(config);
         this.context = (ManagedLoadContext)this.contextBuilder.Build();
     }
@@ -88,7 +87,7 @@ internal class PluginLoader : IDisposable
     {
         this.EnsureNotDisposed();
         ResolveHandlerCleaner.RemoveUnloadedChildren();
-        return this.context.LoadAssemblyFromFilePath(this.config.MainAssemblyPath);
+        return this.context.LoadMainAssembly();
     }
 
     /// <summary>

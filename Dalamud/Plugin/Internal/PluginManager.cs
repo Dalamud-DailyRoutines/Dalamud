@@ -405,20 +405,20 @@ internal class PluginManager : IInternalDisposableService
     {
         try
         {
-            // 插件可以在自身仍运行时反复加载、卸载子模块。只跟踪由插件或其私有依赖定义的上下文。
             var assembly = args.LoadedAssembly;
-            if (!assembly.IsCollectible ||
-                AssemblyLoadContext.GetLoadContext(assembly) is not { IsCollectible: true } child ||
-                child is ManagedLoadContext ||
-                AssemblyLoadContext.GetLoadContext(child.GetType().Assembly) is not ManagedLoadContext owner)
+            if (!assembly.IsCollectible || AssemblyLoadContext.GetLoadContext(assembly) is not { IsCollectible: true } context)
                 return;
 
-            ResolveHandlerCleaner.TrackChild(child, owner);
-            JitHookInitGate.TrackChildModule(assembly);
+            // 主程序集只在实际初始化时判断是否保活，避免仅扫描插件就永久持有它。
+            var isPluginModule = context is ManagedLoadContext plugin
+                                     ? plugin.HasLoadedMainAssembly
+                                     : ResolveHandlerCleaner.TryTrackChild(context);
+            if (isPluginModule)
+                JitHookInitGate.TrackModule(assembly);
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "检查插件子模块时出错，继续加载");
+            Log.Warning(ex, "检查插件模块时出错，继续加载");
         }
     }
 
