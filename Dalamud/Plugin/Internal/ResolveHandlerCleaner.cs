@@ -5,31 +5,34 @@ using Dalamud.Logging.Internal;
 namespace Dalamud.Plugin.Internal;
 
 /// <summary>
-/// 移除加载失败的插件留在进程级解析事件上的处理程序。
+/// 清理插件卸载或加载失败后遗留的进程级解析事件处理程序。
 /// </summary>
 /// <remarks>
-/// 这些事件由所有插件共用。处理程序所在的模块如果初始化失败，每次调用都会抛出异常，
-/// 其他插件只要查询一个不存在的资源或程序集就会受到影响。
+/// 这些事件由所有插件共用，残留的委托可能阻止加载上下文被回收。
+/// 如果处理程序所在的模块初始化失败，其他插件解析资源或程序集时也可能收到异常。
 /// </remarks>
 internal static class ResolveHandlerCleaner
 {
     private static readonly ModuleLog Log = new(nameof(ResolveHandlerCleaner));
 
     /// <summary>
-    /// 移除指定插件注册的全部解析处理程序。
+    /// 移除方法或目标实例属于指定插件加载上下文的解析处理程序。
     /// </summary>
-    /// <param name="pluginAssembly">插件的主程序集。</param>
-    public static void RemoveFrom(Assembly pluginAssembly)
+    /// <param name="context">即将停用的插件加载上下文。</param>
+    public static void RemoveFrom(AssemblyLoadContext? context)
     {
-        var context = AssemblyLoadContext.GetLoadContext(pluginAssembly);
         if (context == null || context == AssemblyLoadContext.Default)
             return;
 
-        var domain = AppDomain.CurrentDomain;
-        Remove(context, "ResourceResolve", handler => domain.ResourceResolve -= handler);
-        Remove(context, "AssemblyResolve", handler => domain.AssemblyResolve -= handler);
-        Remove(context, "TypeResolve", handler => domain.TypeResolve         -= handler);
+        Remove(context, nameof(AppDomain.ResourceResolve), static handler => AppDomain.CurrentDomain.ResourceResolve -= handler);
+        Remove(context, nameof(AppDomain.AssemblyResolve), static handler => AppDomain.CurrentDomain.AssemblyResolve -= handler);
+        Remove(context, nameof(AppDomain.TypeResolve), static handler => AppDomain.CurrentDomain.TypeResolve -= handler);
     }
+
+    // 共享基类的方法可能在默认上下文中，而实际接收调用的派生类实例属于插件。
+    private static bool BelongsTo(ResolveEventHandler handler, AssemblyLoadContext context)
+        => (handler.Target is { } target && AssemblyLoadContext.GetLoadContext(target.GetType().Assembly) == context) ||
+           AssemblyLoadContext.GetLoadContext(handler.Method.Module.Assembly) == context;
 
     private static void Remove(AssemblyLoadContext context, string eventName, Action<ResolveEventHandler> remove)
     {
@@ -46,13 +49,20 @@ internal static class ResolveHandlerCleaner
             if (field.GetValue(null) is not ResolveEventHandler handlers)
                 return;
 
-            foreach (var handler in handlers.GetInvocationList())
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
             {
-                if (AssemblyLoadContext.GetLoadContext(handler.Method.Module.Assembly) != context)
-                    continue;
+                try
+                {
+                    if (!BelongsTo(handler, context))
+                        continue;
 
-                remove((ResolveEventHandler)handler);
-                Log.Information("已移除 {ContextName} 残留的 {EventName} 处理程序", context.Name ?? "???", eventName);
+                    remove(handler);
+                    Log.Information("已移除 {ContextName} 残留的 {EventName} 处理程序", context.Name ?? "???", eventName);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "无法移除 {EventName} 的一个处理程序，继续检查其他处理程序", eventName);
+                }
             }
         }
         catch (Exception ex)

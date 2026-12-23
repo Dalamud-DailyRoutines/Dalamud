@@ -1,8 +1,10 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Logging.Internal;
@@ -20,6 +22,10 @@ namespace Dalamud.Plugin.Internal;
 internal sealed class JitHookInitGate(TimeSpan waitTimeout)
 {
     private static readonly ModuleLog Log = ModuleLog.Create<JitHookInitGate>();
+
+    // 后续钩子可能保存着旧入口，原生指针本身不会阻止 CLR 回收对应的托管代码。
+    // 没有安全的断链协议。即便插件已卸载，仍需让这些程序集存活到进程退出。
+    private static readonly HashSet<Assembly> HookOwners = [];
 
     private readonly SemaphoreSlim semaphore = new(1, 1);
 
@@ -76,14 +82,46 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             this.RunAsync
             (
                 assembly.GetName().Name ?? "???",
-                () =>
-                {
-                    JitEntryThunk.Insert();
-                    RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
-                },
+                () => RunModuleConstructor(assembly),
                 cancellationToken
             ) :
             Task.CompletedTask;
+
+    /// <summary>
+    /// 在插件自行卸载动态模块前，保留可能已接入同一 JIT 调用链的子程序集。
+    /// </summary>
+    /// <param name="plugin">正在卸载的插件主程序集。</param>
+    internal static void PreserveChildHooks(Assembly? plugin)
+    {
+        if (plugin == null)
+            return;
+
+        lock (HookOwners)
+        {
+            if (!HookOwners.Contains(plugin))
+                return;
+        }
+
+        try
+        {
+            // 子模块的初始化不经过闸门，只检查由该插件定义的加载上下文。
+            foreach (var context in AssemblyLoadContext.All)
+            {
+                if (!context.IsCollectible || context.GetType().Assembly != plugin)
+                    continue;
+
+                foreach (var module in context.Assemblies)
+                {
+                    if (!module.IsDynamic && IsRequiredFor(module))
+                        PreserveHookOwner(module);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "检查插件的子模块时出错，继续卸载");
+        }
+    }
 
     /// <summary>
     /// 依次执行初始化操作。
@@ -114,5 +152,34 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             if (entered)
                 this.semaphore.Release();
         }
+    }
+
+    private static unsafe void RunModuleConstructor(Assembly assembly)
+    {
+        var slot = JitEntryThunk.Prepare();
+
+        // 在框架自身安装跳转后再取基线，避免将框架的改动误判为插件安装了钩子。
+        var before = slot == null ? 0 : Volatile.Read(ref *slot);
+        try
+        {
+            RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+        }
+        finally
+        {
+            // 模块也可能在替换入口后才抛出异常。入口未知时，保守处理命中元数据检查的程序集。
+            if (assembly.IsCollectible && (slot == null || Volatile.Read(ref *slot) != before))
+                PreserveHookOwner(assembly);
+        }
+    }
+
+    private static void PreserveHookOwner(Assembly assembly)
+    {
+        lock (HookOwners)
+        {
+            if (!HookOwners.Add(assembly))
+                return;
+        }
+
+        Log.Verbose("JIT 调用链可能仍引用 {Assembly}，保留该程序集至进程退出", assembly.GetName().Name);
     }
 }

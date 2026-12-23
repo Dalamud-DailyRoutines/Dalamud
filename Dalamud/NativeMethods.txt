@@ -2,6 +2,7 @@ CreateFile
 FILE_ACCESS_RIGHTS
 MoveFileEx
 FlushFileBuffers
+FlushInstructionCache
 WriteFile
 
 SetWindowPos

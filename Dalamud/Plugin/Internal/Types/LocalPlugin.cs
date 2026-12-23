@@ -398,6 +398,10 @@ internal class LocalPlugin : IAsyncDisposable
 
             if (shouldReloadLoader)
             {
+                // 仅扫描过程序集、尚未创建实例时，可能没有先经过 UnloadAsync。
+                if (this.Assembly != null)
+                    ResolveHandlerCleaner.RemoveFrom(this.loader!.LoadContext);
+
                 if (this.IsDev)
                 {
                     // If a dev plugin is set to not autoload on boot, but we want to reload it at the arbitrary load
@@ -467,14 +471,10 @@ internal class LocalPlugin : IAsyncDisposable
             if (ex is not InvalidPluginOperationException)
             {
                 this.State = PluginState.LoadError;
-                var failedAssembly = this.Assembly;
 
                 // Immediately clean up whatever the failed load attempt left behind. This guarantees that a
                 // plugin in the LoadError state holds no resources and may be loaded again.
                 await this.ClearAndDisposeAllResources(PluginLoaderDisposalMode.ImmediateDispose);
-
-                if (failedAssembly != null)
-                    ResolveHandlerCleaner.RemoveFrom(failedAssembly);
             }
 
             // If a precondition fails, don't record it as an error, as it isn't really.
@@ -784,6 +784,8 @@ internal class LocalPlugin : IAsyncDisposable
 
     private void ResetLoader()
     {
+        // 加载或检查程序集失败时会直接释放加载器，此时可能还没有主程序集。
+        ResolveHandlerCleaner.RemoveFrom(this.loader?.LoadContext);
         this.Assembly   = null;
         this.pluginType = null;
         this.loader?.Dispose();
@@ -804,6 +806,9 @@ internal class LocalPlugin : IAsyncDisposable
             disposalMode,
             this.IsAsyncPlugin
         );
+
+        // 插件的 Dispose 可能先卸载仍持有 JIT 钩子的子模块。
+        JitHookInitGate.PreserveChildHooks(this.Assembly);
 
         // 首先清除插件实例。
         if (!await AttemptCleanup
@@ -862,6 +867,9 @@ internal class LocalPlugin : IAsyncDisposable
                 return ValueTask.CompletedTask;
             }
         );
+
+        // 先让插件和服务自行注销，再清理残留。热重载保留加载器，但不应保留旧实例的回调。
+        ResolveHandlerCleaner.RemoveFrom(this.loader?.LoadContext);
 
         if (disposalMode != PluginLoaderDisposalMode.None)
         {
