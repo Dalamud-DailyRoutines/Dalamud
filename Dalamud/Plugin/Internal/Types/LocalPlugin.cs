@@ -443,6 +443,9 @@ internal class LocalPlugin : IAsyncDisposable
             this.serviceScope = ioc.GetScope();
             this.serviceScope.RegisterPrivateScopes(this); // 添加这个 LocalPlugin 作为私有作用域，以便服务可以获取它
 
+            // 必须在首次执行插件代码之前完成，否则运行时会自行触发模块初始化。
+            await JitHookInitGate.Shared.InitializeAsync(this.Assembly, cancellationToken);
+
             Log.Information("正在创建 {PluginName} 插件的实例 (异步={IsAsync})", this.InternalName, this.IsAsyncPlugin);
             this.instance = await CreatePluginInstance
                             (
