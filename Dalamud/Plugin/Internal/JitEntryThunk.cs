@@ -87,11 +87,10 @@ internal static unsafe class JitEntryThunk
             if (module.IsNull)
                 return null;
 
-            var getJit = PInvoke.GetProcAddress(module, "getJit");
-            if (getJit.IsNull)
+            if (!NativeLibrary.TryGetExport((nint)module.Value, "getJit", out var getJit))
                 return null;
 
-            var compiler = ((delegate* unmanaged<nint**>)getJit.Value)();
+            var compiler = ((delegate* unmanaged<nint**>)getJit)();
             return compiler == null ? null : *compiler;
         }
         catch (Exception ex)
@@ -103,24 +102,39 @@ internal static unsafe class JitEntryThunk
 
     private static bool TryReplace(nint target, Delegate callback)
     {
+        // 委托由字典持有，其地址不会被回收后复用。
+        if (Thunks.TryGetValue(target, out var existing))
+            return TryExchange(target, existing.Thunk);
+
+        // 先登记再替换，确保跳转生效时委托已有引用。提前预留空间，避免创建跳转后登记失败。
+        Thunks.EnsureCapacity(Thunks.Count + 1);
+        var thunk = CreateThunk(target);
+        Thunks.Add(target, (thunk, callback));
+
+        var replaced = false;
+        try
+        {
+            return replaced = TryExchange(target, thunk);
+        }
+        finally
+        {
+            // 从未生效的跳转不会被其他组件引用，可以立即释放。
+            if (!replaced)
+            {
+                Thunks.Remove(target);
+                PInvoke.VirtualFree((void*)thunk, 0, VIRTUAL_FREE_TYPE.MEM_RELEASE);
+            }
+        }
+    }
+
+    // 替换成功后不能再抛出异常，否则调用方会释放已生效的跳转。
+    private static bool TryExchange(nint target, nint thunk)
+    {
         // 不恢复只读。其他组件可能正要写入同一页，此时撤销写权限会让进程崩溃。MonoMod 也会让该页保持可写。
         if (!PInvoke.VirtualProtect(Slot, (nuint)sizeof(nint), PAGE_PROTECTION_FLAGS.PAGE_READWRITE, out _))
             throw new Win32Exception(Marshal.GetLastWin32Error());
 
-        // 委托由字典持有，其地址不会被回收后复用。
-        if (Thunks.TryGetValue(target, out var existing))
-            return Interlocked.CompareExchange(ref *Slot, existing.Thunk, target) == target;
-
-        // 先登记再替换，确保跳转生效时委托已有引用。
-        var thunk = CreateThunk(target);
-        Thunks.Add(target, (thunk, callback));
-        if (Interlocked.CompareExchange(ref *Slot, thunk, target) == target)
-            return true;
-
-        // 从未生效的跳转不会被其他组件引用，可以立即释放。
-        Thunks.Remove(target);
-        PInvoke.VirtualFree((void*)thunk, 0, VIRTUAL_FREE_TYPE.MEM_RELEASE);
-        return false;
+        return Interlocked.CompareExchange(ref *Slot, thunk, target) == target;
     }
 
     private static nint CreateThunk(nint target)
