@@ -28,6 +28,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\lib\Lumina\src\Lumina\Lumina.csproj" />
+        <PackageReference Include="Lumina" />
     </ItemGroup>
 </Project>

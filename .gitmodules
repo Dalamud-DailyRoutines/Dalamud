@@ -24,10 +24,7 @@
 	url = https://github.com/goatcorp/Hexa.NET.ImGui.git
 [submodule "lib/Lumina.Excel"]
 	path = lib/Lumina.Excel
-	url = https://github.com/Dalamud-DailyRoutines/Lumina.Excel.git
-[submodule "lib/Lumina"]
-	path = lib/Lumina
-	url = https://github.com/Dalamud-DailyRoutines/Lumina
+	url = https://github.com/NotAdam/Lumina.Excel.git
 [submodule "lib/mimalloc"]
 	path = lib/mimalloc
 	url = https://github.com/microsoft/mimalloc.git

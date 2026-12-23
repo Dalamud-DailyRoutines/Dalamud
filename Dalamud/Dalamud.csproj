@@ -70,6 +70,7 @@
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
         <PackageReference Include="Lib.Harmony" />
+        <PackageReference Include="Lumina" />
         <PackageReference Include="ModelContextProtocol.Core" />
         <PackageReference Include="Newtonsoft.Json" />
         <PackageReference Include="Serilog" />
@@ -82,7 +83,6 @@
         <PackageReference Include="TerraFX.Interop.Windows" />
     </ItemGroup>
     <ItemGroup>
-        <ProjectReference Include="..\lib\Lumina\src\Lumina\Lumina.csproj" />
         <ProjectReference Include="..\generators\Dalamud.EnumGenerator\Dalamud.EnumGenerator\Dalamud.EnumGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
 

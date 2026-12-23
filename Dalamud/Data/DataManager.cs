@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Common;
@@ -8,8 +9,10 @@ using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using Dalamud.Utility.Timing;
+using HarmonyLib;
 using Lumina;
 using Lumina.Data;
+using Lumina.Data.Structs.Excel;
 using Lumina.Excel;
 using Newtonsoft.Json;
 
@@ -33,13 +36,15 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
     private readonly Thread                  luminaResourceThread;
     private readonly CancellationTokenSource luminaCancellationTokenSource;
     private readonly RsvResolver             rsvResolver;
+    private readonly Harmony?                luminaHarmony;
 
     [ServiceManager.ServiceConstructor]
     private DataManager(Dalamud dalamud)
     {
         this.Language = DefaultLanguage;
 
-        this.rsvResolver = new();
+        this.luminaHarmony = PatchLuminaExcelLanguage();
+        this.rsvResolver   = new();
 
         try
         {
@@ -204,6 +209,42 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
         this.luminaCancellationTokenSource.Cancel();
         this.GameData.Dispose();
         this.rsvResolver.Dispose();
+        this.luminaHarmony?.UnpatchAll(this.luminaHarmony.Id);
+    }
+
+    private static Harmony? PatchLuminaExcelLanguage()
+    {
+        var targetMethod = typeof(ExcelModule).GetMethod
+        (
+            "GetRawSheetCore",
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            null,
+            [typeof(string), typeof(Language?), typeof(ExcelVariant).MakeByRefType()],
+            null
+        );
+
+        if (targetMethod == null)
+        {
+            Log.Warning("未能找到 ExcelModule.GetRawSheetCore，无法强制覆盖 Lumina 表格语言");
+            return null;
+        }
+
+        var prefixMethod = typeof(DataManager).GetMethod
+        (
+            nameof(ForceExcelLanguagePrefix),
+            BindingFlags.Static | BindingFlags.NonPublic
+        );
+
+        var harmony = new Harmony("Dalamud.Data.LuminaLanguage");
+        harmony.Patch(targetMethod, prefix: new HarmonyMethod(prefixMethod));
+        return harmony;
+    }
+
+    private static void ForceExcelLanguagePrefix(ref Language? language)
+    {
+        var targetLanguage = DefaultLanguage.ToLumina();
+        if (language != targetLanguage)
+            language = targetLanguage;
     }
 
     private class LauncherTroubleshootingInfo
