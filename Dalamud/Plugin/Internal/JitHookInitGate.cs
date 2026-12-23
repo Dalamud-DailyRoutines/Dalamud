@@ -14,7 +14,7 @@ namespace Dalamud.Plugin.Internal;
 /// </summary>
 /// <remarks>
 /// 部分加固工具会在模块初始化时读取并替换 clrjit 的 compileMethod。插件是并行加载的，两个这样的插件同时替换时，
-/// 其中一个会初始化失败，并且在进程内无法恢复。其他插件不进入等待，仍然并行加载。
+/// 其中一个会初始化失败，导致该插件无法加载。其他插件不进入等待，仍然并行加载。
 /// </remarks>
 /// <param name="waitTimeout">等待其他插件完成初始化的最长时间，超时后不再等待。</param>
 internal sealed class JitHookInitGate(TimeSpan waitTimeout)
