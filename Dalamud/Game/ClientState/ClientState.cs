@@ -12,6 +12,7 @@ using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
+using Dalamud.Utility.Internal;
 using FFXIVClientStructs.FFXIV.Application.Network;
 using FFXIVClientStructs.FFXIV.Client.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -20,6 +21,7 @@ using FFXIVClientStructs.FFXIV.Client.Network;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using Lumina.Excel;
+using Lumina.Text.ReadOnly;
 using Action = System.Action;
 using CSUIState = FFXIVClientStructs.FFXIV.Client.Game.UI.UIState;
 
@@ -111,7 +113,13 @@ internal sealed unsafe class ClientState : IInternalDisposableService, IClientSt
     public event Action? LeavePvP;
 
     /// <inheritdoc/>
-    public event Action<RowRef<ContentFinderCondition>>? CfPop;
+    public event Action<RowRef>? CfPop;
+
+    /// <inheritdoc/>
+    public event Action<RowRef<ContentFinderCondition>>? DutyPop;
+
+    /// <inheritdoc/>
+    public event Action<RowRef<ContentRoulette>>? RoulettePop;
 
     /// <inheritdoc/>
     public ClientLanguage ClientLanguage { get; }
@@ -344,37 +352,71 @@ internal sealed unsafe class ClientState : IInternalDisposableService, IClientSt
         this.cfPopHook.OriginalDisposeSafe(packet);
 
         if (packet->QueueState != ContentsFinderQueueState.Ready)
+        {
             return;
+        }
 
         try
         {
             if (this.configuration.DutyFinderTaskbarFlash)
                 Util.FlashWindow();
 
-            var cfcId  = packet->ContentFinderConditionId;
-            var cfcRef = LuminaUtils.CreateRef<ContentFinderCondition>(cfcId);
-
-            if (!cfcRef.TryGetValue(out var cfcRow))
-            {
-                Log.Error("CFC key {CfcId} not found", cfcId);
+            var uiState = CSUIState.Instance();
+            if (uiState == null)
                 return;
+
+            ref var           queueInfo  = ref uiState->ContentsFinder.QueueInfo.PoppedQueueEntry;
+            ReadOnlySeString? poppedName = null;
+
+            switch (queueInfo.ContentType)
+            {
+                case ContentsType.Roulette:
+                {
+                    var rouletteRowId = queueInfo.Id;
+                    var rowRef        = LuminaUtils.CreateRef<ContentRoulette>(rouletteRowId);
+                    if (!rowRef.TryGetValue(out var contentRoulette))
+                    {
+                        Log.Error("ContentRoulette key {RouletteKey} not found", rouletteRowId);
+                        return;
+                    }
+
+                    poppedName = contentRoulette.Name;
+
+                    this.RoulettePop?.InvokeSafely(rowRef);
+                    this.CfPop?.InvokeSafely((RowRef)rowRef);
+                    break;
+                }
+
+                case ContentsType.Regular:
+                {
+                    var cfcId  = packet->ContentFinderConditionId;
+                    var cfcRef = LuminaUtils.CreateRef<ContentFinderCondition>(cfcId);
+                    if (!cfcRef.TryGetValue(out var contentFinderCondition))
+                    {
+                        Log.Error("CFC key {CfcId} not found", cfcId);
+                        return;
+                    }
+
+                    poppedName = contentFinderCondition.Name;
+
+                    this.DutyPop?.InvokeSafely(cfcRef);
+                    this.CfPop?.InvokeSafely((RowRef)cfcRef);
+                    break;
+                }
             }
 
-            if (this.configuration.DutyFinderChatMessage)
+            if (this.configuration.DutyFinderChatMessage && poppedName is { } name)
             {
                 using var rssb = new RentedSeStringBuilder();
-
                 rssb.Append("副本已就绪："u8);
 
-                if (cfcRow.Name is { IsEmpty: false } cfcName)
-                    rssb.Append(cfcName);
-                else
+                if (name.IsEmpty)
                     rssb.Append("随机任务"u8);
+                else
+                    rssb.Append(name);
 
                 this.chatGui.Print(rssb.ToReadOnlySeString());
             }
-
-            this.CfPop.InvokeSafely(cfcRef);
         }
         catch (Exception ex)
         {
@@ -473,6 +515,8 @@ internal class ClientStatePluginScoped : IInternalDisposableService, IClientStat
         this.clientStateService.EnterPvP         += this.EnterPvPForward;
         this.clientStateService.LeavePvP         += this.ExitPvPForward;
         this.clientStateService.CfPop            += this.ContentFinderPopForward;
+        this.clientStateService.DutyPop          += this.ContentFinderDutyPopForward;
+        this.clientStateService.RoulettePop      += this.ContentFinderRoulettePopForward;
     }
 
     /// <inheritdoc/>
@@ -506,7 +550,13 @@ internal class ClientStatePluginScoped : IInternalDisposableService, IClientStat
     public event Action? LeavePvP;
 
     /// <inheritdoc/>
-    public event Action<RowRef<ContentFinderCondition>>? CfPop;
+    public event Action<RowRef>? CfPop;
+
+    /// <inheritdoc/>
+    public event Action<RowRef<ContentFinderCondition>>? DutyPop;
+
+    /// <inheritdoc/>
+    public event Action<RowRef<ContentRoulette>>? RoulettePop;
 
     /// <inheritdoc/>
     public ClientLanguage ClientLanguage => this.clientStateService.ClientLanguage;
@@ -552,6 +602,8 @@ internal class ClientStatePluginScoped : IInternalDisposableService, IClientStat
         this.clientStateService.EnterPvP         -= this.EnterPvPForward;
         this.clientStateService.LeavePvP         -= this.ExitPvPForward;
         this.clientStateService.CfPop            -= this.ContentFinderPopForward;
+        this.clientStateService.DutyPop          -= this.ContentFinderDutyPopForward;
+        this.clientStateService.RoulettePop      -= this.ContentFinderRoulettePopForward;
 
         this.ZoneInit         = null;
         this.TerritoryChanged = null;
@@ -564,6 +616,8 @@ internal class ClientStatePluginScoped : IInternalDisposableService, IClientStat
         this.EnterPvP         = null;
         this.LeavePvP         = null;
         this.CfPop            = null;
+        this.DutyPop          = null;
+        this.RoulettePop      = null;
     }
 
     private void ZoneInitForward(ZoneInitEventArgs eventArgs) => this.ZoneInit?.Invoke(eventArgs);
@@ -586,5 +640,9 @@ internal class ClientStatePluginScoped : IInternalDisposableService, IClientStat
 
     private void ExitPvPForward() => this.LeavePvP?.Invoke();
 
-    private void ContentFinderPopForward(RowRef<ContentFinderCondition> cfc) => this.CfPop?.Invoke(cfc);
+    private void ContentFinderPopForward(RowRef dutyInfo) => this.CfPop?.Invoke(dutyInfo);
+
+    private void ContentFinderDutyPopForward(RowRef<ContentFinderCondition> cfc) => this.DutyPop?.Invoke(cfc);
+
+    private void ContentFinderRoulettePopForward(RowRef<ContentRoulette> roulette) => this.RoulettePop?.Invoke(roulette);
 }

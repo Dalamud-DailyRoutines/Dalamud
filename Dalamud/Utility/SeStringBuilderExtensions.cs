@@ -1,13 +1,18 @@
 using Dalamud.Excel.Sheets;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text;
+
 using Lumina.Text;
 using Lumina.Text.Payloads;
 using Lumina.Text.ReadOnly;
+
 using Newtonsoft.Json;
+
 using SeString = Dalamud.Game.Text.SeString;
 
 namespace Dalamud.Utility;
+
+#pragma warning disable SA1101
 
 // Note: Do not forget to add forwards to RentedSeStringBuilder.
 
@@ -23,18 +28,17 @@ public static class SeStringBuilderExtensions
         /// </summary>
         /// <param name="needle">The text to find.</param>
         /// <returns><c>true</c> if the text is found; otherwise, <c>false</c>.</returns>
-        public bool ContainsText(ReadOnlySpan<byte> needle) => builder.ToReadOnlySeString().ContainsText(needle);
+        public bool ContainsText(ReadOnlySpan<byte> needle)
+        {
+            return builder.ToReadOnlySeString().ContainsText(needle);
+        }
 
         /// <summary>
         /// Replaces occurrences of a specified text in an <see cref="SeStringBuilder"/> with another text.
         /// </summary>
         /// <param name="toFind">The text to find.</param>
         /// <param name="replacement">The replacement text.</param>
-        public void ReplaceText
-        (
-            ReadOnlySpan<byte> toFind,
-            ReadOnlySpan<byte> replacement
-        )
+        public void ReplaceText(ReadOnlySpan<byte> toFind, ReadOnlySpan<byte> replacement)
         {
             if (toFind.IsEmpty)
                 return;
@@ -56,36 +60,29 @@ public static class SeStringBuilderExtensions
         /// <param name="extra2">An optional second user-defined integer parameter passed to the click handler.</param>
         /// <param name="extraString">An optional user-defined string parameter passed to the click handler.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance for fluent chaining.</returns>
-        public SeStringBuilder PushDalamudLink(uint commandId, string pluginName, int extra1, int extra2, string extraString) => builder
-                                                                                                                                 .BeginMacro(MacroCode.Link)
-                                                                                                                                 .AppendIntExpression
-                                                                                                                                 (
-                                                                                                                                     (int)DalamudLinkPayload.LinkType
-                                                                                                                                 )
-                                                                                                                                 .AppendUIntExpression(commandId)
-                                                                                                                                 .AppendIntExpression(extra1)
-                                                                                                                                 .AppendIntExpression(extra2)
-                                                                                                                                 .BeginStringExpression()
-                                                                                                                                 .Append
-                                                                                                                                 (
-                                                                                                                                     JsonConvert.SerializeObject
-                                                                                                                                     (
-                                                                                                                                         new[]
-                                                                                                                                         {
-                                                                                                                                             pluginName, extraString
-                                                                                                                                         }
-                                                                                                                                     )
-                                                                                                                                 )
-                                                                                                                                 .EndExpression()
-                                                                                                                                 .EndMacro();
+        public SeStringBuilder PushDalamudLink(uint commandId, string pluginName, int extra1, int extra2, string extraString)
+        {
+            return builder
+                .BeginMacro(MacroCode.Link)
+                .AppendIntExpression((int)DalamudLinkPayload.LinkType)
+                .AppendUIntExpression(commandId)
+                .AppendIntExpression(extra1)
+                .AppendIntExpression(extra2)
+                .BeginStringExpression()
+                .Append(JsonConvert.SerializeObject(new[] { pluginName, extraString }))
+                .EndExpression()
+                .EndMacro();
+        }
 
         /// <summary>
         /// Appends a custom Dalamud link macro to the string builder.
         /// </summary>
         /// <param name="payload">The link payload containing handler and custom parameter data.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance for fluent chaining.</returns>
-        public SeStringBuilder PushDalamudLink(DalamudLinkPayload payload) => builder.PushDalamudLink
-            (payload.CommandId, payload.PluginName, payload.Extra1, payload.Extra2, payload.ExtraString);
+        public SeStringBuilder PushDalamudLink(DalamudLinkPayload payload)
+        {
+            return PushDalamudLink(builder, payload.CommandId, payload.PluginName, payload.Extra1, payload.Extra2, payload.ExtraString);
+        }
 
         /// <summary>
         /// Appends a formatted item link payload using a combined raw item Id.
@@ -106,9 +103,10 @@ public static class SeStringBuilderExtensions
         /// <param name="itemKind">The <see cref="ItemKind"/> variant of the item (e.g., normal, high-quality, collectable).</param>
         /// <param name="displayNameOverride">An optional name override to display instead of the actual item name.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the item link appended for method chaining.</returns>
-        public SeStringBuilder PushItemLink
-            (uint baseItemId, ItemKind itemKind, ReadOnlySeString displayNameOverride = default) => builder.Append
-            (SeString.CreateItemLink(baseItemId, itemKind, displayNameOverride));
+        public SeStringBuilder PushItemLink(uint baseItemId, ItemKind itemKind, ReadOnlySeString displayNameOverride = default)
+        {
+            return builder.Append(SeString.CreateItemLink(baseItemId, itemKind, displayNameOverride));
+        }
 
         /// <summary>
         /// Appends a formatted item link payload.
@@ -117,8 +115,10 @@ public static class SeStringBuilderExtensions
         /// <param name="isHq">Whether to link the high-quality variant of the item.</param>
         /// <param name="displayNameOverride">An optional name override to display instead of the actual item name.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the item link appended for method chaining.</returns>
-        public SeStringBuilder PushItemLink(Item item, bool isHq, ReadOnlySeString displayNameOverride = default) => builder.Append
-            (SeString.CreateItemLink(item, isHq, displayNameOverride));
+        public SeStringBuilder PushItemLink(Item item, bool isHq, ReadOnlySeString displayNameOverride = default)
+        {
+            return builder.Append(SeString.CreateItemLink(item, isHq, displayNameOverride));
+        }
 
         /// <summary>
         /// Appends a formatted map link payload for the position of a <see cref="IGameObject"/>.
@@ -126,8 +126,10 @@ public static class SeStringBuilderExtensions
         /// <param name="obj">The game object whose current position should be linked.</param>
         /// <param name="placeNameIdOverride">An optional PlaceName RowId that is used for the locations name.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the map link appended for method chaining.</returns>
-        public SeStringBuilder PushMapLink(IGameObject obj, uint placeNameIdOverride = 0) => builder.Append
-            (SeString.CreateMapLink(obj, placeNameIdOverride));
+        public SeStringBuilder PushMapLink(IGameObject obj, uint placeNameIdOverride = 0)
+        {
+            return builder.Append(SeString.CreateMapLink(obj, placeNameIdOverride));
+        }
 
         /// <summary>
         /// Appends a formatted map link payload for the position of a <see cref="WorldCoordinate"/>.
@@ -135,8 +137,10 @@ public static class SeStringBuilderExtensions
         /// <param name="worldPos">The world-space coordinate that should be linked.</param>
         /// <param name="placeNameIdOverride">An optional PlaceName RowId that is used for the locations name.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the map link appended for method chaining.</returns>
-        public SeStringBuilder PushMapLink(WorldCoordinate worldPos, uint placeNameIdOverride = 0) => builder.Append
-            (SeString.CreateMapLink(worldPos, placeNameIdOverride));
+        public SeStringBuilder PushMapLink(WorldCoordinate worldPos, uint placeNameIdOverride = 0)
+        {
+            return builder.Append(SeString.CreateMapLink(worldPos, placeNameIdOverride));
+        }
 
         /// <summary>
         /// Appends a formatted map link payload for the position of a <see cref="MapCoordinate"/>.
@@ -144,8 +148,10 @@ public static class SeStringBuilderExtensions
         /// <param name="mapPos">The map-space coordinate that should be linked.</param>
         /// <param name="placeNameIdOverride">An optional PlaceName RowId that is used for the locations name.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the map link appended for method chaining.</returns>
-        public SeStringBuilder PushMapLink(MapCoordinate mapPos, uint placeNameIdOverride = 0) => builder.Append
-            (SeString.CreateMapLink(mapPos, placeNameIdOverride));
+        public SeStringBuilder PushMapLink(MapCoordinate mapPos, uint placeNameIdOverride = 0)
+        {
+            return builder.Append(SeString.CreateMapLink(mapPos, placeNameIdOverride));
+        }
 
         /// <summary>
         /// Appends a formatted party finder listing link payload.
@@ -154,82 +160,25 @@ public static class SeStringBuilderExtensions
         /// <param name="recruiterName">The name of the recruiter.</param>
         /// <param name="isCrossWorld">Whether the listing is limited to the current world or not.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the party finder link appended for method chaining.</returns>
-        public SeStringBuilder PushPartyFinderLink
-            (uint listingId, string recruiterName, bool isCrossWorld = false) => builder.Append
-            (SeString.CreatePartyFinderLink(listingId, recruiterName, isCrossWorld));
+        public SeStringBuilder PushPartyFinderLink(uint listingId, string recruiterName, bool isCrossWorld = false)
+        {
+            return builder.Append(SeString.CreatePartyFinderLink(listingId, recruiterName, isCrossWorld));
+        }
 
         /// <summary>
         /// Appends a formatted party finder search conditions link payload.
         /// </summary>
         /// <param name="message">The text that should be displayed for the link.</param>
         /// <returns>The <see cref="SeStringBuilder"/> instance with the search conditions link appended for method chaining.</returns>
-        public SeStringBuilder PushPartyFinderSearchConditionsLink(string message) => builder.Append
-            (SeString.CreatePartyFinderSearchConditionsLink(message));
+        public SeStringBuilder PushPartyFinderSearchConditionsLink(string message)
+        {
+            return builder.Append(SeString.CreatePartyFinderSearchConditionsLink(message));
+        }
 
         /// <inheritdoc cref="SeStringBuilder.AppendIcon(uint)"/>
-        public SeStringBuilder AppendIcon(BitmapFontIcon icon) => builder.AppendIcon((uint)icon);
-    }
-
-    extension(ReadOnlySeString ross)
-    {
-        /// <summary>
-        /// Replaces occurrences of a specified text in a <see cref="ReadOnlySeString"/> with another text.
-        /// </summary>
-        /// <param name="toFind">The text to find.</param>
-        /// <param name="replacement">The replacement text.</param>
-        /// <returns>A new <see cref="ReadOnlySeString"/> with the replacements made.</returns>
-        public ReadOnlySeString ReplaceText
-        (
-            ReadOnlySpan<byte> toFind,
-            ReadOnlySpan<byte> replacement
-        )
+        public SeStringBuilder AppendIcon(BitmapFontIcon icon)
         {
-            if (ross.IsEmpty)
-                return ross;
-
-            using var rssb = new RentedSeStringBuilder();
-
-            foreach (var payload in ross)
-            {
-                if (payload.Type == ReadOnlySePayloadType.Invalid)
-                    continue;
-
-                if (payload.Type != ReadOnlySePayloadType.Text)
-                {
-                    rssb.Builder.Append(payload);
-                    continue;
-                }
-
-                var index = payload.Body.Span.IndexOf(toFind);
-
-                if (index == -1)
-                {
-                    rssb.Builder.Append(payload);
-                    continue;
-                }
-
-                var lastIndex = 0;
-
-                while (index != -1)
-                {
-                    rssb.Builder.Append(payload.Body.Span[lastIndex..index]);
-
-                    if (!replacement.IsEmpty)
-                    {
-                        rssb.Builder.Append(replacement);
-                    }
-
-                    lastIndex = index + toFind.Length;
-                    index     = payload.Body.Span[lastIndex..].IndexOf(toFind);
-
-                    if (index != -1)
-                        index += lastIndex;
-                }
-
-                rssb.Builder.Append(payload.Body.Span[lastIndex..]);
-            }
-
-            return rssb.Builder.ToReadOnlySeString();
+            return builder.AppendIcon((uint)icon);
         }
     }
 }
