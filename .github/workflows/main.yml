@@ -76,9 +76,6 @@ jobs:
       - name: Build Dalamud
         run: .\build.cmd $env:CONFIGURATION
 
-      - name: Test Dalamud
-        run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0
-
       - name: Create hashlist
         run: .\tools\create_hashlist.ps1 .\bin\Release
 

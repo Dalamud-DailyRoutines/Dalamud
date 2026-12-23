@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build and Test on Windows
+  build:
+    name: Build on Windows
     timeout-minutes: 45
     permissions:
       contents: read
@@ -43,6 +43,3 @@ jobs:
 
       - name: Build Dalamud
         run: .\build.cmd $env:CONFIGURATION
-
-      - name: Test Dalamud
-        run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0

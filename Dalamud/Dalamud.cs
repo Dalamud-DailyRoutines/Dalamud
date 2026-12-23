@@ -21,8 +21,6 @@ using Windows.Win32.Security;
 [assembly: InternalsVisibleTo("Dalamud.CorePlugin")]
 #endif
 
-[assembly: InternalsVisibleTo("Dalamud.Test")]
-
 namespace Dalamud;
 
 /// <summary>
