@@ -33,7 +33,6 @@
     <Project Path="lib/FfxivArgLauncher/FfxivArgLauncher.csproj" />
     <Project Path="lib/Lumina.Excel/src/Lumina.Excel/Lumina.Excel.csproj" />
     <Project Path="lib/Lumina.Excel/src/Lumina.Excel.Generator/Lumina.Excel.Generator.csproj" />
-    <Project Path="lib/Lumina/src/Lumina/Lumina.csproj" />
   </Folder>
   <Folder Name="/CMake/">
     <File Path="CMakeLists.txt" />

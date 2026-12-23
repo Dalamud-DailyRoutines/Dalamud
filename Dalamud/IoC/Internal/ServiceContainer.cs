@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 
@@ -29,8 +28,8 @@ internal class ServiceContainer : IServiceType
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ServiceContainer>();
 
-    private readonly Dictionary<Type, ObjectInstance> instances = [];
-    private readonly Dictionary<Type, Type> interfaceToTypeMap = [];
+    private readonly Dictionary<Type, ObjectInstance> instances          = [];
+    private readonly Dictionary<Type, Type>           interfaceToTypeMap = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ServiceContainer"/> class.
@@ -39,9 +38,11 @@ internal class ServiceContainer : IServiceType
     {
         // Register the service container itself as a singleton.
         // For all other services, this is done through the static constructor of Service{T}.
-        this.instances.Add(
+        this.instances.Add
+        (
             typeof(IServiceContainer),
-            new(Task.FromResult(new WeakReference(this)), typeof(ServiceContainer), ObjectInstanceVisibility.Internal));
+            new(Task.FromResult(new WeakReference(this)), typeof(ServiceContainer), ObjectInstanceVisibility.Internal)
+        );
     }
 
     /// <summary>
@@ -64,11 +65,13 @@ internal class ServiceContainer : IServiceType
     {
         ArgumentNullException.ThrowIfNull(instance);
 
-        var continuation = instance.ContinueWith(
+        var continuation = instance.ContinueWith
+        (
             x => new WeakReference(x.Result),
             ServiceManager.UnloadCancellationToken,
             TaskContinuationOptions.RunContinuationsAsynchronously,
-            TaskScheduler.Default);
+            TaskScheduler.Default
+        );
 
         this.instances[typeof(T)] = new(continuation, typeof(T), visibility);
     }
@@ -94,12 +97,13 @@ internal class ServiceContainer : IServiceType
                               .GetCustomAttributes()
                               .OfType<ResolveViaAttribute>()
                               .Select(x => x.GetType().GetGenericArguments().First());
+
         foreach (var resolvableType in resolveViaTypes)
         {
             Log.Verbose("=> {InterfaceName} provides for {TName}", resolvableType.FullName ?? "???", type.FullName ?? "???");
 
-            Debug.Assert(!this.interfaceToTypeMap.ContainsKey(resolvableType), "A service already implements this interface, this is not allowed");
-            Debug.Assert(type.IsAssignableTo(resolvableType), "Service does not inherit from indicated ResolveVia type");
+            Debug.Assert(!this.interfaceToTypeMap.ContainsKey(resolvableType),   "A service already implements this interface, this is not allowed");
+            Debug.Assert(type.IsAssignableTo(resolvableType),                    "Service does not inherit from indicated ResolveVia type");
             Debug.Assert(resolvableType.IsAssignableTo(typeof(IDalamudService)), "Indicated ResolveVia type does not inherit from IDalamudService");
 
             this.interfaceToTypeMap[resolvableType] = type;
@@ -122,15 +126,18 @@ internal class ServiceContainer : IServiceType
         {
             var scopeImpl = scope as ServiceScopeImpl;
 
-            var ctor = this.FindApplicableCtor(objectType, scopedObjects)
-                ?? throw new InvalidOperationException("An eligible ctor with satisfiable services could not be found");
+            var ctor = this.FindApplicableCtor
+                           (objectType, scopedObjects) ??
+                       throw new InvalidOperationException("An eligible ctor with satisfiable services could not be found");
 
             errorStep = "requested service resolution";
             var resolvedParams =
-                await Task.WhenAll(
+                await Task.WhenAll
+                (
                     ctor.GetParameters()
                         .Select(p => p.ParameterType)
-                        .Select(type => this.GetService(type, scopeImpl, scopedObjects))).ConfigureAwait(false);
+                        .Select(type => this.GetService(type, scopeImpl, scopedObjects))
+                ).ConfigureAwait(false);
 
             var instance = RuntimeHelpers.GetUninitializedObject(objectType);
 
@@ -143,11 +150,13 @@ internal class ServiceContainer : IServiceType
             // IAsyncDalamudPlugin plugins should do such work in LoadAsync instead, but their ctors are invoked
             // through this same path.
             errorStep = "ctor invocation";
-            await Task.Factory.StartNew(
+            await Task.Factory.StartNew
+            (
                 () => ctor.Invoke(instance, resolvedParams),
                 CancellationToken.None,
                 TaskCreationOptions.LongRunning,
-                TaskScheduler.Default).ConfigureAwait(false);
+                TaskScheduler.Default
+            ).ConfigureAwait(false);
 
             return instance;
         }
@@ -167,13 +176,15 @@ internal class ServiceContainer : IServiceType
     /// <returns>A <see cref="ValueTask"/> representing the operation.</returns>
     public async Task InjectProperties(object instance, object[] publicScopes, IServiceScope? scope = null)
     {
-        var scopeImpl = scope as ServiceScopeImpl;
+        var scopeImpl  = scope as ServiceScopeImpl;
         var objectType = instance.GetType();
 
         var props =
             objectType
-                .GetProperties(
-                    BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .GetProperties
+                (
+                    BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                )
                 .Where(x => x.GetCustomAttributes(typeof(PluginServiceAttribute)).Any())
                 .ToArray();
 
@@ -202,6 +213,21 @@ internal class ServiceContainer : IServiceType
     /// <exception cref="InvalidOperationException">Thrown if a scoped service is requested but no scope is provided, or if the requested service type cannot be
     /// resolved from the scoped objects.</exception>
     public async Task<object> GetService(Type serviceType, ServiceScopeImpl? scope, object[] scopedObjects)
+        => await this.TryGetService(serviceType, scope, scopedObjects).ConfigureAwait(false) ??
+           throw new InvalidOperationException
+           (
+               $"Requested type {serviceType.FullName ?? serviceType.Name} could not be found from {nameof(scopedObjects)}"
+           );
+
+    /// <summary>
+    /// Attempts to resolve and return an instance of the specified service type, returning <see langword="null"/> if
+    /// the type is not registered or present in <paramref name="scopedObjects"/>.
+    /// </summary>
+    /// <param name="serviceType">The type of the service to resolve.</param>
+    /// <param name="scope">The scope within which to create scoped services, if applicable.</param>
+    /// <param name="scopedObjects">An array of objects available for scoped resolution.</param>
+    /// <returns>An instance of the requested service type, or <see langword="null"/> if not found.</returns>
+    public async Task<object?> TryGetService(Type serviceType, ServiceScopeImpl? scope, object[] scopedObjects)
     {
         if (this.interfaceToTypeMap.TryGetValue(serviceType, out var implementingType))
             serviceType = implementingType;
@@ -210,21 +236,17 @@ internal class ServiceContainer : IServiceType
         {
             if (scope == null)
             {
-                throw new InvalidOperationException(
-                    $"Failed to create {serviceType.FullName ?? serviceType.Name}, is scoped but no scope provided");
+                throw new InvalidOperationException
+                (
+                    $"Failed to create {serviceType.FullName ?? serviceType.Name}, is scoped but no scope provided"
+                );
             }
 
             return await scope.CreatePrivateScopedObject(serviceType, scopedObjects).ConfigureAwait(false);
         }
 
         var singletonService = await this.GetSingletonService(serviceType, false).ConfigureAwait(false);
-        if (singletonService != null)
-            return singletonService;
-
-        // resolve dependency from scoped objects
-        return scopedObjects.FirstOrDefault(o => o.GetType().IsAssignableTo(serviceType))
-               ?? throw new InvalidOperationException(
-                   $"Requested type {serviceType.FullName ?? serviceType.Name} could not be found from {nameof(scopedObjects)}");
+        return singletonService ?? scopedObjects.FirstOrDefault(o => o.GetType().IsAssignableTo(serviceType));
     }
 
     private async Task<object?> GetSingletonService(Type serviceType, bool tryGetInterface = true)
@@ -243,9 +265,9 @@ internal class ServiceContainer : IServiceType
     {
         // get a list of all the available types: scoped and singleton
         var allValidServiceTypes = scopedObjects
-                    .Select(o => o.GetType())
-                    .Union(this.instances.Keys)
-                    .ToArray();
+                                   .Select(o => o.GetType())
+                                   .Union(this.instances.Keys)
+                                   .ToArray();
 
         // Allow resolving non-public ctors for Dalamud types
         var ctorFlags = BindingFlags.Public | BindingFlags.Instance;
@@ -253,6 +275,7 @@ internal class ServiceContainer : IServiceType
             ctorFlags |= BindingFlags.NonPublic;
 
         var ctors = type.GetConstructors(ctorFlags);
+
         foreach (var ctor in ctors)
         {
             if (this.ValidateCtor(ctor, allValidServiceTypes))
@@ -275,6 +298,7 @@ internal class ServiceContainer : IServiceType
         }
 
         var parameters = ctor.GetParameters();
+
         foreach (var parameter in parameters)
         {
             var valid = IsTypeValid(parameter.ParameterType);
@@ -285,9 +309,12 @@ internal class ServiceContainer : IServiceType
 
             if (!valid)
             {
-                Log.Error("Ctor from {DeclaringType}: Failed to validate {TypeName}, unable to find any services that satisfy the type",
-                          ctor.DeclaringType?.FullName ?? ctor.DeclaringType?.Name ?? "null",
-                          parameter.ParameterType.FullName!);
+                Log.Error
+                (
+                    "Ctor from {DeclaringType}: Failed to validate {TypeName}, unable to find any services that satisfy the type",
+                    ctor.DeclaringType?.FullName ?? ctor.DeclaringType?.Name ?? "null",
+                    parameter.ParameterType.FullName!
+                );
                 return false;
             }
         }

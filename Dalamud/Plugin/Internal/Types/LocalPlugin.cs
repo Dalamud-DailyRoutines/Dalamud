@@ -183,6 +183,13 @@ internal class LocalPlugin : IAsyncDisposable
     public bool IsLoaded => this.State == PluginState.Loaded;
 
     /// <summary>
+    /// 获取一个值，表示此插件是否可以异步卸载。
+    /// </summary>
+    public bool CanUnloadAsync => this.Manifest.CanUnloadAsync || this.IsAsyncPlugin;
+
+    private bool IsAsyncPlugin => this.pluginType?.IsAssignableTo(typeof(IAsyncDalamudPlugin)) == true;
+
+    /// <summary>
     /// Gets a value indicating whether this plugin belongs to any custom collection.
     /// </summary>
     public bool IsInAnyProfile =>
@@ -449,7 +456,7 @@ internal class LocalPlugin : IAsyncDisposable
             this.serviceScope = ioc.GetScope();
             this.serviceScope.RegisterPrivateScopes(this); // 添加这个 LocalPlugin 作为私有作用域，以便服务可以获取它
 
-            Log.Information("正在创建 {PluginName} 插件的实例 (异步={IsAsync})", this.InternalName, this.pluginType!.IsAssignableTo(typeof(IAsyncDalamudPlugin)));
+            Log.Information("正在创建 {PluginName} 插件的实例 (异步={IsAsync})", this.InternalName, this.IsAsyncPlugin);
             this.instance = await CreatePluginInstance
                             (
                                 this.manifest,
@@ -597,7 +604,10 @@ internal class LocalPlugin : IAsyncDisposable
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
 
         // Only publish the new state once startup cleanup can read it from disk.
-        var updated = this.manifest with { ScheduledForDeletion = status };
+        var updated = this.manifest with
+        {
+            ScheduledForDeletion = status
+        };
         updated.Save(this.manifestFile, "计划删除");
         this.manifest.ScheduledForDeletion = status;
     }
@@ -818,7 +828,7 @@ internal class LocalPlugin : IAsyncDisposable
             this.EffectiveWorkingPluginId,
             nameof(this.ClearAndDisposeAllResources),
             disposalMode,
-            this.pluginType == typeof(IAsyncDalamudPlugin)
+            this.IsAsyncPlugin
         );
 
         // 首先清除插件实例。

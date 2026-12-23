@@ -6,7 +6,6 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Threading.Tasks;
-
 using Dalamud.Configuration;
 using Dalamud.Configuration.Internal;
 using Dalamud.Data;
@@ -24,7 +23,6 @@ using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Internal;
 using Dalamud.Plugin.VersionInfo;
 using Dalamud.Utility;
-
 using Serilog;
 
 namespace Dalamud.Plugin;
@@ -32,12 +30,13 @@ namespace Dalamud.Plugin;
 /// <summary>
 /// This class acts as an interface to various objects needed to interact with Dalamud and the game.
 /// </summary>
+[Api16ToDo("Implement Microsoft.Extensions.DependencyInjection.IServiceProviderIsService, but not if you have to add a PackageReference!")]
 internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposable
 {
-    private readonly LocalPlugin plugin;
+    private readonly LocalPlugin          plugin;
     private readonly PluginConfigurations configs;
-    private readonly UiBuilder uiBuilder;
-    private readonly Localization localization;
+    private readonly UiBuilder            uiBuilder;
+    private readonly Localization         localization;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DalamudPluginInterface"/> class.
@@ -45,29 +44,33 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     /// </summary>
     /// <param name="plugin">The plugin this interface belongs to.</param>
     /// <param name="reason">The reason the plugin was loaded.</param>
-    internal DalamudPluginInterface(
-        LocalPlugin plugin,
-        PluginLoadReason reason)
+    internal DalamudPluginInterface
+    (
+        LocalPlugin      plugin,
+        PluginLoadReason reason
+    )
     {
         this.plugin = plugin;
         var configuration = Service<DalamudConfiguration>.Get();
-        var dataManager = Service<DataManager>.Get();
+        var dataManager   = Service<DataManager>.Get();
         this.localization = Service<Localization>.Get();
 
         this.UiBuilder = this.uiBuilder = new(plugin, plugin.Name);
 
         this.configs = Service<PluginManager>.Get().PluginConfigs;
-        this.Reason = reason;
-        this.SourceRepository = this.IsDev ? SpecialPluginSource.DevPlugin : plugin.Manifest.InstalledFromUrl;
+        this.Reason  = reason;
+        this.SourceRepository = this.IsDev ?
+                                    SpecialPluginSource.DevPlugin :
+                                    plugin.Manifest.InstalledFromUrl;
         this.IsTesting = plugin.IsTesting;
 
-        this.LoadTime = DateTime.Now;
+        this.LoadTime    = DateTime.Now;
         this.LoadTimeUTC = DateTime.UtcNow;
 
         this.GeneralChatType = configuration.GeneralChatType;
-        this.Sanitizer = new Sanitizer(dataManager.Language);
+        this.Sanitizer       = new Sanitizer(dataManager.Language);
 
-        this.localization.LocalizationChanged += this.OnLocalizationChanged;
+        this.localization.LocalizationChanged   += this.OnLocalizationChanged;
         configuration.DalamudConfigurationSaved += this.OnDalamudConfigurationSaved;
 
         // Clone manifest, fixup testing fields we moved
@@ -75,8 +78,8 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
         var copiedManifest = ((PluginManifest)plugin.Manifest).Copy();
         copiedManifest.TestingAssemblyVersion = copiedManifest.AssemblyVersion;
         copiedManifest.TestingDalamudApiLevel = copiedManifest.DalamudApiLevel;
-        copiedManifest.IsTestingExclusive = false; // No way to know
-        this.Manifest = copiedManifest;
+        copiedManifest.IsTestingExclusive     = false; // No way to know
+        this.Manifest                         = copiedManifest;
     }
 
     /// <inheritdoc/>
@@ -170,6 +173,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public bool OpenPluginInstallerTo(PluginInstallerOpenKind openTo = PluginInstallerOpenKind.AllPlugins, string? searchText = null)
     {
         var dalamudInterface = Service<DalamudInterface>.GetNullable(); // Can be null during boot
+
         if (dalamudInterface == null)
         {
             return false;
@@ -185,6 +189,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public bool OpenDalamudSettingsTo(SettingsOpenKind openTo = SettingsOpenKind.General, string? searchText = null)
     {
         var dalamudInterface = Service<DalamudInterface>.GetNullable(); // Can be null during boot
+
         if (dalamudInterface == null)
         {
             return false;
@@ -200,6 +205,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public bool OpenDeveloperMenu()
     {
         var dalamudInterface = Service<DalamudInterface>.GetNullable(); // Can be null during boot
+
         if (dalamudInterface == null)
         {
             return false;
@@ -213,7 +219,7 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public IExposedPlugin? GetPlugin(Assembly assembly)
         => AssemblyLoadContext.GetLoadContext(assembly) switch
         {
-            null => null,
+            null        => null,
             var context => this.GetPlugin(context),
         };
 
@@ -221,14 +227,21 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     public IExposedPlugin? GetPlugin(AssemblyLoadContext context)
         => Service<PluginManager>.Get().InstalledPlugins.FirstOrDefault(p => p.LoadsIn(context)) switch
         {
-            null => null,
+            null  => null,
             var p => new ExposedPlugin(p),
         };
 
     /// <inheritdoc/>
     public IDalamudVersionInfo GetDalamudVersion()
     {
-        return new DalamudVersionInfo(Versioning.GetAssemblyVersionParsed(), Versioning.GetActiveTrack(), Versioning.GetGitHash(), Versioning.GetGitHashClientStructs(), Versioning.GetScmVersion());
+        return new DalamudVersionInfo
+        (
+            Versioning.GetAssemblyVersionParsed(),
+            Versioning.GetActiveTrack(),
+            Versioning.GetGitHash(),
+            Versioning.GetGitHashClientStructs(),
+            Versioning.GetScmVersion()
+        );
     }
 
     #region IPC
@@ -371,7 +384,13 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     /// <inheritdoc/>
     public object? GetService(Type serviceType)
     {
-        return this.plugin.ServiceScope.GetService(serviceType);
+        ArgumentNullException.ThrowIfNull(serviceType);
+
+        if (serviceType == typeof(IDalamudPluginInterface) ||
+            serviceType == typeof(IServiceProvider))
+            return this;
+
+        return this.plugin.ServiceScope?.GetService(serviceType);
     }
 
     /// <inheritdoc/>
@@ -382,15 +401,19 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
 
         if (t.Exception is { } e)
         {
-            Log.Error(
+            Log.Error
+            (
                 e,
                 "{who}: Exception during {where}: {what}",
                 this.plugin.Name,
                 nameof(this.Create),
-                typeof(T).FullName ?? typeof(T).Name);
+                typeof(T).FullName ?? typeof(T).Name
+            );
         }
 
-        return t.IsCompletedSuccessfully ? t.Result : null;
+        return t.IsCompletedSuccessfully ?
+                   t.Result :
+                   null;
     }
 
     /// <inheritdoc/>
@@ -405,12 +428,14 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
 
         if (t.Exception is { } e)
         {
-            Log.Error(
+            Log.Error
+            (
                 e,
                 "{who}: Exception during {where}: {what}",
                 this.plugin.Name,
                 nameof(this.Inject),
-                instance.GetType().FullName ?? instance.GetType().Name);
+                instance.GetType().FullName ?? instance.GetType().Name
+            );
         }
 
         return t.IsCompletedSuccessfully;
@@ -428,17 +453,21 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
         var pm = Service<PluginManager>.Get();
         await pm.WaitForReposAsync();
 
-        var update = pm.UpdatablePlugins.FirstOrDefault(x =>
-                                                            x.UpdateManifest.SourceRepo.PluginMasterUrl == this.SourceRepository &&
-                                                            x.UpdateManifest.InternalName == this.plugin.InternalName);
-        return update == null ? null : new PluginUpdate(update.EffectiveVersion, update.UseTesting, update.UpdateManifest.Changelog);
+        var update = pm.UpdatablePlugins.FirstOrDefault
+        (x =>
+             x.UpdateManifest.SourceRepo.PluginMasterUrl == this.SourceRepository &&
+             x.UpdateManifest.InternalName               == this.plugin.InternalName
+        );
+        return update == null ?
+                   null :
+                   new PluginUpdate(update.EffectiveVersion, update.UseTesting, update.UpdateManifest.Changelog);
     }
 
     /// <inheritdoc/>
     public void Dispose()
     {
         Service<ChatGui>.Get().RemoveChatLinkHandler(this.plugin.InternalName);
-        this.localization.LocalizationChanged -= this.OnLocalizationChanged;
+        this.localization.LocalizationChanged                         -= this.OnLocalizationChanged;
         Service<DalamudConfiguration>.Get().DalamudConfigurationSaved -= this.OnDalamudConfigurationSaved;
         this.uiBuilder.DisposeInternal();
     }

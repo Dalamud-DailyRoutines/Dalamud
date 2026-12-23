@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-
 using Dalamud.Configuration.Internal;
 using Dalamud.Data;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -17,7 +16,6 @@ using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
-
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
@@ -25,7 +23,6 @@ using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Component.Text;
 using FFXIVClientStructs.Interop;
-
 using Lumina.Data.Structs.Excel;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
@@ -34,7 +31,6 @@ using Lumina.Text;
 using Lumina.Text.Expressions;
 using Lumina.Text.Payloads;
 using Lumina.Text.ReadOnly;
-
 using AddonSheet = Lumina.Excel.Sheets.Addon;
 using CSFramework = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework;
 using StatusSheet = Lumina.Excel.Sheets.Status;
@@ -74,7 +70,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
     private readonly ConcurrentDictionary<StringCacheKey<ActionKind>, string> actStrCache = [];
     private readonly ConcurrentDictionary<StringCacheKey<ObjectKind>, string> objStrCache = [];
-    private HashSet<string> sheetNames = [];
+    private          HashSet<string>                                          sheetNames  = [];
 
     [ServiceManager.ServiceConstructor]
     private SeStringEvaluator()
@@ -83,19 +79,23 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString Evaluate(
-        ReadOnlySeString str,
+    public ReadOnlySeString Evaluate
+    (
+        ReadOnlySeString        str,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         return this.Evaluate(str.AsSpan(), localParameters, language);
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString Evaluate(
-        ReadOnlySeStringSpan str,
+    public ReadOnlySeString Evaluate
+    (
+        ReadOnlySeStringSpan    str,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         if (str.IsTextOnly())
             return new(str);
@@ -104,8 +104,9 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         // TODO: remove culture info toggling after supporting CultureInfo for SeStringBuilder.Append,
         //       and then remove try...finally block (discard builder from the pool on exception)
-        var previousCulture = CultureInfo.CurrentCulture;
-        using var rssb = new RentedSeStringBuilder();
+        var       previousCulture = CultureInfo.CurrentCulture;
+        using var rssb            = new RentedSeStringBuilder();
+
         try
         {
             CultureInfo.CurrentCulture = Localization.GetCultureInfoFromLangCode(lang.ToCode());
@@ -118,28 +119,34 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString EvaluateMacroString(
-        string macroString,
+    public ReadOnlySeString EvaluateMacroString
+    (
+        string                  macroString,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         return this.Evaluate(ReadOnlySeString.FromMacroString(macroString).AsSpan(), localParameters, language);
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString EvaluateMacroString(
-        ReadOnlySpan<byte> macroString,
+    public ReadOnlySeString EvaluateMacroString
+    (
+        ReadOnlySpan<byte>      macroString,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         return this.Evaluate(ReadOnlySeString.FromMacroString(macroString).AsSpan(), localParameters, language);
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString EvaluateFromAddon(
-        uint addonId,
+    public ReadOnlySeString EvaluateFromAddon
+    (
+        uint                    addonId,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         var lang = language ?? this.GetEffectiveClientLanguage();
 
@@ -150,10 +157,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString EvaluateFromLobby(
-        uint lobbyId,
+    public ReadOnlySeString EvaluateFromLobby
+    (
+        uint                    lobbyId,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         var lang = language ?? this.GetEffectiveClientLanguage();
 
@@ -164,10 +173,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     }
 
     /// <inheritdoc/>
-    public ReadOnlySeString EvaluateFromLogMessage(
-        uint logMessageId,
+    public ReadOnlySeString EvaluateFromLogMessage
+    (
+        uint                    logMessageId,
         Span<SeStringParameter> localParameters = default,
-        ClientLanguage? language = null)
+        ClientLanguage?         language        = null
+    )
     {
         var lang = language ?? this.GetEffectiveClientLanguage();
 
@@ -179,21 +190,25 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
     /// <inheritdoc/>
     public string EvaluateActStr(ActionKind actionKind, uint id, ClientLanguage? language = null) =>
-        this.actStrCache.GetOrAdd(
+        this.actStrCache.GetOrAdd
+        (
             new(actionKind, id, language ?? this.GetEffectiveClientLanguage()),
             static (key, t) => t.EvaluateFromAddon(2026, [key.Kind.GetActStrId(key.Id)], key.Language)
                                 .ExtractText()
                                 .StripSoftHyphen(),
-            this);
+            this
+        );
 
     /// <inheritdoc/>
     public string EvaluateObjStr(ObjectKind objectKind, uint id, ClientLanguage? language = null) =>
-        this.objStrCache.GetOrAdd(
+        this.objStrCache.GetOrAdd
+        (
             new(objectKind, id, language ?? this.GetEffectiveClientLanguage()),
             static (key, t) => t.EvaluateFromAddon(2025, [key.Kind.GetObjStrId(key.Id)], key.Language)
                                 .ExtractText()
                                 .StripSoftHyphen(),
-            this);
+            this
+        );
 
     // TODO: move this to MapUtil?
     private static uint ConvertRawToMapPos(Map map, short offset, float value)
@@ -216,15 +231,17 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             "en" => ClientLanguage.English,
             "de" => ClientLanguage.German,
             "fr" => ClientLanguage.French,
-            _ => this.clientState.ClientLanguage,
+            _    => this.clientState.ClientLanguage,
         };
     }
 
-    private SeStringBuilder EvaluateAndAppendTo(
-        SeStringBuilder builder,
-        ReadOnlySeStringSpan str,
+    private SeStringBuilder EvaluateAndAppendTo
+    (
+        SeStringBuilder         builder,
+        ReadOnlySeStringSpan    str,
         Span<SeStringParameter> localParameters,
-        ClientLanguage language)
+        ClientLanguage          language
+    )
     {
         var context = new SeStringContext(builder, localParameters, language);
 
@@ -249,64 +266,64 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         return payload.MacroCode switch
         {
-            MacroCode.SetResetTime => this.TryResolveSetResetTime(in context, payload),
-            MacroCode.SetTime => this.TryResolveSetTime(in context, payload),
-            MacroCode.If => this.TryResolveIf(in context, payload),
-            MacroCode.Switch => this.TryResolveSwitch(in context, payload),
+            MacroCode.SetResetTime   => this.TryResolveSetResetTime(in context, payload),
+            MacroCode.SetTime        => this.TryResolveSetTime(in context, payload),
+            MacroCode.If             => this.TryResolveIf(in context, payload),
+            MacroCode.Switch         => this.TryResolveSwitch(in context, payload),
             MacroCode.SwitchPlatform => this.TryResolveSwitchPlatform(in context, payload),
-            MacroCode.PcName => this.TryResolvePcName(in context, payload),
-            MacroCode.IfPcGender => this.TryResolveIfPcGender(in context, payload),
-            MacroCode.IfPcName => this.TryResolveIfPcName(in context, payload),
+            MacroCode.PcName         => this.TryResolvePcName(in context, payload),
+            MacroCode.IfPcGender     => this.TryResolveIfPcGender(in context, payload),
+            MacroCode.IfPcName       => this.TryResolveIfPcName(in context, payload),
             // MacroCode.Josa
             // MacroCode.Josaro
-            MacroCode.IfSelf => this.TryResolveIfSelf(in context, payload),
+            MacroCode.IfSelf         => this.TryResolveIfSelf(in context, payload),
             // MacroCode.NewLine (pass through)
             // MacroCode.Wait (pass through)
             // MacroCode.Icon (pass through)
-            MacroCode.Color => this.TryResolveColor(in context, payload),
-            MacroCode.EdgeColor => this.TryResolveEdgeColor(in context, payload),
-            MacroCode.ShadowColor => this.TryResolveShadowColor(in context, payload),
+            MacroCode.Color          => this.TryResolveColor(in context, payload),
+            MacroCode.EdgeColor      => this.TryResolveEdgeColor(in context, payload),
+            MacroCode.ShadowColor    => this.TryResolveShadowColor(in context, payload),
             // MacroCode.SoftHyphen (pass through)
             // MacroCode.Key
             // MacroCode.Scale
-            MacroCode.Bold => this.TryResolveBold(in context, payload),
-            MacroCode.Italic => this.TryResolveItalic(in context, payload),
+            MacroCode.Bold           => this.TryResolveBold(in context, payload),
+            MacroCode.Italic         => this.TryResolveItalic(in context, payload),
             // MacroCode.Edge
             // MacroCode.Shadow
             // MacroCode.NonBreakingSpace (pass through)
             // MacroCode.Icon2 (pass through)
             // MacroCode.Hyphen (pass through)
-            MacroCode.Num => this.TryResolveNum(in context, payload),
-            MacroCode.Hex => this.TryResolveHex(in context, payload),
-            MacroCode.Kilo => this.TryResolveKilo(in context, payload),
+            MacroCode.Num            => this.TryResolveNum(in context, payload),
+            MacroCode.Hex            => this.TryResolveHex(in context, payload),
+            MacroCode.Kilo           => this.TryResolveKilo(in context, payload),
             // MacroCode.Byte
-            MacroCode.Sec => this.TryResolveSec(in context, payload),
+            MacroCode.Sec            => this.TryResolveSec(in context, payload),
             // MacroCode.Time
-            MacroCode.Float => this.TryResolveFloat(in context, payload),
+            MacroCode.Float          => this.TryResolveFloat(in context, payload),
             // MacroCode.Link (pass through)
-            MacroCode.Sheet => this.TryResolveSheet(in context, payload),
-            MacroCode.SheetSub => this.TryResolveSheetSub(in context, payload),
-            MacroCode.String => this.TryResolveString(in context, payload),
-            MacroCode.Caps => this.TryResolveCaps(in context, payload),
-            MacroCode.Head => this.TryResolveHead(in context, payload),
-            MacroCode.Split => this.TryResolveSplit(in context, payload),
-            MacroCode.HeadAll => this.TryResolveHeadAll(in context, payload),
-            MacroCode.Fixed => this.TryResolveFixed(in context, payload),
-            MacroCode.Lower => this.TryResolveLower(in context, payload),
-            MacroCode.JaNoun => this.TryResolveNoun(ClientLanguage.Japanese, in context, payload),
-            MacroCode.EnNoun => this.TryResolveNoun(ClientLanguage.English, in context, payload),
-            MacroCode.DeNoun => this.TryResolveNoun(ClientLanguage.German, in context, payload),
-            MacroCode.FrNoun => this.TryResolveNoun(ClientLanguage.French, in context, payload),
+            MacroCode.Sheet          => this.TryResolveSheet(in context, payload),
+            MacroCode.SheetSub       => this.TryResolveSheetSub(in context, payload),
+            MacroCode.String         => this.TryResolveString(in context, payload),
+            MacroCode.Caps           => this.TryResolveCaps(in context, payload),
+            MacroCode.Head           => this.TryResolveHead(in context, payload),
+            MacroCode.Split          => this.TryResolveSplit(in context, payload),
+            MacroCode.HeadAll        => this.TryResolveHeadAll(in context, payload),
+            MacroCode.Fixed          => this.TryResolveFixed(in context, payload),
+            MacroCode.Lower          => this.TryResolveLower(in context, payload),
+            MacroCode.JaNoun         => this.TryResolveNoun(ClientLanguage.Japanese, in context, payload),
+            MacroCode.EnNoun         => this.TryResolveNoun(ClientLanguage.English,  in context, payload),
+            MacroCode.DeNoun         => this.TryResolveNoun(ClientLanguage.German,   in context, payload),
+            MacroCode.FrNoun         => this.TryResolveNoun(ClientLanguage.French,   in context, payload),
             // MacroCode.ChNoun
-            MacroCode.LowerHead => this.TryResolveLowerHead(in context, payload),
-            MacroCode.ColorType => this.TryResolveColorType(in context, payload),
-            MacroCode.EdgeColorType => this.TryResolveEdgeColorType(in context, payload),
+            MacroCode.LowerHead      => this.TryResolveLowerHead(in context, payload),
+            MacroCode.ColorType      => this.TryResolveColorType(in context, payload),
+            MacroCode.EdgeColorType  => this.TryResolveEdgeColorType(in context, payload),
             // MacroCode.Ruby
-            MacroCode.Digit => this.TryResolveDigit(in context, payload),
-            MacroCode.Ordinal => this.TryResolveOrdinal(in context, payload),
+            MacroCode.Digit          => this.TryResolveDigit(in context, payload),
+            MacroCode.Ordinal        => this.TryResolveOrdinal(in context, payload),
             // MacroCode.Sound (pass through)
-            MacroCode.LevelPos => this.TryResolveLevelPos(in context, payload),
-            _ => false,
+            MacroCode.LevelPos       => this.TryResolveLevelPos(in context, payload),
+            _                        => false,
         };
     }
 
@@ -326,7 +343,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         // Clamp values
-        if (eHourVal > 23) eHourVal = 0;
+        if (eHourVal    > 23) eHourVal   = 0;
         if (eWeekdayVal > 7) eWeekdayVal = 7;
 
         // Convert JST to UTC
@@ -346,7 +363,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
 
         // Create a target date
-        var nowUtc = DateTime.UtcNow;
+        var nowUtc     = DateTime.UtcNow;
         var targetDate = new DateTime(nowUtc.Year, nowUtc.Month, nowUtc.Day, targetUtcHour, 0, 0, DateTimeKind.Utc);
 
         // Move date to next possible reset
@@ -387,23 +404,28 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     private bool TryResolveIf(in SeStringContext context, in ReadOnlySePayloadSpan payload)
     {
         return
-            payload.TryGetExpression(out var eCond, out var eTrue, out var eFalse)
-            && this.ResolveStringExpression(
+            payload.TryGetExpression(out var eCond, out var eTrue, out var eFalse) &&
+            this.ResolveStringExpression
+            (
                 context,
-                this.TryResolveBool(in context, eCond, out var eCondVal) && eCondVal
-                    ? eTrue
-                    : eFalse);
+                this.TryResolveBool(in context, eCond, out var eCondVal) && eCondVal ?
+                    eTrue :
+                    eFalse
+            );
     }
 
     private bool TryResolveSwitch(in SeStringContext context, in ReadOnlySePayloadSpan payload)
     {
         var cond = -1;
+
         foreach (var e in payload)
         {
             switch (cond)
             {
                 case -1:
-                    cond = this.TryResolveUInt(in context, e, out var eVal) ? (int)eVal : 0;
+                    cond = this.TryResolveUInt(in context, e, out var eVal) ?
+                               (int)eVal :
+                               0;
                     break;
                 case > 1:
                     cond--;
@@ -429,7 +451,10 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         var platform = (int)CSFramework.Instance()->GetClientPlatform();
 
         // The sheet is seeminly split into 20 rows segments.
-        var rowId = (uint)((20 * ((intVal - 1) / 20)) + (platform - 4 < 2 ? 2 : 1));
+        var rowId = (uint)((20 * ((intVal - 1) / 20)) +
+                           (platform - 4 < 2 ?
+                                2 :
+                                1));
 
         if (!this.dataManager.GetExcelSheet<Platform>().TryGetRow(rowId, out var platformRow))
             return false;
@@ -451,6 +476,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         // TODO: handle LogNameType
 
         NameCache.CharacterInfo characterInfo = default;
+
         if (NameCache.Instance()->TryGetCharacterInfoByEntityId(entityId, &characterInfo))
         {
             context.Builder.Append(characterInfo.Name.AsReadOnlySeStringSpan());
@@ -486,7 +512,13 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         NameCache.CharacterInfo characterInfo = default;
         if (NameCache.Instance()->TryGetCharacterInfoByEntityId(entityId, &characterInfo))
-            return this.ResolveStringExpression(in context, characterInfo.Sex == 0 ? eMale : eFemale);
+            return this.ResolveStringExpression
+            (
+                in context,
+                characterInfo.Sex == 0 ?
+                    eMale :
+                    eFemale
+            );
 
         // TODO: lookup via InstanceContentCrystallineConflictDirector
 
@@ -507,11 +539,13 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         NameCache.CharacterInfo characterInfo = default;
         return NameCache.Instance()->TryGetCharacterInfoByEntityId(entityId, &characterInfo) &&
-               this.ResolveStringExpression(
+               this.ResolveStringExpression
+               (
                    context,
-                   name.Equals(characterInfo.Name.AsSpan())
-                       ? eTrue
-                       : eFalse);
+                   name.Equals(characterInfo.Name.AsSpan()) ?
+                       eTrue :
+                       eFalse
+               );
     }
 
     private bool TryResolveIfSelf(in SeStringContext context, in ReadOnlySePayloadSpan payload)
@@ -523,7 +557,13 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         // the game uses LocalPlayer here, but using PlayerState seems more safe.
-        return this.ResolveStringExpression(in context, this.playerState.EntityId == entityId ? eTrue : eFalse);
+        return this.ResolveStringExpression
+        (
+            in context,
+            this.playerState.EntityId == entityId ?
+                eTrue :
+                eFalse
+        );
     }
 
     private bool TryResolveColor(in SeStringContext context, in ReadOnlySePayloadSpan payload)
@@ -531,7 +571,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!payload.TryGetExpression(out var eColor))
             return false;
 
-        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == (int)ExpressionType.StackColor)
+        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == ExpressionType.StackColor)
             context.Builder.PopColor();
         else if (this.TryResolveUInt(in context, eColor, out var eColorVal))
             context.Builder.PushColorBgra(eColorVal);
@@ -544,7 +584,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!payload.TryGetExpression(out var eColor))
             return false;
 
-        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == (int)ExpressionType.StackColor)
+        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == ExpressionType.StackColor)
             context.Builder.PopEdgeColor();
         else if (this.TryResolveUInt(in context, eColor, out var eColorVal))
             context.Builder.PushEdgeColorBgra(eColorVal);
@@ -557,7 +597,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!payload.TryGetExpression(out var eColor))
             return false;
 
-        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == (int)ExpressionType.StackColor)
+        if (eColor.TryGetPlaceholderExpression(out var ph) && ph == ExpressionType.StackColor)
             context.Builder.PopShadowColor();
         else if (this.TryResolveUInt(in context, eColor, out var eColorVal))
             context.Builder.PushShadowColorBgra(eColorVal);
@@ -649,9 +689,11 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
 
         var anyDigitPrinted = false;
+
         for (var i = 1_000_000_000; i > 0; i /= 10)
         {
             var digit = (eIntVal / i) % 10;
+
             switch (anyDigitPrinted)
             {
                 case false when digit == 0:
@@ -683,14 +725,15 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
     private bool TryResolveFloat(in SeStringContext context, in ReadOnlySePayloadSpan payload)
     {
-        if (!payload.TryGetExpression(out var eValue, out var eRadix, out var eSeparator)
-            || !this.TryResolveInt(in context, eValue, out var eValueVal)
-            || !this.TryResolveInt(in context, eRadix, out var eRadixVal))
+        if (!payload.TryGetExpression(out var eValue, out var eRadix, out var eSeparator) ||
+            !this.TryResolveInt(in context, eValue, out var eValueVal)                    ||
+            !this.TryResolveInt(in context, eRadix, out var eRadixVal))
         {
             return false;
         }
 
         var (integerPart, fractionalPart) = int.DivRem(eValueVal, eRadixVal);
+
         if (fractionalPart < 0)
         {
             integerPart--;
@@ -702,11 +745,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         // brain fried code
         Span<byte> fractionalDigits = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        var pos = fractionalDigits.Length - 1;
+        var        pos              = fractionalDigits.Length - 1;
+
         for (var r = eRadixVal; r > 1; r /= 10)
         {
-            fractionalDigits[pos--] = (byte)('0' + (fractionalPart % 10));
-            fractionalPart /= 10;
+            fractionalDigits[pos--] =  (byte)('0' + (fractionalPart % 10));
+            fractionalPart          /= 10;
         }
 
         context.Builder.Append(fractionalDigits[(pos + 1)..]);
@@ -731,9 +775,9 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (enu.MoveNext())
             this.TryResolveUInt(in context, enu.Current, out eColParamValue);
 
-        var resolvedSheetName = this.Evaluate(eSheetNameStr, context.LocalParameters, context.Language).ExtractText();
+        var resolvedSheetName  = this.Evaluate(eSheetNameStr, context.LocalParameters, context.Language).ExtractText();
         var originalRowIdValue = eRowIdValue;
-        var flags = this.sheetRedirectResolver.Resolve(ref resolvedSheetName, ref eRowIdValue, ref eColIndexValue);
+        var flags              = this.sheetRedirectResolver.Resolve(ref resolvedSheetName, ref eRowIdValue, ref eColIndexValue);
 
         if (string.IsNullOrEmpty(resolvedSheetName))
             return false;
@@ -795,7 +839,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return -1;
 
         if (!this.dataManager.GetSubrowExcelSheet<RawSubrow>(language, sheetName)
-            .TryGetSubrow(rowId, subrowId, out var row))
+                 .TryGetSubrow(rowId, subrowId, out var row))
             return -1;
 
         if (colIndex >= row.Columns.Count)
@@ -804,12 +848,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         var column = row.Columns[(int)colIndex];
         return column.Type switch
         {
-            ExcelColumnDataType.Int8 => row.ReadInt8(column.Offset),
-            ExcelColumnDataType.UInt8 => row.ReadUInt8(column.Offset),
-            ExcelColumnDataType.Int16 => row.ReadInt16(column.Offset),
+            ExcelColumnDataType.Int8   => row.ReadInt8(column.Offset),
+            ExcelColumnDataType.UInt8  => row.ReadUInt8(column.Offset),
+            ExcelColumnDataType.Int16  => row.ReadInt16(column.Offset),
             ExcelColumnDataType.UInt16 => row.ReadUInt16(column.Offset),
-            ExcelColumnDataType.Int32 => row.ReadInt32(column.Offset),
-            _ => -1,
+            ExcelColumnDataType.Int32  => row.ReadInt32(column.Offset),
+            _                          => -1,
         };
     }
 
@@ -829,24 +873,42 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         return column.Type switch
         {
             ExcelColumnDataType.String => this.Evaluate(row.ReadString(column.Offset), [colParam], language),
-            ExcelColumnDataType.Bool => (row.ReadBool(column.Offset) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.Int8 => row.ReadInt8(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.UInt8 => row.ReadUInt8(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.Int16 => row.ReadInt16(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.UInt16 => row.ReadUInt16(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.Int32 => row.ReadInt32(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.UInt32 => row.ReadUInt32(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.Bool => (row.ReadBool(column.Offset) ?
+                                             1u :
+                                             0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.Int8    => row.ReadInt8(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.UInt8   => row.ReadUInt8(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.Int16   => row.ReadInt16(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.UInt16  => row.ReadUInt16(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.Int32   => row.ReadInt32(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.UInt32  => row.ReadUInt32(column.Offset).ToString("D", CultureInfo.InvariantCulture),
             ExcelColumnDataType.Float32 => row.ReadFloat32(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.Int64 => row.ReadInt64(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.UInt64 => row.ReadUInt64(column.Offset).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool0 => (row.ReadPackedBool(column.Offset, 0) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool1 => (row.ReadPackedBool(column.Offset, 1) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool2 => (row.ReadPackedBool(column.Offset, 2) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool3 => (row.ReadPackedBool(column.Offset, 3) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool4 => (row.ReadPackedBool(column.Offset, 4) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool5 => (row.ReadPackedBool(column.Offset, 5) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool6 => (row.ReadPackedBool(column.Offset, 6) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
-            ExcelColumnDataType.PackedBool7 => (row.ReadPackedBool(column.Offset, 7) ? 1u : 0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.Int64   => row.ReadInt64(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.UInt64  => row.ReadUInt64(column.Offset).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool0 => (row.ReadPackedBool(column.Offset, 0) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool1 => (row.ReadPackedBool(column.Offset, 1) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool2 => (row.ReadPackedBool(column.Offset, 2) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool3 => (row.ReadPackedBool(column.Offset, 3) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool4 => (row.ReadPackedBool(column.Offset, 4) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool5 => (row.ReadPackedBool(column.Offset, 5) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool6 => (row.ReadPackedBool(column.Offset, 6) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
+            ExcelColumnDataType.PackedBool7 => (row.ReadPackedBool(column.Offset, 7) ?
+                                                    1u :
+                                                    0).ToString("D", CultureInfo.InvariantCulture),
             _ => default,
         };
     }
@@ -856,12 +918,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if ((flags & SheetRedirectFlags.Item) == 0)
             return;
 
-        var rarity = 1u;
+        var rarity   = 1u;
         var skipLink = false;
 
         if ((flags & SheetRedirectFlags.EventItem) != 0)
         {
-            rarity = 8;
+            rarity   = 8;
             skipLink = true;
         }
 
@@ -887,7 +949,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
 
         using var rssb = new RentedSeStringBuilder();
-        var sb = rssb.Builder;
+        var       sb   = rssb.Builder;
 
         sb.Append(this.EvaluateFromAddon(6, [rarity], context.Language)); // appends colortype and edgecolortype
 
@@ -901,13 +963,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         sb.Append(text);
 
-        if ((flags & SheetRedirectFlags.HighQuality) != 0
-            && this.dataManager.GetExcelSheet<AddonSheet>(context.Language).TryGetRow(9, out var hqSymbol))
+        if ((flags & SheetRedirectFlags.HighQuality) != 0 && this.dataManager.GetExcelSheet<AddonSheet>(context.Language).TryGetRow(9, out var hqSymbol))
         {
             sb.Append(hqSymbol.Text);
         }
-        else if ((flags & SheetRedirectFlags.Collectible) != 0
-            && this.dataManager.GetExcelSheet<AddonSheet>(context.Language).TryGetRow(150, out var collectibleSymbol))
+        else if ((flags & SheetRedirectFlags.Collectible) != 0 &&
+                 this.dataManager.GetExcelSheet<AddonSheet>(context.Language).TryGetRow(150, out var collectibleSymbol))
         {
             sb.Append(collectibleSymbol.Text);
         }
@@ -1009,7 +1070,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!this.ResolveStringExpression(headContext, eStr))
             return false;
 
-        var str = rssb.Builder.ToReadOnlySeString();
+        var str  = rssb.Builder.ToReadOnlySeString();
         var pIdx = 0;
 
         foreach (var p in str)
@@ -1043,7 +1104,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!this.ResolveStringExpression(headContext, eStr))
             return false;
 
-        var str = rssb.Builder.ToReadOnlySeString();
+        var str  = rssb.Builder.ToReadOnlySeString();
         var pIdx = 0;
 
         foreach (var p in str)
@@ -1085,6 +1146,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         var splitted = rssb.Builder.ToReadOnlySeString().ExtractText().Split(separator[0]);
+
         if (eIndexVal <= splitted.Length)
         {
             context.Builder.Append(splitted[eIndexVal - 1]);
@@ -1141,22 +1203,22 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         {
             100 or 200 => e1Val switch
             {
-                1 => this.TryResolveFixedPlayerLink(in context, ref enu),
-                2 => this.TryResolveFixedClassJobLevel(in context, ref enu),
-                3 => this.TryResolveFixedMapLink(in context, ref enu),
-                4 => this.TryResolveFixedItemLink(in context, ref enu),
-                5 => this.TryResolveFixedChatSoundEffect(in context, ref enu),
-                6 => this.TryResolveFixedObjStr(in context, ref enu),
-                7 => this.TryResolveFixedString(in context, ref enu),
-                8 => this.TryResolveFixedTimeRemaining(in context, ref enu),
+                1  => this.TryResolveFixedPlayerLink(in context, ref enu),
+                2  => this.TryResolveFixedClassJobLevel(in context, ref enu),
+                3  => this.TryResolveFixedMapLink(in context, ref enu),
+                4  => this.TryResolveFixedItemLink(in context, ref enu),
+                5  => this.TryResolveFixedChatSoundEffect(in context, ref enu),
+                6  => this.TryResolveFixedObjStr(in context, ref enu),
+                7  => this.TryResolveFixedString(in context, ref enu),
+                8  => this.TryResolveFixedTimeRemaining(in context, ref enu),
                 // Reads a uint and saves it to PronounModule+0x3AC
                 // TODO: handle this? looks like it's for the mentor/beginner icon of the player link in novice network
                 // see "FF 50 ?? 33 C9 8B B8" - used as parameter for Addon#7864
-                9 => true,
+                9  => true,
                 10 => this.TryResolveFixedStatusLink(in context, ref enu),
                 11 => this.TryResolveFixedPartyFinderLink(in context, ref enu),
                 12 => this.TryResolveFixedQuestLink(in context, ref enu),
-                _ => false,
+                _  => false,
             },
             _ => this.TryResolveFixedAutoTranslation(in context, payload, e0Val, e1Val),
         };
@@ -1240,15 +1302,19 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         var instance = packedIds >> 16;
-        var mapId = packedIds & 0xFFFF;
+        var mapId    = packedIds & 0xFFFF;
 
         if (this.dataManager.GetExcelSheet<TerritoryType>(context.Language)
                 .TryGetRow(territoryTypeId, out var territoryTypeRow))
         {
             if (!this.dataManager.GetExcelSheet<PlaceName>(context.Language)
-                     .TryGetRow(
-                         placeNameIdInt == 0 ? territoryTypeRow.PlaceName.RowId : placeNameIdInt,
-                         out var placeNameRow))
+                     .TryGetRow
+                     (
+                         placeNameIdInt == 0 ?
+                             territoryTypeRow.PlaceName.RowId :
+                             placeNameIdInt,
+                         out var placeNameRow
+                     ))
                 return false;
 
             if (!this.dataManager.GetExcelSheet<Map>().TryGetRow(mapId, out var mapRow))
@@ -1265,15 +1331,25 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             var mapPosX = ConvertRawToMapPosX(mapRow, rawX / 1000f);
             var mapPosY = ConvertRawToMapPosY(mapRow, rawY / 1000f);
 
-            var linkText = rawZ == -30000
-                               ? this.EvaluateFromAddon(
+            var linkText = rawZ == -30000 ?
+                               this.EvaluateFromAddon
+                               (
                                    1635,
                                    [placeNameWithInstance, mapPosX, mapPosY],
-                                   context.Language)
-                               : this.EvaluateFromAddon(
+                                   context.Language
+                               ) :
+                               this.EvaluateFromAddon
+                               (
                                    1636,
-                                   [placeNameWithInstance, mapPosX, mapPosY, rawZ / (rawZ >= 0 ? 10 : -10), rawZ],
-                                   context.Language);
+                                   [
+                                       placeNameWithInstance, mapPosX, mapPosY, rawZ /
+                                                                                (rawZ >= 0 ?
+                                                                                     10 :
+                                                                                     -10),
+                                       rawZ
+                                   ],
+                                   context.Language
+                               );
 
             context.Builder.PushLinkMapPosition(territoryTypeId, mapId, rawX, rawY);
             context.Builder.Append(this.EvaluateFromAddon(371, [linkText], context.Language));
@@ -1284,8 +1360,8 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         var rowId = mapId switch
         {
-            0 => 875u, // "(No location set for map link)"
-            1 => 874u, // "(Map link unavailable in this area)"
+            0 => 875u,   // "(No location set for map link)"
+            1 => 874u,   // "(Map link unavailable in this area)"
             2 => 13743u, // "(Unable to set map link)"
             _ => 0u,
         };
@@ -1408,7 +1484,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
         else
         {
-            statusName = statusRow.Name.AsSpan();
+            statusName        = statusRow.Name.AsSpan();
             statusDescription = statusRow.Description.AsSpan();
         }
 
@@ -1457,10 +1533,13 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!enu.MoveNext() || !this.TryResolveUInt(in context, enu.Current, out var worldId))
             return false;
 
-        if (!enu.MoveNext() || !this.TryResolveInt(
+        if (!enu.MoveNext() ||
+            !this.TryResolveInt
+            (
                 context,
                 enu.Current,
-                out var crossWorldFlag)) // 0 = cross world, 1 = not cross world
+                out var crossWorldFlag
+            )) // 0 = cross world, 1 = not cross world
             return false;
 
         if (!enu.MoveNext() || !enu.Current.TryGetString(out var playerName))
@@ -1474,11 +1553,15 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                .AppendUIntExpression((uint)(crossWorldFlag << 0x10) + worldId)
                .EndMacro();
 
-        context.Builder.Append(
-            this.EvaluateFromAddon(
+        context.Builder.Append
+        (
+            this.EvaluateFromAddon
+            (
                 371,
                 [this.EvaluateFromAddon(2265, [playerName, crossWorldFlag], context.Language)],
-                context.Language));
+                context.Language
+            )
+        );
 
         context.Builder.PopLink();
 
@@ -1524,25 +1607,34 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         return true;
     }
 
-    private bool TryResolveFixedAutoTranslation(
-        in SeStringContext context, in ReadOnlySePayloadSpan payload, int e0Val, int e1Val)
+    private bool TryResolveFixedAutoTranslation
+    (
+        in SeStringContext       context,
+        in ReadOnlySePayloadSpan payload,
+        int                      e0Val,
+        int                      e1Val
+    )
     {
         // Auto-Translation / Completion
         var group = (uint)(e0Val + 1);
         var rowId = (uint)e1Val;
 
-        if (!this.dataManager.GetExcelSheet<Completion>(context.Language).TryGetFirst(
+        if (!this.dataManager.GetExcelSheet<Completion>(context.Language).TryGetFirst
+            (
                 row => row.Group == group && !row.LookupTable.IsEmpty,
-                out var groupRow))
+                out var groupRow
+            ))
             return false;
 
         var lookupTable = (
-                              groupRow.LookupTable.IsTextOnly()
-                                  ? groupRow.LookupTable
-                                  : this.Evaluate(
+                              groupRow.LookupTable.IsTextOnly() ?
+                                  groupRow.LookupTable :
+                                  this.Evaluate
+                                  (
                                       groupRow.LookupTable.AsSpan(),
                                       context.LocalParameters,
-                                      context.Language)).ExtractText();
+                                      context.Language
+                                  )).ExtractText();
 
         // Completion sheet
         if (lookupTable.Equals("@"))
@@ -1567,6 +1659,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         // All other sheets
         var rangesStart = lookupTable.IndexOf('[');
+
         // Sheet without ranges
         if (rangesStart == -1)
         {
@@ -1578,14 +1671,14 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
 
         var sheetName = lookupTable[..rangesStart];
-        var ranges = lookupTable[(rangesStart + 1)..^1];
+        var ranges    = lookupTable[(rangesStart + 1)..^1];
         if (ranges.Length == 0)
             return true;
 
         var isNoun = false;
 
-        var colIndex = 0;
-        Span<int> cols = stackalloc int[8];
+        var       colIndex = 0;
+        Span<int> cols     = stackalloc int[8];
         cols.Clear();
         var hasRanges = false;
         var isInRange = false;
@@ -1625,8 +1718,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                 }
                 else
                 {
-                    isInRange |= rowId >= int.Parse(entry[..dash])
-                        && rowId <= int.Parse(entry[(dash + 1)..]);
+                    isInRange |= rowId >= int.Parse(entry[..dash]) && rowId <= int.Parse(entry[(dash + 1)..]);
                 }
             }
 
@@ -1646,14 +1738,20 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
 
         if (isNoun && context.Language == ClientLanguage.German && sheetName == "Companion")
         {
-            context.Builder.Append(this.nounProcessor.ProcessNoun(new NounParams()
-            {
-                Language = ClientLanguage.German,
-                SheetName = sheetName,
-                RowId = rowId,
-                Quantity = 1,
-                ArticleType = (int)GermanArticleType.ZeroArticle,
-            }));
+            context.Builder.Append
+            (
+                this.nounProcessor.ProcessNoun
+                (
+                    new NounParams()
+                    {
+                        Language    = ClientLanguage.German,
+                        SheetName   = sheetName,
+                        RowId       = rowId,
+                        Quantity    = 1,
+                        ArticleType = (int)GermanArticleType.ZeroArticle,
+                    }
+                )
+            );
         }
         else if (this.dataManager.GetExcelSheet<RawRow>(context.Language, sheetName).TryGetRow(rowId, out var row))
         {
@@ -1667,6 +1765,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                 for (var i = 0; i < colIndex; i++)
                 {
                     var text = row.ReadStringColumn(cols[i]);
+
                     if (!text.IsEmpty)
                     {
                         context.Builder.Append(text);
@@ -1712,7 +1811,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
     private bool TryResolveNoun(ClientLanguage language, in SeStringContext context, in ReadOnlySePayloadSpan payload)
     {
         var eAmountVal = 1;
-        var eCaseVal = 1;
+        var eCaseVal   = 1;
 
         var enu = payload.GetEnumerator();
 
@@ -1728,7 +1827,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         uint colIndex = ushort.MaxValue;
-        var flags = this.sheetRedirectResolver.Resolve(ref sheetName, ref eRowIdVal, ref colIndex);
+        var  flags    = this.sheetRedirectResolver.Resolve(ref sheetName, ref eRowIdVal, ref colIndex);
 
         if (string.IsNullOrEmpty(sheetName))
             return false;
@@ -1756,17 +1855,22 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             }
         }
 
-        context.Builder.Append(
-            this.nounProcessor.ProcessNoun(new NounParams()
-            {
-                Language = language,
-                SheetName = sheetName,
-                RowId = eRowIdVal,
-                Quantity = eAmountVal,
-                ArticleType = eArticleTypeVal,
-                GrammaticalCase = eCaseVal - 1,
-                IsActionSheet = (flags & SheetRedirectFlags.Action) != 0,
-            }));
+        context.Builder.Append
+        (
+            this.nounProcessor.ProcessNoun
+            (
+                new NounParams()
+                {
+                    Language        = language,
+                    SheetName       = sheetName,
+                    RowId           = eRowIdVal,
+                    Quantity        = eAmountVal,
+                    ArticleType     = eArticleTypeVal,
+                    GrammaticalCase = eCaseVal - 1,
+                    IsActionSheet   = (flags & SheetRedirectFlags.Action) != 0,
+                }
+            )
+        );
 
         return true;
     }
@@ -1783,7 +1887,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         if (!this.ResolveStringExpression(headContext, eStr))
             return false;
 
-        var str = rssb.Builder.ToReadOnlySeString();
+        var str  = rssb.Builder.ToReadOnlySeString();
         var pIdx = 0;
 
         foreach (var p in str)
@@ -1855,15 +1959,17 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         // TODO: Culture support?
-        context.Builder.Append(
+        context.Builder.Append
+        (
             $"{eValueVal}{(eValueVal % 10) switch
             {
                 _ when eValueVal is >= 10 and <= 19 => "th",
-                1 => "st",
-                2 => "nd",
-                3 => "rd",
-                _ => "th",
-            }}");
+                1                                   => "st",
+                2                                   => "nd",
+                3                                   => "rd",
+                _                                   => "th",
+            }}"
+        );
         return true;
     }
 
@@ -1876,19 +1982,25 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             !level.Map.IsValid)
             return false;
 
-        if (!this.dataManager.GetExcelSheet<PlaceName>(context.Language).TryGetRow(
+        if (!this.dataManager.GetExcelSheet<PlaceName>(context.Language).TryGetRow
+            (
                 level.Map.Value.PlaceName.RowId,
-                out var placeName))
+                out var placeName
+            ))
             return false;
 
         var mapPosX = ConvertRawToMapPosX(level.Map.Value, level.X);
         var mapPosY = ConvertRawToMapPosY(level.Map.Value, level.Z); // Z is [sic]
 
-        context.Builder.Append(
-            this.EvaluateFromAddon(
+        context.Builder.Append
+        (
+            this.EvaluateFromAddon
+            (
                 1637,
                 [placeName.Name, mapPosX, mapPosY],
-                context.Language));
+                context.Language
+            )
+        );
 
         return true;
     }
@@ -1908,6 +2020,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         var p = rtm->TextModule.MacroDecoder.GlobalParameters[parameterIndex];
+
         switch (p.Type)
         {
             case TextParameterType.Integer:
@@ -1944,6 +2057,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             return false;
 
         var p = rtm->TextModule.MacroDecoder.GlobalParameters[parameterIndex];
+
         switch (p.Type)
         {
             case TextParameterType.Integer:
@@ -1951,11 +2065,13 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                 return true;
 
             case TextParameterType.ReferencedUtf8String:
-                this.EvaluateAndAppendTo(
+                this.EvaluateAndAppendTo
+                (
                     builder,
                     p.ReferencedUtf8StringValue->Utf8String.AsSpan(),
                     null,
-                    language);
+                    language
+                );
                 return true;
 
             case TextParameterType.String:
@@ -1968,8 +2084,12 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         }
     }
 
-    private unsafe bool TryResolveUInt(
-        in SeStringContext context, in ReadOnlySeExpressionSpan expression, out uint value)
+    private unsafe bool TryResolveUInt
+    (
+        in  SeStringContext          context,
+        in  ReadOnlySeExpressionSpan expression,
+        out uint                     value
+    )
     {
         if (expression.TryGetUInt(out value))
             return true;
@@ -2021,9 +2141,9 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             paramIndex--;
             return (ExpressionType)exprType switch
             {
-                ExpressionType.LocalNumber => context.TryGetLNum((int)paramIndex, out value), // lnum
-                ExpressionType.GlobalNumber => this.TryGetGNumDefault(paramIndex, out value), // gnum
-                _ => false, // gstr, lstr
+                ExpressionType.LocalNumber  => context.TryGetLNum((int)paramIndex, out value), // lnum
+                ExpressionType.GlobalNumber => this.TryGetGNumDefault(paramIndex, out value),  // gnum
+                _                           => false,                                          // gstr, lstr
             };
         }
 
@@ -2035,18 +2155,25 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                 case ExpressionType.GreaterThan:
                 case ExpressionType.LessThanOrEqualTo:
                 case ExpressionType.LessThan:
-                    if (!this.TryResolveInt(in context, operand1, out var value1)
-                        || !this.TryResolveInt(in context, operand2, out var value2))
+                    if (!this.TryResolveInt(in context, operand1, out var value1) || !this.TryResolveInt(in context, operand2, out var value2))
                     {
                         return false;
                     }
 
                     value = (ExpressionType)exprType switch
                     {
-                        ExpressionType.GreaterThanOrEqualTo => value1 >= value2 ? 1u : 0u,
-                        ExpressionType.GreaterThan => value1 > value2 ? 1u : 0u,
-                        ExpressionType.LessThanOrEqualTo => value1 <= value2 ? 1u : 0u,
-                        ExpressionType.LessThan => value1 < value2 ? 1u : 0u,
+                        ExpressionType.GreaterThanOrEqualTo => value1 >= value2 ?
+                                                                   1u :
+                                                                   0u,
+                        ExpressionType.GreaterThan => value1 > value2 ?
+                                                          1u :
+                                                          0u,
+                        ExpressionType.LessThanOrEqualTo => value1 <= value2 ?
+                                                                1u :
+                                                                0u,
+                        ExpressionType.LessThan => value1 < value2 ?
+                                                       1u :
+                                                       0u,
                         _ => 0u,
                     };
                     return true;
@@ -2057,34 +2184,42 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
                         this.TryResolveInt(in context, operand2, out value2))
                     {
                         if ((ExpressionType)exprType == ExpressionType.Equal)
-                            value = value1 == value2 ? 1u : 0u;
+                            value = value1 == value2 ?
+                                        1u :
+                                        0u;
                         else
-                            value = value1 == value2 ? 0u : 1u;
+                            value = value1 == value2 ?
+                                        0u :
+                                        1u;
                         return true;
                     }
 
-                    {
-                        using var rssb1 = new RentedSeStringBuilder();
-                        var context1 = new SeStringContext(rssb1.Builder, context.LocalParameters, context.Language);
+                {
+                    using var rssb1    = new RentedSeStringBuilder();
+                    var       context1 = new SeStringContext(rssb1.Builder, context.LocalParameters, context.Language);
 
-                        if (!this.ResolveStringExpression(context1, operand1))
-                            return false;
+                    if (!this.ResolveStringExpression(context1, operand1))
+                        return false;
 
-                        using var rssb2 = new RentedSeStringBuilder();
-                        var context2 = new SeStringContext(rssb2.Builder, context.LocalParameters, context.Language);
+                    using var rssb2    = new RentedSeStringBuilder();
+                    var       context2 = new SeStringContext(rssb2.Builder, context.LocalParameters, context.Language);
 
-                        if (!this.ResolveStringExpression(context2, operand2))
-                            return false;
+                    if (!this.ResolveStringExpression(context2, operand2))
+                        return false;
 
-                        var str1 = context1.Builder.ToReadOnlySeString();
-                        var str2 = context2.Builder.ToReadOnlySeString();
-                        var equals = str1.Equals(str2);
+                    var str1   = context1.Builder.ToReadOnlySeString();
+                    var str2   = context2.Builder.ToReadOnlySeString();
+                    var equals = str1.Equals(str2);
 
-                        if ((ExpressionType)exprType == ExpressionType.Equal)
-                            value = equals ? 1u : 0u;
-                        else
-                            value = equals ? 0u : 1u;
-                    }
+                    if ((ExpressionType)exprType == ExpressionType.Equal)
+                        value = equals ?
+                                    1u :
+                                    0u;
+                    else
+                        value = equals ?
+                                    0u :
+                                    1u;
+                }
 
                     return true;
 
@@ -2167,6 +2302,7 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
             if (paramIndex == 0)
                 return false;
             paramIndex--;
+
             switch ((ExpressionType)exprType)
             {
                 case ExpressionType.LocalNumber: // lnum
@@ -2206,6 +2342,11 @@ internal class SeStringEvaluator : IServiceType, ISeStringEvaluator
         return true;
     }
 
-    private readonly record struct StringCacheKey<TK>(TK Kind, uint Id, ClientLanguage Language)
+    private readonly record struct StringCacheKey<TK>
+    (
+        TK             Kind,
+        uint           Id,
+        ClientLanguage Language
+    )
         where TK : struct, Enum;
 }
