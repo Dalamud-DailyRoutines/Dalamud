@@ -203,6 +203,21 @@ internal class ServiceContainer : IServiceType
     /// resolved from the scoped objects.</exception>
     public async Task<object> GetService(Type serviceType, ServiceScopeImpl? scope, object[] scopedObjects)
     {
+        return await this.TryGetService(serviceType, scope, scopedObjects).ConfigureAwait(false)
+               ?? throw new InvalidOperationException(
+                   $"Requested type {serviceType.FullName ?? serviceType.Name} could not be found from {nameof(scopedObjects)}");
+    }
+
+    /// <summary>
+    /// Attempts to resolve and return an instance of the specified service type, returning <see langword="null"/> if
+    /// the type is not registered or present in <paramref name="scopedObjects"/>.
+    /// </summary>
+    /// <param name="serviceType">The type of the service to resolve.</param>
+    /// <param name="scope">The scope within which to create scoped services, if applicable.</param>
+    /// <param name="scopedObjects">An array of objects available for scoped resolution.</param>
+    /// <returns>An instance of the requested service type, or <see langword="null"/> if not found.</returns>
+    public async Task<object?> TryGetService(Type serviceType, ServiceScopeImpl? scope, object[] scopedObjects)
+    {
         if (this.interfaceToTypeMap.TryGetValue(serviceType, out var implementingType))
             serviceType = implementingType;
 
@@ -222,9 +237,7 @@ internal class ServiceContainer : IServiceType
             return singletonService;
 
         // resolve dependency from scoped objects
-        return scopedObjects.FirstOrDefault(o => o.GetType().IsAssignableTo(serviceType))
-               ?? throw new InvalidOperationException(
-                   $"Requested type {serviceType.FullName ?? serviceType.Name} could not be found from {nameof(scopedObjects)}");
+        return scopedObjects.FirstOrDefault(o => o.GetType().IsAssignableTo(serviceType));
     }
 
     private async Task<object?> GetSingletonService(Type serviceType, bool tryGetInterface = true)

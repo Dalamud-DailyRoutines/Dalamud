@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -41,7 +42,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ChatGui>();
 
-    private readonly Queue<XivChatEntry> chatQueue = new();
+    private readonly ConcurrentQueue<XivChatEntry> chatQueue = new();
     private readonly Dictionary<(string PluginName, uint CommandId), Action<uint, SeString>> dalamudLinkHandlers = [];
     private readonly Lock dalamudLinkHandlersLock = new();
     private readonly List<nint> seenLogMessageObjects = [];
@@ -188,7 +189,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     /// <returns>Returns an SeString payload for the link.</returns>
     public DalamudLinkPayload AddChatLinkHandler(Action<uint, SeString> commandAction)
     {
-        return this.AddChatLinkHandler("Dalamud", this.dalamudChatHandlerId++, commandAction);
+        return this.AddChatLinkHandler("Dalamud", Interlocked.Increment(ref this.dalamudChatHandlerId) - 1, commandAction);
     }
 
     /// <inheritdoc/>
@@ -242,12 +243,14 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     {
         using (this.dalamudLinkHandlersLock.EnterScope())
         {
-            var changed = false;
+            var keysToRemove = this.dalamudLinkHandlers.Keys.Where(k => k.PluginName == pluginName).ToList();
+            if (keysToRemove.Count == 0)
+                return;
 
-            foreach (var handler in this.RegisteredLinkHandlers.Keys.Where(k => k.PluginName == pluginName))
-                changed |= this.dalamudLinkHandlers.Remove(handler);
-            if (changed)
-                this.dalamudLinkHandlersCopy = null;
+            foreach (var key in keysToRemove)
+                this.dalamudLinkHandlers.Remove(key);
+
+            this.dalamudLinkHandlersCopy = null;
         }
     }
 
@@ -271,7 +274,7 @@ internal sealed unsafe class ChatGui : IInternalDisposableService, IChatGui
     /// <param name="framework">The Framework instance.</param>
     private void UpdateQueue(IFramework framework)
     {
-        if (this.chatQueue.Count == 0)
+        if (this.chatQueue.IsEmpty)
             return;
 
         using var rssb = new RentedSeStringBuilder();
@@ -644,6 +647,7 @@ internal class ChatGuiPluginScoped : IInternalDisposableService, IChatGui
         this.chatGuiService.LogMessage -= this.OnLogMessageForward;
 
         this.ChatMessage = null;
+        this.CheckMessageHandled = null;
         this.ChatMessageHandled = null;
         this.ChatMessageUnhandled = null;
         this.LogMessage = null;
