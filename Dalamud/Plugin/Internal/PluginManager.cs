@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using CheapLoc;
@@ -23,6 +24,7 @@ using Dalamud.IoC;
 using Dalamud.Logging.Internal;
 using Dalamud.Networking.Http;
 using Dalamud.Plugin.Internal.Exceptions;
+using Dalamud.Plugin.Internal.Loader;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
@@ -139,6 +141,7 @@ internal class PluginManager : IInternalDisposableService
 
         this.configuration.PluginTestingOptIns ??= [];
 
+        AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
         registerStartupBlocker
         (
             Task.Run(this.LoadAndStartLoadSyncPlugins),
@@ -388,7 +391,35 @@ internal class PluginManager : IInternalDisposableService
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
-        this.UnloadAllPlugins().Wait();
+        try
+        {
+            this.UnloadAllPlugins().Wait();
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad;
+        }
+    }
+
+    private static void OnAssemblyLoad(object? sender, AssemblyLoadEventArgs args)
+    {
+        try
+        {
+            // 插件可以在自身仍运行时反复加载、卸载子模块。只跟踪由插件或其私有依赖定义的上下文。
+            var assembly = args.LoadedAssembly;
+            if (!assembly.IsCollectible ||
+                AssemblyLoadContext.GetLoadContext(assembly) is not { IsCollectible: true } child ||
+                child is ManagedLoadContext ||
+                AssemblyLoadContext.GetLoadContext(child.GetType().Assembly) is not ManagedLoadContext owner)
+                return;
+
+            ResolveHandlerCleaner.TrackChild(child, owner);
+            JitHookInitGate.TrackChildModule(assembly);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "检查插件子模块时出错，继续加载");
+        }
     }
 
     /// <summary>

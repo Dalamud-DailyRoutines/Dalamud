@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Logging.Internal;
@@ -18,7 +17,7 @@ namespace Dalamud.Plugin.Internal;
 /// 部分加固工具会在模块初始化时读取并替换 clrjit 的 compileMethod。插件是并行加载的，两个这样的插件同时替换时，
 /// 其中一个会初始化失败，导致该插件无法加载。其他插件不进入等待，仍然并行加载。
 /// </remarks>
-/// <param name="waitTimeout">等待其他插件完成初始化的最长时间，超时后不再等待。</param>
+/// <param name="waitTimeout">等待其他插件完成初始化的最长时间，超时后本次加载失败。</param>
 internal sealed class JitHookInitGate(TimeSpan waitTimeout)
 {
     private static readonly ModuleLog Log = ModuleLog.Create<JitHookInitGate>();
@@ -88,39 +87,13 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             Task.CompletedTask;
 
     /// <summary>
-    /// 在插件自行卸载动态模块前，保留可能已接入同一 JIT 调用链的子程序集。
+    /// 插件的子模块自行初始化和卸载，不经过主程序集的闸门。仅检查元数据，不在加载事件里执行插件代码。
     /// </summary>
-    /// <param name="plugin">正在卸载的插件主程序集。</param>
-    internal static void PreserveChildHooks(Assembly? plugin)
+    /// <param name="module">子上下文中新加载的程序集。</param>
+    internal static void TrackChildModule(Assembly module)
     {
-        if (plugin == null)
-            return;
-
-        lock (HookOwners)
-        {
-            if (!HookOwners.Contains(plugin))
-                return;
-        }
-
-        try
-        {
-            // 子模块的初始化不经过闸门，只检查由该插件定义的加载上下文。
-            foreach (var context in AssemblyLoadContext.All)
-            {
-                if (!context.IsCollectible || context.GetType().Assembly != plugin)
-                    continue;
-
-                foreach (var module in context.Assemblies)
-                {
-                    if (!module.IsDynamic && IsRequiredFor(module))
-                        PreserveHookOwner(module);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "检查插件的子模块时出错，继续卸载");
-        }
+        if (!module.IsDynamic && IsRequiredFor(module))
+            PreserveHookOwner(module);
     }
 
     /// <summary>
@@ -132,9 +105,9 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
     /// <returns>表示此操作的任务。</returns>
     internal async Task RunAsync(string name, Action initialize, CancellationToken cancellationToken)
     {
-        var entered = await this.semaphore.WaitAsync(waitTimeout, cancellationToken).ConfigureAwait(false);
-        if (!entered)
-            Log.Warning("{Name} 等待其他插件初始化超过 {Timeout} 秒，不再等待", name, waitTimeout.TotalSeconds);
+        // 超时只结束等待，不能让两个初始化器同时改写入口，也不能释放其他插件持有的锁。
+        if (!await this.semaphore.WaitAsync(waitTimeout, cancellationToken).ConfigureAwait(false))
+            throw new TimeoutException($"{name} 等待其他插件完成 JIT 初始化超过 {waitTimeout.TotalSeconds} 秒，请稍后重试");
 
         try
         {
@@ -142,15 +115,14 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             await Task.Factory.StartNew
             (
                 initialize,
-                CancellationToken.None,
+                cancellationToken,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default
             ).ConfigureAwait(false);
         }
         finally
         {
-            if (entered)
-                this.semaphore.Release();
+            this.semaphore.Release();
         }
     }
 

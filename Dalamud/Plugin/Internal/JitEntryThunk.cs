@@ -1,8 +1,8 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Runtime.Loader;
 using System.Threading;
 using Dalamud.Logging.Internal;
 using Iced.Intel;
@@ -27,6 +27,9 @@ internal static unsafe class JitEntryThunk
     private static readonly Guid JitVersion = new("7a8cbc56-9e19-4321-80b9-a0d2c578c945");
     private static readonly ModuleLog Log = new(nameof(JitEntryThunk));
 
+    // 原生地址不会保活委托。即使方法和接收者相同，不同委托实例也可能有不同的入口地址。
+    private static readonly HashSet<Delegate> Callbacks = new(ReferenceEqualityComparer.Instance);
+
     // 只探测转换结果，不调用此委托。
     private delegate int CompileMethod(nint self, nint compiler, nint methodInfo, uint flags, byte** nativeEntry, uint* nativeSize);
 
@@ -36,36 +39,41 @@ internal static unsafe class JitEntryThunk
     /// <returns>已验证的 compileMethod 槽位，可用于观察后续的入口变化。无法识别时返回空指针。</returns>
     public static nint* Prepare()
     {
-        nint* entry = null;
+        nint* entry;
         try
         {
             entry = GetCompileMethodSlot();
-            var current = Volatile.Read(ref *entry);
-
-            // CoreCLR 可能直接返回原托管委托。使用非泛型重载，在强制类型转换前检查结果。
-            // 原生 JIT、其他原生钩子和已安装的跳转都能按请求的类型转换，无需再加一层。
-            if (current == 0)
-                return null;
-
-            var callback = Marshal.GetDelegateForFunctionPointer(current, typeof(CompileMethod));
-            if (callback is CompileMethod)
-                return entry;
-
-            Replace(entry, current);
-
-            // 只记录字符串，避免日志队列持有插件的委托或程序集。
-            var method = callback.Method;
-            var owner = method.Module.Assembly;
-            Log.Verbose(
-                "JIT 入口原委托: {Type}.{Method}, 程序集 {Assembly}, 加载上下文 {Context}",
-                method.DeclaringType?.FullName, method.Name, owner.GetName().Name, AssemblyLoadContext.GetLoadContext(owner)?.Name);
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "无法隔离 JIT 入口");
+            Log.Warning(ex, "无法识别 JIT 入口，跳过隔离");
+            return null;
         }
 
-        return entry;
+        // 仅串行化本组件的操作。第三方可能同时替换入口，发生竞争时必须重新识别新目标。
+        lock (Callbacks)
+        {
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                var current = Volatile.Read(ref *entry);
+                if (current == 0)
+                    break;
+
+                // CoreCLR 可能直接返回原托管委托。原生入口和已安装的跳转则能按请求的类型转换。
+                var callback = Marshal.GetDelegateForFunctionPointer(current, typeof(CompileMethod));
+                if (callback is CompileMethod)
+                {
+                    if (Volatile.Read(ref *entry) == current)
+                        return entry;
+                }
+                else if (TryReplace(entry, current, callback))
+                {
+                    return entry;
+                }
+            }
+        }
+
+        throw new InvalidOperationException("JIT 入口为空或正在被其他组件反复改写，请稍后重试");
     }
 
     private static nint* GetCompileMethodSlot()
@@ -96,8 +104,8 @@ internal static unsafe class JitEntryThunk
 
         Guid version = default;
         ((delegate* unmanaged[Thiscall]<nint**, Guid*, void>)getVersion)(jit, &version);
-        if (version != JitVersion || Volatile.Read(ref table[0]) == 0)
-            throw new InvalidOperationException($"JIT 接口版本不匹配或 compileMethod 为空: {version}");
+        if (version != JitVersion)
+            throw new InvalidOperationException($"JIT 接口版本不匹配: {version}");
 
         return table;
     }
@@ -116,7 +124,7 @@ internal static unsafe class JitEntryThunk
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    private static void Replace(nint* entry, nint target)
+    private static bool TryReplace(nint* entry, nint target, Delegate callback)
     {
         const VIRTUAL_ALLOCATION_TYPE allocation = VIRTUAL_ALLOCATION_TYPE.MEM_RESERVE | VIRTUAL_ALLOCATION_TYPE.MEM_COMMIT;
         var thunk = (byte*)PInvoke.VirtualAlloc(null, ThunkSize, allocation, PAGE_PROTECTION_FLAGS.PAGE_READWRITE);
@@ -124,9 +132,11 @@ internal static unsafe class JitEntryThunk
             throw new Win32Exception(Marshal.GetLastWin32Error());
 
         var installed = false;
+        var added = false;
         try
         {
             WriteJump(thunk, target);
+            added = Callbacks.Add(callback);
 
             if (!PInvoke.VirtualProtect(entry, (nuint)sizeof(nint), PAGE_PROTECTION_FLAGS.PAGE_READWRITE, out var oldProtect))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -144,14 +154,18 @@ internal static unsafe class JitEntryThunk
         }
         finally
         {
-            // 只有发布过的地址可能被其他钩子保存，必须留到进程结束。
+            // 只有发布过的地址及其委托需要保留。竞争失败时不能撤销先前跳转持有的引用。
             if (!installed)
+            {
+                if (added)
+                    Callbacks.Remove(callback);
                 PInvoke.VirtualFree(thunk, 0, VIRTUAL_FREE_TYPE.MEM_RELEASE);
+            }
         }
 
         if (installed)
-            Log.Verbose("已隔离 JIT 入口: {Target:X} -> {Thunk:X}", target, (nint)thunk);
-        else
-            Log.Warning("JIT 入口正在被其他组件改写，跳过隔离");
+            Log.Verbose("已隔离 JIT 入口 {Target:X} -> {Thunk:X}，原委托 {Callback}", target, (nint)thunk, callback.GetType().FullName);
+
+        return installed && Volatile.Read(ref *entry) == (nint)thunk;
     }
 }

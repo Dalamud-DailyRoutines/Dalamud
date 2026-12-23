@@ -83,23 +83,30 @@ public class JitHookInitGateTests
     }
 
     [Fact]
-    public async Task StuckInitializerDoesNotBlockOthersForever()
+    public async Task TimedOutWaitersDoNotRunOrReleaseTheGate()
     {
         var gate = new JitHookInitGate(TimeSpan.FromMilliseconds(50));
         using var release = new ManualResetEventSlim();
         var stuck = gate.RunAsync("stuck", release.Wait, CancellationToken.None);
 
-        // Both waits time out; neither may release the slot still held by the stuck initializer.
-        for (var i = 0; i < 2; i++)
+        var ran = false;
+        try
         {
-            var ran = false;
-            await gate.RunAsync("next", () => ran = true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-            Assert.True(ran);
-            Assert.False(stuck.IsCompleted);
+            for (var i = 0; i < 2; i++)
+            {
+                await Assert.ThrowsAsync<TimeoutException>(() => gate.RunAsync("next", () => ran = true, CancellationToken.None));
+                Assert.False(ran);
+                Assert.False(stuck.IsCompleted);
+            }
+        }
+        finally
+        {
+            release.Set();
+            await stuck;
         }
 
-        release.Set();
-        await stuck;
+        await gate.RunAsync("retry", () => ran = true, CancellationToken.None);
+        Assert.True(ran);
     }
 
     [Fact]

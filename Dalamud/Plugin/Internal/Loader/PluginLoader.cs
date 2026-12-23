@@ -73,7 +73,7 @@ internal class PluginLoader : IDisposable
             throw new InvalidOperationException("Reload cannot be used because IsUnloadable is false");
         }
 
-        this.context.Unload();
+        this.UnloadContext();
         this.context = (ManagedLoadContext)this.contextBuilder.Build();
 
         GC.Collect();
@@ -87,6 +87,7 @@ internal class PluginLoader : IDisposable
     public Assembly LoadDefaultAssembly()
     {
         this.EnsureNotDisposed();
+        ResolveHandlerCleaner.RemoveUnloadedChildren();
         return this.context.LoadAssemblyFromFilePath(this.config.MainAssemblyPath);
     }
 
@@ -113,7 +114,36 @@ internal class PluginLoader : IDisposable
         this.disposed = true;
 
         if (this.context.IsCollectible)
-            this.context.Unload();
+            this.UnloadContext();
+    }
+
+    private void UnloadContext()
+    {
+        var old = this.context;
+        ResolveHandlerCleaner.RemoveFrom(old);
+        try
+        {
+            old.Unload();
+        }
+        catch (Exception original)
+        {
+            // CoreCLR 在通知 Unloading 前清空事件。处理程序抛错会中断卸载，再尝试一次以完成释放。
+            try
+            {
+                old.Unload();
+            }
+            catch (Exception retry)
+            {
+                throw new AggregateException(original, retry);
+            }
+
+            throw;
+        }
+        finally
+        {
+            // Unloading 处理程序可能再次订阅全局事件。仅清理刚才的上下文，不能波及新实例。
+            ResolveHandlerCleaner.RemoveFrom(old);
+        }
     }
 
     private static AssemblyLoadContextBuilder CreateLoadContextBuilder(LoaderConfig config)
