@@ -467,10 +467,14 @@ internal class LocalPlugin : IAsyncDisposable
             if (ex is not InvalidPluginOperationException)
             {
                 this.State = PluginState.LoadError;
+                var failedAssembly = this.Assembly;
 
                 // Immediately clean up whatever the failed load attempt left behind. This guarantees that a
                 // plugin in the LoadError state holds no resources and may be loaded again.
                 await this.ClearAndDisposeAllResources(PluginLoaderDisposalMode.ImmediateDispose);
+
+                if (failedAssembly != null)
+                    ResolveHandlerCleaner.RemoveFrom(failedAssembly);
             }
 
             // If a precondition fails, don't record it as an error, as it isn't really.

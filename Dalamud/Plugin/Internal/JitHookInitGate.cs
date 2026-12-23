@@ -76,7 +76,11 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             this.RunAsync
             (
                 assembly.GetName().Name ?? "???",
-                () => RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle),
+                () =>
+                {
+                    JitEntryThunk.Insert();
+                    RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+                },
                 cancellationToken
             ) :
             Task.CompletedTask;
