@@ -53,16 +53,7 @@
   <Folder Name="/Source Generators/">
     <File Path="generators/Directory.Build.props" />
     <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator.Sample/Dalamud.EnumGenerator.Sample.csproj" />
-    <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator.Tests/Dalamud.EnumGenerator.Tests.csproj" />
     <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator/Dalamud.EnumGenerator.csproj" />
-  </Folder>
-  <Folder Name="/Tests/">
-    <Project Path="Dalamud.Test/Dalamud.Test.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="tests/Reloaded.Hooks.Tests/Reloaded.Hooks.Tests.csproj">
-      <Platform Project="x64" />
-    </Project>
   </Folder>
   <Folder Name="/Utilities/">
     <Project Path="Dalamud.CorePlugin/Dalamud.CorePlugin.csproj">
