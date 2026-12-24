@@ -468,6 +468,10 @@ internal class LocalPlugin : IAsyncDisposable
             {
                 this.State = PluginState.LoadError;
 
+                // 下面的清理要等到下一帧，因此先隔离遗留的解析回调，避免游戏卡顿期间影响其他插件。
+                if (this.loader != null)
+                    StaleResolveHandlers.Isolate(this.loader.LoadContext);
+
                 // Immediately clean up whatever the failed load attempt left behind. This guarantees that a
                 // plugin in the LoadError state holds no resources and may be loaded again.
                 await this.ClearAndDisposeAllResources(PluginLoaderDisposalMode.ImmediateDispose);
