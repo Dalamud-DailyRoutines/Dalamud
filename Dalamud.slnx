@@ -22,6 +22,8 @@
     <Project Path="lib/FFXIVClientStructs/FFXIVClientStructs/FFXIVClientStructs.csproj" />
     <Project Path="lib/FFXIVClientStructs/InteropGenerator.Runtime/InteropGenerator.Runtime.csproj" />
     <Project Path="lib/FFXIVClientStructs/InteropGenerator/InteropGenerator.csproj" />
+    <Project Path="lib/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion.Generators/FFXIVClientStructs.Expansion.Generators.csproj" />
+    <Project Path="lib/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion.csproj" />
     <Project Path="lib/Reloaded.Hooks/source/Reloaded.Hooks/Reloaded.Hooks.csproj" />
   </Folder>
   <Folder Name="/Dependencies/imgui/">

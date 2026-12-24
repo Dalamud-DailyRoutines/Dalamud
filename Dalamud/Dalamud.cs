@@ -292,11 +292,17 @@ internal sealed class Dalamud : IServiceType
     {
         using (Timings.Start("CS Resolver Init"))
         {
+            var searchBase = Service<TargetSigScanner>.Get().SearchBase;
+
             // the resolver tracks version as a field in the json
             InteropGenerator.Runtime.Resolver.GetInstance.Setup
-                (Service<TargetSigScanner>.Get().SearchBase, $"{this.StartInfo.GameVersion}", new FileInfo(Path.Combine(cacheDir.FullName, "cs.json")));
+                (searchBase, $"{this.StartInfo.GameVersion}", new FileInfo(Path.Combine(cacheDir.FullName, "cs.json")));
             FFXIVClientStructs.Interop.Generated.Addresses.Register();
             InteropGenerator.Runtime.Resolver.GetInstance.Resolve();
+
+            FFXIVClientStructs.Expansion.ExpansionInterop.Init(searchBase, out var unresolved);
+            if (unresolved.Count > 0)
+                Log.Error("FFXIVClientStructs.Expansion 未能解析的地址: {Addresses}", string.Join(", ", unresolved));
         }
     }
 }

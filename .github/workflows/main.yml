@@ -31,6 +31,16 @@ jobs:
             throw "Release builds must run on refs/heads/master (got '$env:GITHUB_REF')."
           }
 
+      - name: Configure Forgejo Access
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          if ($env:CF_ACCESS_CLIENT_ID -and $env:CF_ACCESS_CLIENT_SECRET) {
+            git config --global --add http.https://git.atmoomen.top/.extraHeader "CF-Access-Client-Id: $env:CF_ACCESS_CLIENT_ID"
+            git config --global --add http.https://git.atmoomen.top/.extraHeader "CF-Access-Client-Secret: $env:CF_ACCESS_CLIENT_SECRET"
+          }
+
       - name: Checkout Dalamud
         uses: actions/checkout@v5
         with:
