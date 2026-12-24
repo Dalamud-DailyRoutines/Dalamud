@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -20,6 +21,11 @@ namespace Dalamud.Plugin.Internal;
 internal sealed class JitHookInitGate(TimeSpan waitTimeout)
 {
     private static readonly ModuleLog Log = ModuleLog.Create<JitHookInitGate>();
+
+    // 加固工具写入 JIT 入口的存根以模块地址识别自己的方法。程序集被回收后，新模块可能复用同一地址，
+    // 旧存根就会误认并调用已失效的委托，导致进程崩溃。存根无法安全移除，因此保留这些程序集到进程退出。
+    // 只覆盖经过闸门的主程序集，插件自行加载的子模块不在此列。
+    private static readonly HashSet<Assembly> HookOwners = [];
 
     private readonly SemaphoreSlim semaphore = new(1, 1);
 
@@ -76,7 +82,7 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
             this.RunAsync
             (
                 assembly.GetName().Name ?? "???",
-                () => RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle),
+                () => RunModuleConstructor(assembly),
                 cancellationToken
             ) :
             Task.CompletedTask;
@@ -109,6 +115,29 @@ internal sealed class JitHookInitGate(TimeSpan waitTimeout)
         {
             if (entered)
                 this.semaphore.Release();
+        }
+    }
+
+    private static void RunModuleConstructor(Assembly assembly)
+    {
+        // Harmony 可能由任意插件在任意时刻启用，因此每次初始化前都要检查。
+        JitEntryThunk.Isolate();
+
+        var entry = JitEntryThunk.Entry;
+        try
+        {
+            RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
+        }
+        finally
+        {
+            // 初始化也可能在改写入口之后才失败。无法确定是谁改写时，宁可多保留一个程序集。
+            if (entry == 0 || JitEntryThunk.Entry != entry)
+            {
+                lock (HookOwners)
+                    HookOwners.Add(assembly);
+
+                Log.Verbose("JIT 入口可能引用 {Name}，保留到进程退出", assembly.GetName().Name ?? "???");
+            }
         }
     }
 }
