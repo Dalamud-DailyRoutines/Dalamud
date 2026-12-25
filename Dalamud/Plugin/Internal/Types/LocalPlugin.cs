@@ -34,6 +34,8 @@ internal class LocalPlugin : IAsyncDisposable
 
     private static readonly ModuleLog Log = ModuleLog.Create<LocalPlugin>();
 
+    private static readonly Version UnknownVersion = new(0, 0, 0, 0);
+
     private readonly FileInfo manifestFile;
     private readonly FileInfo disabledFile;
     private readonly FileInfo testingFile;
@@ -66,6 +68,9 @@ internal class LocalPlugin : IAsyncDisposable
         // 虽然这里是有条件使用的，但我们需要无论如何都设置初始值。
         this.manifestFile = LocalPluginManifest.GetManifestFile(this.DllFile);
         this.manifest     = manifest;
+
+        if (this.manifest.AssemblyVersion == null)
+            Log.Warning("插件 {InternalName} 的清单缺少 AssemblyVersion，版本将显示为 {Version}: {ManifestPath}", this.manifest.InternalName, UnknownVersion, this.manifestFile.FullName);
 
         this.state = PluginState.Unloaded;
 
@@ -242,9 +247,9 @@ internal class LocalPlugin : IAsyncDisposable
         !this.IsBanned && !this.IsOutdated && !(!this.IsDev && this.State is PluginState.UnloadError or PluginState.LoadError) && this.CheckPolicy();
 
     /// <summary>
-    /// 获取此插件的有效版本。
+    /// 获取此插件的有效版本。清单未提供版本号时（常见于手写清单的本地插件）为 0.0.0.0。
     /// </summary>
-    public Version EffectiveVersion => this.manifest.AssemblyVersion;
+    public Version EffectiveVersion => this.manifest.AssemblyVersion ?? UnknownVersion;
 
     /// <summary>
     /// 获取此插件的有效工作插件 ID。
