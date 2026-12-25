@@ -43,8 +43,8 @@ internal partial class PluginInstallerWindow
         if (drawDivider)
             drawList.AddRectFilled(start, start + new Vector2(width, 1f), InstallerTheme.U32(InstallerTheme.Divider));
 
-        start.Y += 12f * scale;
-        var iconSize = 36f * scale;
+        start.Y += InstallerTheme.ByDensity(14f, 8f) * scale;
+        var iconSize = InstallerTheme.ByDensity(38f, 32f) * scale;
         var textLeft = iconSize + (14f * scale);
         var iconMax = start + new Vector2(iconSize);
         if (ImGui.IsRectVisible(start, iconMax))
@@ -88,7 +88,7 @@ internal partial class PluginInstallerWindow
         ImGui.TextColored(InstallerTheme.TextSecondary, entry.Text?.Trim() ?? string.Empty);
         ImGui.PopTextWrapPos();
 
-        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (12f * scale);
+        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (InstallerTheme.ByDensity(14f, 8f) * scale);
         ImGui.SetCursorScreenPos(new Vector2(start.X, bottom));
         ImGui.Dummy(Vector2.Zero);
     }

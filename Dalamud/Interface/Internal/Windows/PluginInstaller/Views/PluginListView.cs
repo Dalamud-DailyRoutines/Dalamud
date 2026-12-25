@@ -17,9 +17,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginListView
 {
-    private const float BaseRowHeight = 58f;
-    private const float BaseGroupHeaderHeight = 34f;
-    private const float BaseIconSize = 42f;
     private const float RowPaddingX = 10f;
     private const float ItemGap = 4f;
 
@@ -37,6 +34,8 @@ internal sealed class PluginListView
 
     private DisplayEntry[] displayEntries = [];
     private float[] entryOffsets = [0f];
+    private float rowHeight;
+    private float groupHeaderHeight;
     private IReadOnlyList<PluginRowDto>? lastRows;
     private IReadOnlyList<RepoGroupDto>? lastRepoGroups;
     private IReadOnlyList<RepoStatusDto>? lastRepos;
@@ -112,14 +111,14 @@ internal sealed class PluginListView
         string? clickedPluginKey = null;
 
         // 前后各多绘制一项，使键盘与手柄导航可以移动到视口外的下一行
-        var first = Math.Max(0, this.FindEntryAt((viewTop - origin.Y) / scale) - 1);
+        var first = Math.Max(0, this.FindEntryAt(viewTop - origin.Y) - 1);
         for (var i = first; i < this.displayEntries.Length; i++)
         {
-            var top = MathF.Round(origin.Y + (this.entryOffsets[i] * scale));
-            if (top > viewBottom + (BaseRowHeight * scale))
+            var top = MathF.Round(origin.Y + this.entryOffsets[i]);
+            if (top > viewBottom + this.rowHeight)
                 break;
 
-            var bottom = MathF.Round(origin.Y + (this.entryOffsets[i + 1] * scale));
+            var bottom = MathF.Round(origin.Y + this.entryOffsets[i + 1]);
             var min = new Vector2(origin.X, top);
             var max = new Vector2(origin.X + width, bottom);
             var entry = this.displayEntries[i];
@@ -137,7 +136,7 @@ internal sealed class PluginListView
                 clickedPluginKey = row.PluginKey;
         }
 
-        ImGui.SetCursorScreenPos(origin + new Vector2(0f, this.entryOffsets[^1] * scale));
+        ImGui.SetCursorScreenPos(origin + new Vector2(0f, this.entryOffsets[^1]));
         ImGui.Dummy(new Vector2(1f, 8f * scale));
 
         // 须在提交总高度之后设置，否则会被上一帧的 ScrollMaxY 截断
@@ -226,7 +225,11 @@ internal sealed class PluginListView
 
     private void EnsureDisplayEntries(IReadOnlyList<PluginRowDto> rows, IReadOnlyList<RepoGroupDto>? repoGroups)
     {
+        var newRowHeight = InstallerTheme.RowHeight;
+        var newGroupHeaderHeight = MathF.Round(MathF.Max(InstallerTheme.ControlHeight, InstallerTheme.ByDensity(36f, 28f) * InstallerTheme.Scale));
         if (ReferenceEquals(this.lastRows, rows) &&
+            this.rowHeight == newRowHeight &&
+            this.groupHeaderHeight == newGroupHeaderHeight &&
             ReferenceEquals(this.lastRepoGroups, repoGroups) &&
             this.lastGroupByRepo == (repoGroups != null) &&
             this.lastCollapsedVersion == this.collapsedVersion)
@@ -234,6 +237,8 @@ internal sealed class PluginListView
             return;
         }
 
+        this.rowHeight = newRowHeight;
+        this.groupHeaderHeight = newGroupHeaderHeight;
         this.lastRows = rows;
         this.lastRepoGroups = repoGroups;
         this.lastGroupByRepo = repoGroups != null;
@@ -263,7 +268,7 @@ internal sealed class PluginListView
         this.displayEntries = [.. entries];
         this.entryOffsets = new float[entries.Count + 1];
         for (var i = 0; i < entries.Count; i++)
-            this.entryOffsets[i + 1] = this.entryOffsets[i] + (entries[i].IsGroupHeader ? BaseGroupHeaderHeight : BaseRowHeight);
+            this.entryOffsets[i + 1] = this.entryOffsets[i] + (entries[i].IsGroupHeader ? this.groupHeaderHeight : this.rowHeight);
     }
 
     private void EnsureRepoStatuses(IReadOnlyList<RepoStatusDto> repos)
@@ -331,11 +336,11 @@ internal sealed class PluginListView
         InstallerWidgets.DrawIcon(
             drawList,
             isCollapsed ? FontAwesomeIcon.ChevronRight : FontAwesomeIcon.ChevronDown,
-            new Vector2(min.X + (17f * scale), centerY),
+            new Vector2(min.X + (10f * scale) + (7f * InstallerTheme.GlyphScale), centerY),
             isHovered ? InstallerTheme.Text : InstallerTheme.TextMuted,
             0.65f);
 
-        var x = min.X + (32f * scale);
+        var x = min.X + (10f * scale) + (22f * InstallerTheme.GlyphScale);
         var swatch = 8f * scale;
         var swatchMin = new Vector2(x, centerY - (swatch * 0.5f));
         drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(InstallerTheme.GetRepoColor(group.RepoUrl)), 2f * scale);
@@ -346,7 +351,7 @@ internal sealed class PluginListView
         var isPinned = status?.PinMode == RepoPinMode.Top;
         var reserved = ImGui.CalcTextSize(countText).X +
                        (updateText == null ? 0f : ImGui.CalcTextSize(updateText).X + (10f * scale)) +
-                       (isPinned ? 18f * scale : 0f) +
+                       (isPinned ? 18f * InstallerTheme.GlyphScale : 0f) +
                        (26f * scale);
         var name = InstallerText.Fit(
             string.IsNullOrEmpty(group.DisplayName) ? PluginInstallerFormatting.FormatRepoDisplayName(group.RepoUrl) : group.DisplayName,
@@ -356,8 +361,8 @@ internal sealed class PluginListView
 
         if (isPinned)
         {
-            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Thumbtack, new Vector2(x + (5f * scale), centerY), InstallerTheme.TextMuted, 0.7f);
-            x += 18f * scale;
+            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Thumbtack, new Vector2(x + (5f * InstallerTheme.GlyphScale), centerY), InstallerTheme.TextMuted, 0.7f);
+            x += 18f * InstallerTheme.GlyphScale;
         }
 
         drawList.AddText(new Vector2(x, textY), InstallerTheme.U32(InstallerTheme.TextMuted), countText);
@@ -424,7 +429,7 @@ internal sealed class PluginListView
                 this.actions.DrawMenuItems(row, isBusy);
         }
 
-        var iconSize = BaseIconSize * scale;
+        var iconSize = InstallerTheme.ByDensity(44f, 34f) * scale;
         var iconMin = new Vector2(min.X + (RowPaddingX * scale), MathF.Round(min.Y + ((max.Y - min.Y - iconSize) * 0.5f)));
         this.DrawRowIcon(row, iconMin, iconSize, drawList);
         this.DrawRowText(
@@ -507,7 +512,7 @@ internal sealed class PluginListView
         if (badgeWidth > maxWidth * 0.5f)
             badgeWidth = 0f;
 
-        var glyphWidth = (row.IsPinned ? 16f * scale : 0f) + (row.IsFavorite ? 18f * scale : 0f);
+        var glyphWidth = (row.IsPinned ? 16f * InstallerTheme.GlyphScale : 0f) + (row.IsFavorite ? 18f * InstallerTheme.GlyphScale : 0f);
         var name = InstallerText.Fit(row.DisplayName, maxWidth - badgeWidth - glyphWidth);
         var nameColor = row.IsInstalled && !row.IsWantedByProfile ? InstallerTheme.TextSecondary : InstallerTheme.Text;
         drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(nameColor), name.Text ?? string.Empty);
@@ -516,14 +521,14 @@ internal sealed class PluginListView
         var glyphY = line1Y + (lineHeight * 0.5f);
         if (row.IsFavorite)
         {
-            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Star, new Vector2(x + (6f * scale), glyphY), InstallerTheme.Warning, 0.72f);
-            x += 18f * scale;
+            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Star, new Vector2(x + (6f * InstallerTheme.GlyphScale), glyphY), InstallerTheme.Warning, 0.72f);
+            x += 18f * InstallerTheme.GlyphScale;
         }
 
         if (row.IsPinned)
         {
-            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Thumbtack, new Vector2(x + (4f * scale), glyphY), InstallerTheme.TextMuted, 0.72f);
-            x += 16f * scale;
+            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Thumbtack, new Vector2(x + (4f * InstallerTheme.GlyphScale), glyphY), InstallerTheme.TextMuted, 0.72f);
+            x += 16f * InstallerTheme.GlyphScale;
         }
 
         if (badge.Label != null && badgeWidth > 0f)
@@ -574,7 +579,7 @@ internal sealed class PluginListView
         }
 
         // 空间不足时只保留新版本号
-        var arrowWidth = 20f * scale;
+        var arrowWidth = 20f * InstallerTheme.GlyphScale;
         var nextWidth = ImGui.CalcTextSize(row.AvailableUpdateVersion).X;
         if (x + currentWidth + arrowWidth + nextWidth <= right)
         {
