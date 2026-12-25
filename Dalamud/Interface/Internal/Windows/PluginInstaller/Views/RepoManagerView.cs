@@ -16,7 +16,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 internal sealed class RepoManagerView : IDisposable
 {
     private const double ActiveRefreshIntervalSeconds = 0.25;
-    private const float BaseRowHeight = 58f;
     private const string EditModalId = "编辑仓库链接###XlRepoEditModal";
     private const string RemoveModalId = "删除仓库###XlRepoRemoveModal";
 
@@ -303,7 +302,7 @@ internal sealed class RepoManagerView : IDisposable
         var scale = InstallerTheme.Scale;
         var drawList = ImGui.GetWindowDrawList();
         var min = ImGui.GetCursorScreenPos();
-        var size = new Vector2(ImGui.GetContentRegionAvail().X, BaseRowHeight * scale);
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, InstallerTheme.RowHeight);
         var max = min + size;
         var centerY = MathF.Round(min.Y + (size.Y * 0.5f));
         var controlY = centerY - (InstallerTheme.ControlHeight * 0.5f);
@@ -379,10 +378,10 @@ internal sealed class RepoManagerView : IDisposable
             InstallerWidgets.DrawIcon(
                 drawList,
                 repo.IsPinnedTop ? FontAwesomeIcon.Thumbtack : FontAwesomeIcon.ArrowDown,
-                new Vector2(x + (4f * scale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
+                new Vector2(x + (4f * InstallerTheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
                 InstallerTheme.TextMuted,
                 0.72f);
-            x += 16f * scale;
+            x += 16f * InstallerTheme.GlyphScale;
         }
 
         if (repo.UpdatablePluginCount > 0)

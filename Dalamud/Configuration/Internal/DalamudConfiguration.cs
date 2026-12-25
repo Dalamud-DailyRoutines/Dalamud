@@ -94,6 +94,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool PluginInstallerSidebarExpanded { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the plugin installer uses its compact layout.
+    /// </summary>
+    public bool PluginInstallerCompact { get; set; }
+
+    /// <summary>
     /// Gets or sets a list of muted words.
     /// </summary>
     public List<string>? BadWords { get; set; }

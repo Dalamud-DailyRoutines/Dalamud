@@ -264,7 +264,7 @@ internal sealed class ProfileManagerWidget : IDisposable
     private void DrawPresetList(PresetOverviewDto overview)
     {
         var scale = InstallerTheme.Scale;
-        var height = 50f * scale;
+        var height = MathF.Max(InstallerTheme.ByDensity(52f, 42f) * scale, (ImGui.GetTextLineHeight() * 2f) + (8f * scale));
         var drawList = ImGui.GetWindowDrawList();
         using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, ImGuiHelpers.ScaledVector2(0f, 2f));
 
@@ -293,7 +293,7 @@ internal sealed class ProfileManagerWidget : IDisposable
             var centerY = min.Y + (height * 0.5f);
             var line1Y = MathF.Round(centerY - ImGui.GetTextLineHeight() - scale);
             var line2Y = MathF.Round(centerY + (2f * scale));
-            var autoWidth = preset.AutoApplyForCharacters ? 20f * scale : 0f;
+            var autoWidth = preset.AutoApplyForCharacters ? 22f * InstallerTheme.GlyphScale : 0f;
             var name = InstallerText.Fit(preset.Name, textRight - x - autoWidth);
             drawList.AddText(new Vector2(x, line1Y), InstallerTheme.U32(InstallerTheme.Text), name.Text ?? string.Empty);
             if (preset.AutoApplyForCharacters)
@@ -301,7 +301,7 @@ internal sealed class ProfileManagerWidget : IDisposable
                 InstallerWidgets.DrawIcon(
                     drawList,
                     FontAwesomeIcon.UserCheck,
-                    new Vector2(x + name.Width + (14f * scale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
+                    new Vector2(x + name.Width + (14f * InstallerTheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
                     InstallerTheme.TextMuted,
                     0.72f);
             }
@@ -553,7 +553,7 @@ internal sealed class ProfileManagerWidget : IDisposable
         var targetX = width - (70f * scale);
         var stateX = targetX - (76f * scale);
         var nameX = InstallerTheme.ControlHeight + (10f * scale);
-        var rowHeight = 34f * scale;
+        var rowHeight = MathF.Max(InstallerTheme.ByDensity(36f, 28f) * scale, InstallerTheme.ControlHeight);
         var drawList = ImGui.GetWindowDrawList();
 
         var header = ImGui.GetCursorScreenPos();

@@ -12,10 +12,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 /// </summary>
 internal static class InstallerTheme
 {
-    /// <summary>
-    /// 控件基准高度（未缩放）。
-    /// </summary>
-    public const float BaseControlHeight = 26f;
+    private const float BaseFontSize = 16f;
 
     /// <summary>
     /// Gets 主要文本颜色：名称、标题。
@@ -113,14 +110,30 @@ internal static class InstallerTheme
     public static Vector4 Divider => Text with { W = 0.09f };
 
     /// <summary>
+    /// Gets a value indicating whether 使用紧凑布局。
+    /// </summary>
+    public static bool IsCompact { get; private set; }
+
+    /// <summary>
     /// Gets 当前全局缩放。
     /// </summary>
     public static float Scale => ImGuiHelpers.GlobalScale;
 
     /// <summary>
-    /// Gets 控件高度（像素），不小于主题自身的框高。
+    /// Gets 图标及其占位的缩放。图标随字号变化，用户字体大于基准字号时占位须同步放大，否则会与文字重叠。
     /// </summary>
-    public static float ControlHeight => MathF.Max(ImGui.GetFrameHeight(), BaseControlHeight * Scale);
+    public static float GlyphScale => MathF.Max(Scale, ImGui.GetFontSize() / BaseFontSize);
+
+    /// <summary>
+    /// Gets 控件高度（像素），随布局密度与用户字号变化。
+    /// </summary>
+    public static float ControlHeight => MathF.Max(ImGui.GetFontSize() + (ByDensity(10f, 4f) * Scale), ByDensity(28f, 24f) * Scale);
+
+    /// <summary>
+    /// Gets 双行列表项的高度（像素）。用户字体可能大于基准字号，因此须容得下两行文本。
+    /// </summary>
+    public static float RowHeight =>
+        MathF.Round(MathF.Max(ByDensity(62f, 46f) * Scale, (ImGui.GetTextLineHeight() * 2f) + (ByDensity(18f, 8f) * Scale)));
 
     /// <summary>
     /// Gets 控件圆角（像素），沿用用户主题。
@@ -130,8 +143,11 @@ internal static class InstallerTheme
     /// <summary>
     /// 依据当前 ImGui 主题重新计算颜色令牌；每帧绘制窗口内容前调用一次。
     /// </summary>
-    public static void Refresh()
+    /// <param name="isCompact">是否使用紧凑布局。</param>
+    public static void Refresh(bool isCompact)
     {
+        IsCompact = isCompact;
+
         var text = GetStyleColor(ImGuiCol.Text) with { W = 1f };
         var isDark = Luminance(text) >= 0.5f;
         var accent = ImGuiColors.TankBlue with { W = 1f };
@@ -152,6 +168,14 @@ internal static class InstallerTheme
         Popup = GetStyleColor(ImGuiCol.PopupBg) with { W = 0.98f };
         Sunken = new Vector4(0f, 0f, 0f, isDark ? 0.22f : 0.05f);
     }
+
+    /// <summary>
+    /// 按当前布局密度选取尺寸。
+    /// </summary>
+    /// <param name="comfortable">宽松布局的取值。</param>
+    /// <param name="compact">紧凑布局的取值。</param>
+    /// <returns>当前布局的取值。</returns>
+    public static float ByDensity(float comfortable, float compact) => IsCompact ? compact : comfortable;
 
     /// <summary>
     /// 按仓库地址生成稳定的识别色；同一仓库在每次启动后保持一致。

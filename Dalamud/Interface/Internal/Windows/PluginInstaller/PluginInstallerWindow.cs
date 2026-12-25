@@ -33,7 +33,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private const float MinDetailWidth = 340f;
     private const float MinUtilityContentWidth = 640f;
     private const float DefaultWindowHeight = 640f;
-    private const float MinWindowHeight = 510f;
+    private const float MinWindowHeight = 560f;
+    private const float MinCompactLayoutHeight = 500f;
 
     private enum WindowWidthMode
     {
@@ -122,7 +123,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         this.SizeCondition = ImGuiCond.FirstUseEver;
         this.SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(MinCompactWidth, MinWindowHeight),
+            MinimumSize = new Vector2(MinCompactWidth, MinCompactLayoutHeight),
         };
 
         this.backend = new PluginInstallerBackend(configuration);
@@ -262,7 +263,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         this.SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(MathF.Min(modeMinWidth, maxViewportW), MinWindowHeight),
+            MinimumSize = new Vector2(MathF.Min(modeMinWidth, maxViewportW), this.configuration.PluginInstallerCompact ? MinCompactLayoutHeight : MinWindowHeight),
         };
 
         if (this.hasInitializedWindowMode && desiredMode != this.lastWindowMode)
@@ -319,7 +320,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         this.UpdateFailedRepos(result.Repos);
 
-        InstallerTheme.Refresh();
+        InstallerTheme.Refresh(this.configuration.PluginInstallerCompact);
 
         // 主题的浮层底色可能半透明，菜单与弹窗盖在列表上时须保证可读
         using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, InstallerTheme.Popup);
@@ -599,9 +600,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         // 展开侧栏须为内容保留可用宽度，否则退回图标条并以浮层展示导航
         var logicalWidth = (max.X - min.X) / scale;
+        var expandedSidebarWidth = this.sidebarView.MeasureExpandedWidth(result);
         var requiredContentWidth = showDetail ? MinListWidth + MinDetailWidth : this.IsPluginListPage() ? MinPinnedListWidth : MinUtilityContentWidth;
-        var sidebarHasRoom = logicalWidth - SidebarView.ExpandedWidth >= requiredContentWidth;
-        var sidebarWidth = (this.sidebarView.IsExpanded(sidebarHasRoom) ? SidebarView.ExpandedWidth : SidebarView.CollapsedWidth) * scale;
+        var sidebarHasRoom = logicalWidth - (expandedSidebarWidth / scale) >= requiredContentWidth;
+        var sidebarWidth = this.sidebarView.IsExpanded(sidebarHasRoom) ? expandedSidebarWidth : SidebarView.CollapsedWidth * scale;
 
         var contentLeft = min.X + sidebarWidth;
         var contentWidth = max.X - contentLeft;

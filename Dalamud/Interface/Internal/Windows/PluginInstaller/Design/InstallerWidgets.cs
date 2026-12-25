@@ -66,6 +66,11 @@ internal readonly record struct NoticeAction(string? Label, bool Enabled = true)
 /// </summary>
 internal static class InstallerWidgets
 {
+    private const float NavIconCenter = 17f;
+    private const float NavTextLeft = 33f;
+    private const float NavPaddingRight = 9f;
+    private const float NavTrailingGap = 6f;
+
     private const float ToggleBaseWidth = 34f;
     private const float ToggleBaseHeight = 18f;
     private const float ToggleAnimationSeconds = 0.12f;
@@ -326,7 +331,7 @@ internal static class InstallerWidgets
 
         var padX = 10f * scale;
         var padY = 3f * scale;
-        var textX = padX + (22f * scale);
+        var textX = padX + (22f * InstallerTheme.GlyphScale);
         var inlineWidth = width - textX - actionsWidth - padX;
 
         // 空间不足时操作换到文本下方，避免文本被挤成窄列
@@ -338,7 +343,7 @@ internal static class InstallerWidgets
 
         var drawList = ImGui.GetWindowDrawList();
         drawList.AddRectFilled(start, start + new Vector2(width, height), InstallerTheme.U32(color with { W = 0.11f }), InstallerTheme.Rounding);
-        DrawIcon(drawList, icon, start + new Vector2(padX + (7f * scale), padY + (controlHeight * 0.5f)), color);
+        DrawIcon(drawList, icon, start + new Vector2(padX + (7f * InstallerTheme.GlyphScale), padY + (controlHeight * 0.5f)), color);
 
         ImGui.SetCursorScreenPos(start + new Vector2(textX, padY + ((textRowHeight - textHeight) * 0.5f)));
         using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Text))
@@ -425,6 +430,20 @@ internal static class InstallerWidgets
     }
 
     /// <summary>
+    /// 计算完整显示一个展开的导航项所需的宽度。
+    /// </summary>
+    /// <param name="label">名称。</param>
+    /// <param name="trailing">右侧文字；可为空。</param>
+    /// <returns>宽度（像素）。</returns>
+    public static float GetNavItemWidth(string label, string? trailing)
+    {
+        var width = ImGui.CalcTextSize(label).X + (NavTextLeft * InstallerTheme.GlyphScale) + (NavPaddingRight * InstallerTheme.Scale);
+        if (!string.IsNullOrEmpty(trailing))
+            width += ImGui.CalcTextSize(trailing).X + (NavTrailingGap * InstallerTheme.Scale);
+        return MathF.Ceiling(width);
+    }
+
+    /// <summary>
     /// 绘制侧栏导航项。
     /// </summary>
     /// <param name="id">控件标识。</param>
@@ -459,29 +478,30 @@ internal static class InstallerWidgets
         var drawList = ImGui.GetWindowDrawList();
         var centerY = min.Y + (size.Y * 0.5f);
         var textY = centerY - (ImGui.GetTextLineHeight() * 0.5f);
-        var iconX = compact ? min.X + (size.X * 0.5f) : min.X + (17f * scale);
+        var iconX = compact ? min.X + (size.X * 0.5f) : min.X + (NavIconCenter * InstallerTheme.GlyphScale);
         var iconColor = selected ? InstallerTheme.AccentText : compact ? InstallerTheme.TextSecondary : InstallerTheme.TextMuted;
         DrawIcon(drawList, icon, new Vector2(iconX, centerY), iconColor, compact ? 0.95f : 0.86f);
 
         if (compact)
         {
             // 收起时用圆点保留“有更新 / 有失败”这类需要处理的信号
+            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, (size.X * 0.5f) - (4f * scale));
             if (trailingColor is { } signal && !string.IsNullOrEmpty(trailing))
-                drawList.AddCircleFilled(new Vector2(iconX + (9f * scale), centerY - (7f * scale)), 3.5f * scale, InstallerTheme.U32(signal), 16);
+                drawList.AddCircleFilled(new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)), 3.5f * scale, InstallerTheme.U32(signal), 16);
 
             Tooltip(string.IsNullOrEmpty(trailing) ? label : $"{label}  {trailing}");
             return clicked;
         }
 
-        var right = min.X + size.X - (9f * scale);
+        var right = min.X + size.X - (NavPaddingRight * scale);
         if (!string.IsNullOrEmpty(trailing))
         {
             right -= ImGui.CalcTextSize(trailing).X;
             drawList.AddText(new Vector2(right, textY), InstallerTheme.U32(trailingColor ?? InstallerTheme.TextMuted), trailing);
-            right -= 6f * scale;
+            right -= NavTrailingGap * scale;
         }
 
-        var textX = min.X + (33f * scale);
+        var textX = min.X + (NavTextLeft * InstallerTheme.GlyphScale);
         var fitted = InstallerText.Fit(label, right - textX);
         var color = emphasized ? InstallerTheme.AccentText : selected ? InstallerTheme.Text : InstallerTheme.TextSecondary;
         if (fitted.Text != null)

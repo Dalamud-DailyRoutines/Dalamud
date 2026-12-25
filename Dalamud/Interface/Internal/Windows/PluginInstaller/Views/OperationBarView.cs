@@ -131,8 +131,8 @@ internal sealed class OperationBarView
         var (icon, color) = current == null
             ? (FontAwesomeIcon.ExclamationTriangle, InstallerTheme.Error)
             : (FontAwesomeIcon.Download, InstallerTheme.AccentText);
-        InstallerWidgets.DrawIcon(drawList, icon, new Vector2(x + (7f * scale), centerY), color);
-        x += 24f * scale;
+        InstallerWidgets.DrawIcon(drawList, icon, new Vector2(x + (7f * InstallerTheme.GlyphScale), centerY), color);
+        x += 24f * InstallerTheme.GlyphScale;
 
         void Append(string text, Vector4 textColor, float maxWidth)
         {
