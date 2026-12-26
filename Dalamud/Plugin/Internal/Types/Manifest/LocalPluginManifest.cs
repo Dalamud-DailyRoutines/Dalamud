@@ -28,7 +28,13 @@ internal record LocalPluginManifest : PluginManifest, ILocalPluginManifest
     public bool ScheduledForDeletion { get; set; }
 
     /// <inheritdoc/>
-    public string InstalledFromUrl { get; set; } = string.Empty;
+    public string InstalledFromUrl
+    {
+        get;
+
+        // An explicit null in the manifest file would otherwise bypass the default.
+        set => field = value ?? string.Empty;
+    } = string.Empty;
 
     /// <inheritdoc/>
     public Guid WorkingPluginId { get; set; } = Guid.Empty;

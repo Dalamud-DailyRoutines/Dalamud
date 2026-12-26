@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 
+using Dalamud.Logging.Internal;
 using Dalamud.Utility;
 
 using Newtonsoft.Json;
@@ -13,6 +14,8 @@ namespace Dalamud.Plugin.Internal.Profiles;
 /// </summary>
 public abstract class ProfileModel
 {
+    private static readonly ModuleLog Log = ModuleLog.Create<ProfileModel>();
+
     /// <summary>
     /// Gets or sets the ID of the profile.
     /// </summary>
@@ -29,16 +32,26 @@ public abstract class ProfileModel
     /// Deserialize a profile into a model.
     /// </summary>
     /// <param name="model">The string to decompress.</param>
-    /// <returns>The parsed model.</returns>
-    /// <exception cref="ArgumentException">Thrown when the parsed string is not a valid profile.</exception>
-    public static ProfileModel? Deserialize(string model)
+    /// <returns>The parsed model, or <see langword="null"/> if the share string is invalid.</returns>
+    public static ProfileModel? Deserialize(string? model)
     {
-        var json = Util.DecompressString(Convert.FromBase64String(model[3..]));
+        if (string.IsNullOrWhiteSpace(model))
+            return null;
 
-        if (model.StartsWith(ProfileModelV1.SerializedPrefix))
+        var trimmed = model.Trim();
+        if (trimmed.Length <= 3 || !trimmed.StartsWith(ProfileModelV1.SerializedPrefix, StringComparison.Ordinal))
+            return null;
+
+        try
+        {
+            var json = Util.DecompressString(Convert.FromBase64String(trimmed[3..]));
             return JsonConvert.DeserializeObject<ProfileModelV1>(json);
-
-        throw new ArgumentException("Was not a compressed profile.");
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Failed to deserialize profile share string");
+            return null;
+        }
     }
 
     /// <summary>
@@ -71,7 +84,7 @@ public abstract class ProfileModel
         protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
         {
             var property = base.CreateProperty(member, memberSerialization);
-            if (this.ignoreProps.Contains(property.PropertyName))
+            if (this.ignoreProps.Contains(member.Name))
             {
                 property.ShouldSerialize = _ => false;
             }

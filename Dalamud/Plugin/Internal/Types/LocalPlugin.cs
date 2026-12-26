@@ -34,6 +34,8 @@ internal class LocalPlugin : IAsyncDisposable
 
     private static readonly ModuleLog Log = ModuleLog.Create<LocalPlugin>();
 
+    private static readonly Version UnknownVersion = new(0, 0, 0, 0);
+
     private readonly FileInfo manifestFile;
     private readonly FileInfo disabledFile;
     private readonly FileInfo testingFile;
@@ -67,7 +69,10 @@ internal class LocalPlugin : IAsyncDisposable
         this.manifestFile = LocalPluginManifest.GetManifestFile(this.DllFile);
         this.manifest     = manifest;
 
-        this.State = PluginState.Unloaded;
+        if (this.manifest.AssemblyVersion == null)
+            Log.Warning("插件 {InternalName} 的清单缺少 AssemblyVersion，版本将显示为 {Version}: {ManifestPath}", this.manifest.InternalName, UnknownVersion, this.manifestFile.FullName);
+
+        this.state = PluginState.Unloaded;
 
         var needsSaveDueToLegacyFiles = false;
 
@@ -134,10 +139,23 @@ internal class LocalPlugin : IAsyncDisposable
     /// </summary>
     public ILocalPluginManifest Manifest => this.manifest;
 
+    private PluginState state = PluginState.Unloaded;
+
     /// <summary>
     /// 获取或设置插件的当前状态。
     /// </summary>
-    public PluginState State { get; protected set; }
+    public PluginState State
+    {
+        get => this.state;
+        protected set
+        {
+            if (this.state == value)
+                return;
+
+            this.state = value;
+            Service<PluginManager>.GetNullable()?.NotifyPluginRuntimeStateChanged();
+        }
+    }
 
     /// <summary>
     /// Gets the plugin's Assembly, populated during <see cref="LoadAsync"/>.
@@ -177,17 +195,17 @@ internal class LocalPlugin : IAsyncDisposable
     private bool IsAsyncPlugin => this.pluginType?.IsAssignableTo(typeof(IAsyncDalamudPlugin)) == true;
 
     /// <summary>
-    /// Gets a value indicating whether this plugin is in the default profile.
+    /// Gets a value indicating whether this plugin belongs to any custom collection.
     /// </summary>
-    public bool IsInDefaultProfile =>
-        Service<ProfileManager>.Get().IsInDefaultProfile(this.EffectiveWorkingPluginId);
+    public bool IsInAnyProfile =>
+        Service<ProfileManager>.Get().IsInAnyCustomProfile(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取一个值，表示此插件是否被任何配置文件希望激活。
     /// 包括默认配置文件。
     /// </summary>
     public bool IsWantedByAnyProfile =>
-        Service<ProfileManager>.Get().GetWantStateAsync(this.EffectiveWorkingPluginId, this.Manifest.InternalName, false, false).GetAwaiter().GetResult();
+        Service<ProfileManager>.Get().GetWantStateFast(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取插件当前的 APILevel
@@ -229,9 +247,9 @@ internal class LocalPlugin : IAsyncDisposable
         !this.IsBanned && !this.IsOutdated && !(!this.IsDev && this.State is PluginState.UnloadError or PluginState.LoadError) && this.CheckPolicy();
 
     /// <summary>
-    /// 获取此插件的有效版本。
+    /// 获取此插件的有效版本。清单未提供版本号时（常见于手写清单的本地插件）为 0.0.0.0。
     /// </summary>
-    public Version EffectiveVersion => this.manifest.AssemblyVersion;
+    public Version EffectiveVersion => this.manifest.AssemblyVersion ?? UnknownVersion;
 
     /// <summary>
     /// 获取此插件的有效工作插件 ID。
@@ -630,6 +648,26 @@ internal class LocalPlugin : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(this.disposed, nameof(LocalPlugin));
         return this.loader?.LoadContext == context;
+    }
+
+    /// <summary>
+    /// Updates the source repository URL recorded in this plugin's manifest and persists it to disk.
+    /// </summary>
+    /// <param name="newUrl">The new repository URL.</param>
+    internal void UpdateInstalledFromUrl(string newUrl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newUrl);
+        var previousUrl = this.manifest.InstalledFromUrl;
+        this.manifest.InstalledFromUrl = newUrl;
+        try
+        {
+            this.SaveManifest("repo-url-migration");
+        }
+        catch
+        {
+            this.manifest.InstalledFromUrl = previousUrl;
+            throw;
+        }
     }
 
     /// <summary>

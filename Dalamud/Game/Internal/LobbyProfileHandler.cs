@@ -65,7 +65,7 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
     {
         // Don't do anything if no profiles have character-specific plugin enabling, since in that case we won't be
         // doing any loading on login and thus don't need to delay the login prompt
-        if (this.profileManager.Profiles.All(x => x.Model is ProfileModelV1 { EnableForCharacters: false }))
+        if (this.profileManager.Profiles.All(x => !x.EnableForCharacters || x.GetEnabledCharactersSnapshot().Count == 0))
             return;
 
         const int loginEventKind = 0x03;
@@ -121,7 +121,9 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
             var cts = new CancellationTokenSource();
             cts.CancelAfter(60000);
             var delayTask = Task.Delay(30000, cts.Token); // Just in case something goes wrong, we don't want to leave the player stuck on this screen forever
-            var applyTask = Task.Run(() => this.profileManager.ApplyAllWantStatesAsync("Login start"), cts.Token);
+            var agentLobby = AgentLobby.Instance();
+            var hoveredContentId = agentLobby != null ? agentLobby->HoveredCharacterContentId : 0;
+            var applyTask = Task.Run(() => this.profileManager.ApplyCharacterLoginProfilesAsync(hoveredContentId, "Login start"), cts.Token);
 
             this.lobbyProfileApplyTask = Task.WhenAny(delayTask, applyTask).ContinueWith(_ =>
             {

@@ -1,197 +1,113 @@
-using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
-using System.Threading;
-using System.Threading.Tasks;
+
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Colors;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Textures.TextureWraps;
-using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 
 /// <summary>
-/// 插件安装器。
+/// 插件安装器更新日志视图。
 /// </summary>
 internal partial class PluginInstallerWindow
 {
-    private readonly Vector4 changelogBgColor = new(0.114f, 0.584f, 0.192f, 0.678f);
-
-    private readonly Vector4 changelogTextColor = new(0.812f, 1.000f, 0.816f, 1.000f);
-
-    private DalamudChangelogManager? dalamudChangelogManager;
-
-    private Task? dalamudChangelogRefreshTask;
-
-    private CancellationTokenSource? dalamudChangelogRefreshTaskCts;
-
-    private void DrawChangelogList
-    (
-        bool displayDalamud,
-        bool displayPlugins
-    )
+    private void DrawChangelogList(bool displayDalamud, bool displayPlugins)
     {
-        if (!displayDalamud && this.pluginListInstalled.Count == 0)
+        var entries = this.backend.QueryChangelogs(displayDalamud, displayPlugins, this.searchText);
+        if (entries.Count == 0)
         {
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "当前没有安装任何插件，可从“所有插件”标签页安装");
+            var isSearching = !string.IsNullOrWhiteSpace(this.searchText);
+            InstallerWidgets.EmptyState(
+                isSearching ? FontAwesomeIcon.Search : FontAwesomeIcon.History,
+                isSearching ? "没有匹配的更新日志" : "暂无更新日志",
+                isSearching ? "换个关键词试试" : "已安装插件的更新内容会显示在这里");
             return;
         }
 
-        if (this.dalamudChangelogRefreshTask?.IsFaulted  == true ||
-            this.dalamudChangelogRefreshTask?.IsCanceled == true)
+        for (var i = 0; i < entries.Count; i++)
         {
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "无法下载更新日志");
-            if (ImGui.SmallButton("查看日志"))
-                Service<DalamudInterface>.Get().OpenLogWindow();
-            return;
-        }
-
-        if (this.dalamudChangelogManager?.Changelogs == null)
-        {
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "正在加载插件……");
-
-            if (this.dalamudChangelogManager     != null &&
-                this.dalamudChangelogRefreshTask == null)
-            {
-                this.dalamudChangelogRefreshTaskCts = new CancellationTokenSource();
-                this.dalamudChangelogRefreshTask    = Task.Run(this.dalamudChangelogManager.ReloadChangelogAsync, this.dalamudChangelogRefreshTaskCts.Token);
-                _ = this.dalamudChangelogRefreshTask.ContinueWith
-                (t =>
-                    {
-                        if (!t.IsCompletedSuccessfully)
-                        {
-                            Log.Error(t.Exception, "Failed to load changelogs");
-                        }
-                    }
-                );
-            }
-
-            return;
-        }
-
-        IEnumerable<IChangelogEntry>? changelogs = (displayDalamud, displayPlugins) switch
-        {
-            (true, true)  => this.dalamudChangelogManager.Changelogs,
-            (true, false) => this.dalamudChangelogManager.Changelogs?.OfType<DalamudChangelogEntry>(),
-            (false, true) => this.dalamudChangelogManager.Changelogs?.OfType<PluginChangelogEntry>(),
-            _             => null
-        };
-        var entries   = new List<IChangelogEntry>();
-        var hasSearch = !string.IsNullOrWhiteSpace(this.searchText);
-        var matcher   = new FuzzyMatcher(this.searchText.ToLowerInvariant(), MatchMode.FuzzyParts);
-
-        if (changelogs != null)
-        {
-            foreach (var entry in changelogs)
-            {
-                if (!hasSearch ||
-                    matcher.Matches(entry.Title.ToLowerInvariant()) > 0)
-                    entries.Add(entry);
-            }
-        }
-
-        var sortedChangelogs = entries.OrderByDescending(entry => entry.Date).ToList();
-
-        if (sortedChangelogs.Count == 0)
-        {
-            ImGui.TextColored
-            (
-                ImGuiColors.DalamudGrey2,
-                this.pluginListInstalled.Any(plugin => !plugin.Manifest.Changelog.IsNullOrEmpty()) ?
-                    "未找到符合搜索条件的插件" :
-                    "已安装的插件均无更新日志"
-            );
-
-            return;
-        }
-
-        foreach (var logEntry in sortedChangelogs)
-        {
-            this.DrawChangelog(logEntry);
+            using var id = ImRaii.PushId(i);
+            this.DrawChangelogEntry(entries[i], i > 0);
         }
     }
 
-    private void DrawChangelog
-    (
-        IChangelogEntry log
-    )
+    private void DrawChangelogEntry(ChangelogEntryDto entry, bool drawDivider)
     {
-        ImGui.Separator();
+        var scale = InstallerTheme.Scale;
+        var width = ImGui.GetContentRegionAvail().X - (6f * scale);
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        if (drawDivider)
+            drawList.AddRectFilled(start, start + new Vector2(width, 1f), InstallerTheme.U32(InstallerTheme.Divider));
 
-        var startCursor = ImGui.GetCursorPos();
-
-        var iconSize          = ImGuiHelpers.ScaledVector2(64, 64);
-        var cursorBeforeImage = ImGui.GetCursorPos();
-        var rectOffset        = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
-
-        if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
+        start.Y += InstallerTheme.ByDensity(14f, 8f) * scale;
+        var iconSize = InstallerTheme.ByDensity(38f, 32f) * scale;
+        var textLeft = iconSize + (14f * scale);
+        var iconMax = start + new Vector2(iconSize);
+        if (ImGui.IsRectVisible(start, iconMax))
         {
-            IDalamudTextureWrap icon;
-
-            if (log is PluginChangelogEntry pluginLog)
-            {
-                icon = this.imageCache.DefaultIcon;
-                var hasIcon = this.imageCache.TryGetIcon(pluginLog.Plugin, pluginLog.Plugin.Manifest, out var cachedIconTex, out _);
-
-                if (hasIcon && cachedIconTex != null)
-                {
-                    icon = cachedIconTex;
-                }
-            }
-            else
-            {
-                icon = this.imageCache.CorePluginIcon;
-            }
-
-            ImGui.Image(icon.Handle, iconSize);
-        }
-        else
-        {
-            ImGui.Dummy(iconSize);
+            drawList.AddImageRounded(
+                this.GetChangelogIcon(entry).Handle,
+                start,
+                iconMax,
+                Vector2.Zero,
+                Vector2.One,
+                InstallerTheme.U32(Vector4.One),
+                MathF.Min(InstallerTheme.Rounding * 1.5f, iconSize * 0.25f));
         }
 
-        ImGui.SameLine();
-
-        ImGuiHelpers.ScaledDummy(5);
-
-        ImGui.SameLine();
-        var cursor = ImGui.GetCursorPos();
-        ImGui.Text(log.Title);
-
-        ImGui.SameLine();
-        ImGui.TextColored(ImGuiColors.DalamudGrey3, $" v{log.Version}");
-
-        if (log.Author != null)
+        var dateWidth = 0f;
+        if (entry.DateUtc != DateTime.MinValue)
         {
-            ImGui.SameLine();
-            ImGui.TextColored(ImGuiColors.DalamudGrey3, $" 作者：{log.Author}");
-        }
-
-        if (log.Date != DateTime.MinValue)
-        {
-            var whenText = log.Date.LocRelativePastLong();
-            var whenSize = ImGui.CalcTextSize(whenText);
-            ImGui.SameLine(ImGui.GetWindowWidth() - whenSize.X - (25 * ImGuiHelpers.GlobalScale));
-            ImGui.TextColored(ImGuiColors.DalamudGrey3, whenText);
+            var localDate = entry.DateUtc.ToLocalTime();
+            var dateText = localDate.LocRelativePastLong();
+            dateWidth = ImGui.CalcTextSize(dateText).X;
+            ImGui.SetCursorScreenPos(start + new Vector2(width - dateWidth, 0f));
+            ImGui.TextColored(InstallerTheme.TextMuted, dateText);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("发布于：" + log.Date.LocAbsolute());
+                ImGui.SetTooltip(localDate.LocAbsolute());
+            dateWidth += 12f * scale;
         }
 
-        cursor.Y += ImGui.GetTextLineHeightWithSpacing();
-        ImGui.SetCursorPos(cursor);
+        var title = InstallerText.Fit(entry.Title, (width - textLeft - dateWidth) * 0.6f);
+        var x = start.X + textLeft;
+        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.Text), title.Text ?? string.Empty);
+        x += title.Width + (8f * scale);
+        var version = InstallerText.Fit(entry.Version, start.X + width - dateWidth - x);
+        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.AccentText), version.Text ?? string.Empty);
+        x += version.Width + (10f * scale);
+        var author = InstallerText.Fit(entry.Author, start.X + width - dateWidth - x);
+        if (author.Text != null)
+            drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.TextMuted), author.Text);
 
-        ImGui.TextWrapped(log.Text);
+        ImGui.SetCursorScreenPos(start + new Vector2(textLeft, ImGui.GetTextLineHeight() + (6f * scale)));
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - textLeft);
+        ImGui.TextColored(InstallerTheme.TextSecondary, entry.Text?.Trim() ?? string.Empty);
+        ImGui.PopTextWrapPos();
 
-        var endCursor = ImGui.GetCursorPos();
+        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (InstallerTheme.ByDensity(14f, 8f) * scale);
+        ImGui.SetCursorScreenPos(new Vector2(start.X, bottom));
+        ImGui.Dummy(Vector2.Zero);
+    }
 
-        var sectionSize = Math.Max
-        (
-            66 * ImGuiHelpers.GlobalScale, // min size due to icons
-            endCursor.Y - startCursor.Y
-        );
+    private IDalamudTextureWrap GetChangelogIcon(ChangelogEntryDto entry)
+    {
+        if (entry.IsDalamud)
+            return this.imageCache.CorePluginIcon;
 
-        startCursor.Y += sectionSize;
-        ImGui.SetCursorPos(startCursor);
+        if (string.IsNullOrEmpty(entry.PluginKey) || string.IsNullOrEmpty(entry.InternalName))
+            return this.imageCache.DefaultIcon;
+
+        var source = new PluginImageSource(
+            entry.PluginKey,
+            entry.InternalName,
+            entry.IconUrl,
+            null,
+            entry.Dip17Channel,
+            entry.DevPluginDirectory);
+        return this.imageCache.TryGetIcon(in source, out var icon, out _) && icon != null ? icon : this.imageCache.DefaultIcon;
     }
 }

@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
@@ -55,10 +54,14 @@ internal class PluginRepository
         "https://raw.githubusercontent.com/FirstMelody/DalamudPlugins/main/pluginmaster.json"
     ];
 
-    private const int HTTP_REQUEST_TIMEOUT_SECONDS = 20;
+    private const int HTTP_REQUEST_TIMEOUT_SECONDS = 15;
 
-    private static readonly ModuleLog  Log = ModuleLog.Create<PluginRepository>();
-    private readonly        HttpClient httpClient;
+    private static readonly ModuleLog Log = ModuleLog.Create<PluginRepository>();
+
+    private readonly HttpClient httpClient;
+    private readonly Lock       reloadLock = new();
+
+    private Task? activeReloadTask;
 
     /// <summary>
     ///     创建插件仓库实例
@@ -68,32 +71,7 @@ internal class PluginRepository
     /// <param name="isEnabled">仓库是否启用</param>
     public PluginRepository(HappyHttpClient happyHttpClient, string pluginMasterUrl, bool isEnabled)
     {
-        this.httpClient = new
-        (
-            new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                ConnectCallback        = happyHttpClient.SharedHappyEyeballsCallback.ConnectCallback
-            }
-        )
-        {
-            Timeout = TimeSpan.FromSeconds(20),
-            DefaultRequestHeaders =
-            {
-                Accept =
-                {
-                    new MediaTypeWithQualityHeaderValue("application/json")
-                },
-                CacheControl = new CacheControlHeaderValue
-                {
-                    NoCache = true
-                },
-                UserAgent =
-                {
-                    new ProductInfoHeaderValue("Dalamud", Versioning.GetAssemblyVersion())
-                }
-            }
-        };
+        this.httpClient = happyHttpClient.SharedHttpClient;
 
         PluginMasterUrl = pluginMasterUrl;
         IsEnabled       = isEnabled;
@@ -125,12 +103,35 @@ internal class PluginRepository
     public DateTimeOffset? LastSuccessfulRefresh { get; private set; }
 
     /// <summary>
+    /// Gets the time the last repository refresh was started, regardless of its outcome.
+    /// </summary>
+    public DateTimeOffset? LastRefreshAttempt { get; private set; }
+
+    /// <summary>
+    /// Gets the last refresh error message, if any.
+    /// </summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>
     ///     异步重新加载插件列表
     /// </summary>
-    /// <returns>The new state.</returns>
-    public async Task ReloadAsync()
+    /// <returns>The reload task.</returns>
+    public Task ReloadAsync()
     {
-        this.State = PluginRepositoryState.InProgress;
+        using (this.reloadLock.EnterScope())
+        {
+            if (this.activeReloadTask is { IsCompleted: false } existingTask)
+                return existingTask;
+
+            this.activeReloadTask = this.ReloadCoreAsync();
+            return this.activeReloadTask;
+        }
+    }
+
+    private async Task ReloadCoreAsync()
+    {
+        this.State              = PluginRepositoryState.InProgress;
+        this.LastRefreshAttempt = DateTimeOffset.UtcNow;
 
         try
         {
@@ -140,6 +141,9 @@ internal class PluginRepository
 
             var data         = await response.Content.ReadAsStringAsync();
             var pluginMaster = JsonConvert.DeserializeObject<List<RemotePluginManifest>>(data) ?? throw new Exception("插件列表反序列化失败，结果为空");
+
+            // A stray null entry must not take down the whole repository.
+            pluginMaster.RemoveAll(manifest => manifest is null);
             pluginMaster.Sort((pm1, pm2) => string.Compare(pm1.Name, pm2.Name, StringComparison.Ordinal));
 
             foreach (var manifest in pluginMaster)
@@ -150,13 +154,15 @@ internal class PluginRepository
             var validManifests = pluginMaster.Where(this.IsValidManifest).ToList().AsReadOnly();
 
             this.PluginMaster          = validManifests;
+            this.LastError             = null;
             this.LastSuccessfulRefresh = DateTimeOffset.UtcNow;
             this.State                 = PluginRepositoryState.Success;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "仓库数据获取失败：{PluginMasterUrl}", this.PluginMasterUrl);
-            this.State = PluginRepositoryState.Fail;
+            this.LastError = ex is OperationCanceledException ? "请求超时" : ex.Message;
+            this.State     = PluginRepositoryState.Fail;
         }
     }
 
@@ -198,14 +204,12 @@ internal class PluginRepository
 
     private async Task<HttpResponseMessage> GetPluginMaster(string url, int timeout = HTTP_REQUEST_TIMEOUT_SECONDS)
     {
-        _ = Service<HappyHttpClient>.Get().SharedHttpClient;
-
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
 
         using var requestCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
 
-        return await httpClient.SendAsync(request, requestCts.Token);
+        return await this.httpClient.SendAsync(request, requestCts.Token);
     }
 }
