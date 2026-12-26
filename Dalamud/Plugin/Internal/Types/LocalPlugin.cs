@@ -461,6 +461,9 @@ internal class LocalPlugin : IAsyncDisposable
             this.serviceScope = ioc.GetScope();
             this.serviceScope.RegisterPrivateScopes(this); // 添加这个 LocalPlugin 作为私有作用域，以便服务可以获取它
 
+            // 必须在首次执行插件代码之前完成，否则运行时会自行触发模块初始化。
+            await JitHookInitGate.Shared.InitializeAsync(this.Assembly, cancellationToken);
+
             Log.Information("正在创建 {PluginName} 插件的实例 (异步={IsAsync})", this.InternalName, this.IsAsyncPlugin);
             this.instance = await CreatePluginInstance
                             (
@@ -482,6 +485,10 @@ internal class LocalPlugin : IAsyncDisposable
             if (ex is not InvalidPluginOperationException)
             {
                 this.State = PluginState.LoadError;
+
+                // 下面的清理要等到下一帧，因此先隔离遗留的解析回调，避免游戏卡顿期间影响其他插件。
+                if (this.loader != null)
+                    StaleResolveHandlers.Isolate(this.loader.LoadContext);
 
                 // Immediately clean up whatever the failed load attempt left behind. This guarantees that a
                 // plugin in the LoadError state holds no resources and may be loaded again.

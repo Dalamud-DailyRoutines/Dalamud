@@ -35,3 +35,9 @@
 	path = lib/Reloaded.Hooks
 	url = https://github.com/Dalamud-DailyRoutines/goatcorp.Reloaded.Hooks.git
 	branch = modified
+[submodule "lib/FFXIVClientStructs.Expansion"]
+	path = lib/FFXIVClientStructs.Expansion
+	url = https://git.atmoomen.top/AtmoOmen/FFXIVClientStructs.Expansion.git
+[submodule "lib/AddonToolkit"]
+	path = lib/AddonToolkit
+	url = https://git.atmoomen.top/AtmoOmen/AddonToolkit.git
