@@ -33,6 +33,19 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     [ServiceManager.ServiceDependency]
     private readonly Dalamud dalamud = Service<Dalamud>.Get();
 
+    // 构造函数会同步等待以下服务，必须声明为依赖，否则服务加载可能永久卡住。
+    [ServiceManager.ServiceDependency]
+    private readonly TargetSigScanner sigScanner = Service<TargetSigScanner>.Get();
+
+    [ServiceManager.ServiceDependency]
+    private readonly DataManager dataManager = Service<DataManager>.Get();
+
+    [ServiceManager.ServiceDependency]
+    private readonly TextureManager textureManager = Service<TextureManager>.Get();
+
+    [ServiceManager.ServiceDependency]
+    private readonly SeStringEvaluator seStringEvaluator = Service<SeStringEvaluator>.Get();
+
     private readonly Dictionary<int, OverlayAddon>       overlayAddons = [];
     private readonly AddonLifecycleEventListener         nameplateSetupListener;
     private readonly AddonLifecycleEventListener         nameplateFinalizeListener;
@@ -46,7 +59,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     private NativeOverlay()
     {
         this.atkAddonLifecycle = new AddonLifecyclePluginScoped();
-        this.atkGameInterop    = new DalamudInternalGameInteropProvider(Service<TargetSigScanner>.Get());
+        this.atkGameInterop    = new DalamudInternalGameInteropProvider(this.sigScanner);
 
         this.InitializeAddonToolkit();
 
@@ -193,7 +206,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         return nameplate is not null && nameplate->IsReady;
     }
 
-    private static DalamudServices CreateInternalAtkServices
+    private DalamudServices CreateInternalAtkServices
     (
         IAddonLifecycle      addonLifecycle,
         IGameInteropProvider gameInterop
@@ -203,12 +216,12 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         var type     = typeof(DalamudServices);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
-        type.GetProperty(nameof(DalamudServices.Framework),         flags)!.SetValue(services, Service<Framework>.Get());
+        type.GetProperty(nameof(DalamudServices.Framework),         flags)!.SetValue(services, this.frameworkService);
         type.GetProperty(nameof(DalamudServices.AddonLifecycle),    flags)!.SetValue(services, addonLifecycle);
         type.GetProperty(nameof(DalamudServices.GameInterop),       flags)!.SetValue(services, gameInterop);
-        type.GetProperty(nameof(DalamudServices.DataManager),       flags)!.SetValue(services, Service<DataManager>.Get());
-        type.GetProperty(nameof(DalamudServices.TextureProvider),   flags)!.SetValue(services, Service<TextureManager>.Get());
-        type.GetProperty(nameof(DalamudServices.SeStringEvaluator), flags)!.SetValue(services, Service<SeStringEvaluator>.Get());
+        type.GetProperty(nameof(DalamudServices.DataManager),       flags)!.SetValue(services, this.dataManager);
+        type.GetProperty(nameof(DalamudServices.TextureProvider),   flags)!.SetValue(services, this.textureManager);
+        type.GetProperty(nameof(DalamudServices.SeStringEvaluator), flags)!.SetValue(services, this.seStringEvaluator);
         type.GetProperty(nameof(DalamudServices.Log),               flags)!.SetValue(services, new DalamudInternalPluginLog());
 
         return services;
