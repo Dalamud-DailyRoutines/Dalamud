@@ -22,6 +22,8 @@
     <Project Path="lib/FFXIVClientStructs/FFXIVClientStructs/FFXIVClientStructs.csproj" />
     <Project Path="lib/FFXIVClientStructs/InteropGenerator.Runtime/InteropGenerator.Runtime.csproj" />
     <Project Path="lib/FFXIVClientStructs/InteropGenerator/InteropGenerator.csproj" />
+    <Project Path="lib/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion.Generators/FFXIVClientStructs.Expansion.Generators.csproj" />
+    <Project Path="lib/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion/FFXIVClientStructs.Expansion.csproj" />
     <Project Path="lib/Reloaded.Hooks/source/Reloaded.Hooks/Reloaded.Hooks.csproj" />
   </Folder>
   <Folder Name="/Dependencies/imgui/">
@@ -53,16 +55,7 @@
   <Folder Name="/Source Generators/">
     <File Path="generators/Directory.Build.props" />
     <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator.Sample/Dalamud.EnumGenerator.Sample.csproj" />
-    <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator.Tests/Dalamud.EnumGenerator.Tests.csproj" />
     <Project Path="generators/Dalamud.EnumGenerator/Dalamud.EnumGenerator/Dalamud.EnumGenerator.csproj" />
-  </Folder>
-  <Folder Name="/Tests/">
-    <Project Path="Dalamud.Test/Dalamud.Test.csproj">
-      <Platform Project="x64" />
-    </Project>
-    <Project Path="tests/Reloaded.Hooks.Tests/Reloaded.Hooks.Tests.csproj">
-      <Platform Project="x64" />
-    </Project>
   </Folder>
   <Folder Name="/Utilities/">
     <Project Path="Dalamud.CorePlugin/Dalamud.CorePlugin.csproj">
