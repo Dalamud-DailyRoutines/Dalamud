@@ -16,7 +16,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 internal sealed class RepoManagerView : IDisposable
 {
     private const double ActiveRefreshIntervalSeconds = 0.25;
-    private const string EditModalId = "编辑仓库链接###XlRepoEditModal";
+    private const string EditModalId = "编辑仓库###XlRepoEditModal";
     private const string RemoveModalId = "删除仓库###XlRepoRemoveModal";
 
     private static readonly (string Label, RepoSortKind Kind)[] SortOptions =
@@ -42,6 +42,7 @@ internal sealed class RepoManagerView : IDisposable
     private RepoSortKind sortKind;
 
     private RepoManagementItemDto? editingRepo;
+    private string editingName = string.Empty;
     private string editingUrl = string.Empty;
     private string editingError = string.Empty;
     private RepoManagementItemDto? removingRepo;
@@ -116,6 +117,83 @@ internal sealed class RepoManagerView : IDisposable
             ($"{PluginInstallerFormatting.FormatRelativeTime(repo.LastSuccessfulRefresh)}刷新", InstallerTheme.TextMuted),
         _ => ("等待刷新", InstallerTheme.TextMuted),
     };
+
+    /// <summary>
+    /// 绘制单行文本，悬停显示提示，点击复制完整内容。
+    /// </summary>
+    private static float DrawCopyableText(string text, float x, float y, float maxWidth, Vector4 color, string tooltip, string copyLabel)
+    {
+        var fitted = InstallerText.Fit(text, maxWidth);
+        ImGui.SetCursorScreenPos(new Vector2(x, y));
+        ImGui.TextColored(color, fitted.Text ?? string.Empty);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(tooltip);
+        }
+
+        if (ImGui.IsItemClicked())
+            InstallerClipboard.Copy(text, copyLabel);
+
+        return fitted.Width;
+    }
+
+    private static void DrawRepoText(RepoManagementItemDto repo, float left, float right, float line1Y, float line2Y, ImDrawListPtr drawList)
+    {
+        var scale = InstallerTheme.Scale;
+        var hasError = repo is { IsEnabled: true, State: PluginRepositoryState.Fail } && !string.IsNullOrWhiteSpace(repo.LastError);
+        var (statusText, statusColor) = GetStatus(repo);
+        var isPinned = repo.IsPinnedTop || repo.IsPinnedBottom;
+        var pinWidth = isPinned ? 16f * InstallerTheme.GlyphScale : 0f;
+        var nameColor = repo.IsEnabled ? InstallerTheme.Text : InstallerTheme.TextSecondary;
+
+        // 未设置名称时第一行就是链接，整行留给它，状态移到第二行，避免同一链接出现两次
+        var hasName = repo.CustomName != null;
+        float x;
+        if (hasName)
+        {
+            var name = InstallerText.Fit(repo.DisplayName, (right - left) * 0.6f);
+            drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(nameColor), name.Text ?? string.Empty);
+            x = left + name.Width + (8f * scale);
+        }
+        else
+        {
+            var width = DrawCopyableText(repo.Url, left, line1Y, right - left - pinWidth - (8f * scale), nameColor, $"{repo.Url}\n点击复制链接", "仓库链接");
+            x = left + width + (8f * scale);
+        }
+
+        if (isPinned)
+        {
+            InstallerWidgets.DrawIcon(
+                drawList,
+                repo.IsPinnedTop ? FontAwesomeIcon.Thumbtack : FontAwesomeIcon.ArrowDown,
+                new Vector2(x + (4f * InstallerTheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
+                InstallerTheme.TextMuted,
+                0.72f);
+            x += pinWidth;
+        }
+
+        // 刷新失败时第二行显示原因
+        if (hasError)
+            DrawCopyableText(repo.LastError!, left, line2Y, right - left, InstallerTheme.Error, $"{repo.Url}\n{repo.LastError}\n点击复制错误信息", "错误信息");
+        else if (hasName)
+            DrawCopyableText(repo.Url, left, line2Y, right - left, InstallerTheme.TextMuted, $"{repo.Url}\n点击复制链接", "仓库链接");
+
+        if (!hasName && hasError)
+            return;
+
+        var statusX = hasName ? x : left;
+        var statusY = hasName ? line1Y : line2Y;
+        if (repo.UpdatablePluginCount > 0)
+        {
+            var updates = InstallerText.Fit($"{repo.UpdatablePluginCount} 个可更新", right - statusX);
+            drawList.AddText(new Vector2(statusX, statusY), InstallerTheme.U32(InstallerTheme.AccentText), updates.Text ?? string.Empty);
+            statusX += updates.Width + (8f * scale);
+        }
+
+        var status = InstallerText.Fit(statusText, right - statusX);
+        drawList.AddText(new Vector2(statusX, statusY), InstallerTheme.U32(statusColor), status.Text ?? string.Empty);
+    }
 
     private void OnBackendStateChanged() => this.overviewDirty = true;
 
@@ -360,54 +438,10 @@ internal sealed class RepoManagerView : IDisposable
         drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(repo.IsEnabled ? swatchColor : swatchColor with { W = 0.35f }), 2f * scale);
 
         var textLeft = min.X + (30f * scale);
-        this.DrawRepoText(repo, textLeft, statsRight - statsWidth - (10f * scale), line1Y, line2Y, drawList);
+        DrawRepoText(repo, textLeft, statsRight - statsWidth - (10f * scale), line1Y, line2Y, drawList);
 
         ImGui.SetCursorScreenPos(min);
         ImGui.Dummy(size);
-    }
-
-    private void DrawRepoText(RepoManagementItemDto repo, float left, float right, float line1Y, float line2Y, ImDrawListPtr drawList)
-    {
-        var scale = InstallerTheme.Scale;
-        var name = InstallerText.Fit(repo.DisplayName, (right - left) * 0.6f);
-        drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(repo.IsEnabled ? InstallerTheme.Text : InstallerTheme.TextSecondary), name.Text ?? string.Empty);
-        var x = left + name.Width + (8f * scale);
-
-        if (repo.IsPinnedTop || repo.IsPinnedBottom)
-        {
-            InstallerWidgets.DrawIcon(
-                drawList,
-                repo.IsPinnedTop ? FontAwesomeIcon.Thumbtack : FontAwesomeIcon.ArrowDown,
-                new Vector2(x + (4f * InstallerTheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
-                InstallerTheme.TextMuted,
-                0.72f);
-            x += 16f * InstallerTheme.GlyphScale;
-        }
-
-        if (repo.UpdatablePluginCount > 0)
-        {
-            var updates = InstallerText.Fit($"{repo.UpdatablePluginCount} 个可更新", right - x);
-            drawList.AddText(new Vector2(x, line1Y), InstallerTheme.U32(InstallerTheme.AccentText), updates.Text ?? string.Empty);
-            x += updates.Width + (8f * scale);
-        }
-
-        var (statusText, statusColor) = GetStatus(repo);
-        var status = InstallerText.Fit(statusText, right - x);
-        drawList.AddText(new Vector2(x, line1Y), InstallerTheme.U32(statusColor), status.Text ?? string.Empty);
-
-        // 第二行平时显示链接，刷新失败时改为显示原因
-        var hasError = repo is { IsEnabled: true, State: PluginRepositoryState.Fail } && !string.IsNullOrWhiteSpace(repo.LastError);
-        var line2 = InstallerText.Fit(hasError ? repo.LastError : repo.Url, right - left);
-        ImGui.SetCursorScreenPos(new Vector2(left, line2Y));
-        ImGui.TextColored(hasError ? InstallerTheme.Error : InstallerTheme.TextMuted, line2.Text ?? string.Empty);
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip(hasError ? $"{repo.Url}\n{repo.LastError}\n点击复制错误信息" : $"{repo.Url}\n点击复制链接");
-        }
-
-        if (ImGui.IsItemClicked())
-            InstallerClipboard.Copy(hasError ? repo.LastError : repo.Url, hasError ? "错误信息" : "仓库链接");
     }
 
     private void DrawRepoMenu(RepoManagementItemDto repo)
@@ -424,9 +458,10 @@ internal sealed class RepoManagerView : IDisposable
         if (ImGui.MenuItem("复制链接"))
             InstallerClipboard.Copy(repo.Url, "仓库链接");
 
-        if (ImGui.MenuItem("编辑链接……"))
+        if (ImGui.MenuItem("编辑名称与链接……"))
         {
             this.editingRepo = repo;
+            this.editingName = repo.CustomName ?? string.Empty;
             this.editingUrl = repo.Url;
             this.editingError = string.Empty;
             this.pendingModalId = EditModalId;
@@ -479,12 +514,18 @@ internal sealed class RepoManagerView : IDisposable
             return;
 
         var width = 460f * InstallerTheme.Scale;
-        ImGui.TextUnformatted(repo.DisplayName);
-        ImGui.SetNextItemWidth(width);
         bool submit;
         using (InstallerWidgets.PushInputStyle())
         using (InstallerWidgets.PushInputColors())
-            submit = ImGui.InputText("##edit_url", ref this.editingUrl, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
+        {
+            ImGui.TextUnformatted("名称");
+            ImGui.SetNextItemWidth(width);
+            submit = ImGui.InputTextWithHint("##edit_name", "留空则直接显示链接", ref this.editingName, 128, ImGuiInputTextFlags.EnterReturnsTrue);
+
+            ImGui.TextUnformatted("链接");
+            ImGui.SetNextItemWidth(width);
+            submit |= ImGui.InputText("##edit_url", ref this.editingUrl, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
+        }
 
         var newUrl = this.editingUrl.Trim();
         var urlChanged = !string.Equals(repo.Url.Trim(), newUrl, StringComparison.OrdinalIgnoreCase);
@@ -502,10 +543,10 @@ internal sealed class RepoManagerView : IDisposable
         submit |= InstallerWidgets.ModalFooter("保存", ButtonKind.Primary, out var cancelled, canSave);
         if (submit)
         {
-            var result = this.backend.UpdateRepoUrl(repo.Url, newUrl, migrateInstalledPlugins: migrate);
+            var result = this.backend.UpdateRepo(repo.Url, newUrl, this.editingName, migrateInstalledPlugins: migrate);
             if (!result.Success)
             {
-                this.editingError = result.ErrorMessage ?? "修改仓库链接失败";
+                this.editingError = result.ErrorMessage ?? "修改仓库失败";
                 return;
             }
 

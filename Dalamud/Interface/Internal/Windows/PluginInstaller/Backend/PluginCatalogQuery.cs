@@ -126,6 +126,7 @@ internal sealed class PluginCatalogQuery
                 updatableCountByRepo[repoUrl] = updatableCountByRepo.GetValueOrDefault(repoUrl) + 1;
         }
 
+        var repoNames = new RepoDisplayNames(config);
         var configuredUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var items = new List<RepoManagementItemDto>(config.RepoList.Count);
 
@@ -179,7 +180,8 @@ internal sealed class PluginCatalogQuery
 
             items.Add(new RepoManagementItemDto(
                 url,
-                PluginInstallerFormatting.FormatRepoDisplayName(url),
+                repoNames.Resolve(url),
+                repoNames.FindCustomName(url),
                 repoConfig.IsEnabled,
                 state,
                 lastError,
@@ -220,13 +222,16 @@ internal sealed class PluginCatalogQuery
     /// <param name="catalog">当前目录。</param>
     /// <param name="prof">合集管理器。</param>
     /// <param name="pm">插件管理器。</param>
+    /// <param name="config">Dalamud 配置。</param>
     /// <returns>合集管理概览 DTO。</returns>
-    public static PresetOverviewDto BuildPresetOverview(PluginCatalog catalog, ProfileManager prof, PluginManager pm)
+    public static PresetOverviewDto BuildPresetOverview(PluginCatalog catalog, ProfileManager prof, PluginManager pm, DalamudConfiguration config)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(prof);
         ArgumentNullException.ThrowIfNull(pm);
+        ArgumentNullException.ThrowIfNull(config);
 
+        var repoNames = new RepoDisplayNames(config);
         var player = Service<PlayerState>.GetNullable();
         var currentCid = ProfileManager.FindApplicableContentIdFromGameState() ?? 0;
         string? currentCharName = null;
@@ -326,7 +331,7 @@ internal sealed class PluginCatalogQuery
                             candidates.Add(new MissingPluginCandidateDto(
                                 PluginOperationKeys.GetRemotePluginKey(repoUrl, m.InternalName),
                                 repoUrl,
-                                PluginInstallerFormatting.FormatRepoDisplayName(repoUrl),
+                                repoNames.Resolve(repoUrl),
                                 version?.ToString() ?? string.Empty,
                                 m.Name));
                         }
@@ -438,7 +443,8 @@ internal sealed class PluginCatalogQuery
             return this.lastResult;
         }
 
-        var repos = BuildRepoStatuses(catalog, pm, config);
+        var repoNames = new RepoDisplayNames(config);
+        var repos = BuildRepoStatuses(catalog, pm, config, repoNames);
         var hiddenNames = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
         var pinnedNames = config.PinnedPluginInternalName.ToHashSet(StringComparer.Ordinal);
         var favoriteNames = config.FavoritePluginInternalName.ToHashSet(StringComparer.Ordinal);
@@ -456,8 +462,8 @@ internal sealed class PluginCatalogQuery
             foreach (var proxy in proxies)
             {
                 rows.Add(proxy.LocalPlugin != null
-                    ? BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, proxy.LocalPlugin, proxy.RemoteManifest, favoriteNames, pinnedNames, hiddenNames, seenNames)
-                    : BuildRemoteRow(catalog, pm, proxy.RemoteManifest!, favoriteNames, pinnedNames, hiddenNames, seenNames));
+                    ? BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, proxy.LocalPlugin, proxy.RemoteManifest, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames)
+                    : BuildRemoteRow(catalog, pm, proxy.RemoteManifest!, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames));
             }
         }
         else if (query.Group == PluginCategoryManager.GroupKind.Installed &&
@@ -467,7 +473,7 @@ internal sealed class PluginCatalogQuery
             var entries = this.GatherInstalledEntries(catalog, pm, prof, filter, query, favoriteNames, pinnedNames, seenNames);
             foreach (var (plugin, remote) in entries)
             {
-                rows.Add(BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames));
+                rows.Add(BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames));
             }
         }
         else if (query.Group == PluginCategoryManager.GroupKind.DevTools &&
@@ -476,13 +482,13 @@ internal sealed class PluginCatalogQuery
             var entries = this.GatherInstalledEntries(catalog, pm, prof, InstalledPluginListFilter.Dev, query, favoriteNames, pinnedNames, seenNames);
             foreach (var (plugin, remote) in entries)
             {
-                rows.Add(BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames));
+                rows.Add(BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames));
             }
         }
 
         if (query.GroupByRepo && rows.Count > 0)
         {
-            (rows, repoGroups) = GroupRowsByRepo(catalog, rows, pm, prof, config);
+            (rows, repoGroups) = GroupRowsByRepo(catalog, rows, pm, prof, config, repoNames);
         }
 
         var crossViewSearchMatchCount = 0;
@@ -562,7 +568,7 @@ internal sealed class PluginCatalogQuery
         return detail;
     }
 
-    private static List<RepoStatusDto> BuildRepoStatuses(PluginCatalog catalog, PluginManager pm, DalamudConfiguration config)
+    private static List<RepoStatusDto> BuildRepoStatuses(PluginCatalog catalog, PluginManager pm, DalamudConfiguration config, RepoDisplayNames repoNames)
     {
         var topPins = config.PinnedRepoUrls.ToHashSet(StringComparer.Ordinal);
         var bottomPins = config.BottomPinnedRepoUrls.ToHashSet(StringComparer.Ordinal);
@@ -591,6 +597,7 @@ internal sealed class PluginCatalogQuery
 
             result.Add(new RepoStatusDto(
                 repo.PluginMasterUrl,
+                repoNames.Resolve(repo.PluginMasterUrl),
                 repo.State,
                 repo.LastSuccessfulRefresh,
                 repo.LastError,
@@ -675,7 +682,8 @@ internal sealed class PluginCatalogQuery
         List<PluginRowDto> sourceRows,
         PluginManager pm,
         ProfileManager? prof,
-        DalamudConfiguration config)
+        DalamudConfiguration config,
+        RepoDisplayNames repoNames)
     {
         var pinnedOrder = new Dictionary<string, int>(StringComparer.Ordinal);
         var bottomOrder = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -744,7 +752,7 @@ internal sealed class PluginCatalogQuery
 
             repoGroups.Add(new RepoGroupDto(
                 group.Key,
-                PluginInstallerFormatting.FormatRepoDisplayName(group.Key),
+                repoNames.Resolve(group.Key),
                 startIndex,
                 flattened.Count - startIndex,
                 enableable,
@@ -766,7 +774,8 @@ internal sealed class PluginCatalogQuery
         HashSet<string> favoriteNames,
         HashSet<string> pinnedNames,
         HashSet<string> hiddenNames,
-        HashSet<string> seenNames)
+        HashSet<string> seenNames,
+        RepoDisplayNames repoNames)
     {
         var pluginKey = PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId);
         var lockKey = GetLockKey(plugin);
@@ -840,7 +849,7 @@ internal sealed class PluginCatalogQuery
             HasConfigUi: uiBuilder?.HasConfigUi ?? false,
             DevNickname: plugin is LocalDevPlugin devPlugin ? devPlugin.Nickname : null,
             RecentUpdate: recentUpdate,
-            RepoDisplayName: PluginInstallerFormatting.FormatRepoDisplayName(repoKey),
+            RepoDisplayName: repoNames.Resolve(repoKey),
             InstalledFromOtherRepoName: null,
             Dip17Channel: plugin.Manifest.Dip17Channel ?? remote?.Dip17Channel,
             DevPluginDirectory: plugin.IsDev ? plugin.DllFile.DirectoryName : null,
@@ -855,7 +864,8 @@ internal sealed class PluginCatalogQuery
         HashSet<string> favoriteNames,
         HashSet<string> pinnedNames,
         HashSet<string> hiddenNames,
-        HashSet<string> seenNames)
+        HashSet<string> seenNames,
+        RepoDisplayNames repoNames)
     {
         var repoUrl = manifest.SourceRepo.PluginMasterUrl;
         var pluginKey = PluginOperationKeys.GetRemotePluginKey(repoUrl, manifest.InternalName);
@@ -869,7 +879,7 @@ internal sealed class PluginCatalogQuery
         var caps = PluginCapabilities.ForAvailable(catalog, manifest, pm);
         var conflictingRepoUrl = PluginCapabilities.FindConflictingInstalledRepoUrl(catalog, manifest);
         var installedFromOtherRepoName = conflictingRepoUrl != null
-            ? PluginInstallerFormatting.FormatRepoDisplayName(conflictingRepoUrl)
+            ? repoNames.Resolve(conflictingRepoUrl)
             : null;
 
         string? warningText = isIncompatible
@@ -923,7 +933,7 @@ internal sealed class PluginCatalogQuery
             HasConfigUi: false,
             DevNickname: null,
             RecentUpdate: RecentUpdateOutcome.None,
-            RepoDisplayName: PluginInstallerFormatting.FormatRepoDisplayName(repoUrl),
+            RepoDisplayName: repoNames.Resolve(repoUrl),
             InstalledFromOtherRepoName: installedFromOtherRepoName,
             Dip17Channel: manifest.Dip17Channel,
             DevPluginDirectory: null);
@@ -1325,12 +1335,13 @@ internal sealed class PluginCatalogQuery
         var pinnedNames = config.PinnedPluginInternalName.ToHashSet(StringComparer.Ordinal);
         var hiddenNames = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
         var seenNames = config.SeenPluginInternalName.ToHashSet(StringComparer.Ordinal);
+        var repoNames = new RepoDisplayNames(config);
 
         if (catalog.InstalledByKey.TryGetValue(pluginKey, out var plugin))
         {
             var remote = catalog.FindAvailableManifest(plugin);
             var update = plugin.IsDev ? null : catalog.UpdatesByPlugin.GetValueOrDefault(plugin);
-            var row = BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames);
+            var row = BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames);
 
             var imageUrls = (remote?.ImageUrls is { Count: > 0 } ? remote.ImageUrls : plugin.Manifest.ImageUrls) ?? [];
             var commands = this.GetOrBuildCommands(plugin);
@@ -1402,7 +1413,7 @@ internal sealed class PluginCatalogQuery
 
         if (catalog.AvailableByKey.TryGetValue(pluginKey, out var available))
         {
-            var row = BuildRemoteRow(catalog, pm, available, favoriteNames, pinnedNames, hiddenNames, seenNames);
+            var row = BuildRemoteRow(catalog, pm, available, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames);
             var testingOptIn = pm.HasTestingOptIn(available);
             var isOutdated = row.IsOutdated;
             var channelLabel = row.IsTesting ? "测试版" : "正式版";

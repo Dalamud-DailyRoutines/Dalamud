@@ -300,7 +300,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                         : "正式版";
                 var sourceDisplay = plugin.IsDev
                     ? "本地插件"
-                    : PluginInstallerFormatting.FormatRepoDisplayName(plugin.Manifest.InstalledFromUrl);
+                    : new RepoDisplayNames(this.configuration).Resolve(plugin.Manifest.InstalledFromUrl);
                 var sourceUrlOrPath = plugin.IsDev
                     ? plugin.DllFile.FullName
                     : plugin.Manifest.InstalledFromUrl;
@@ -331,7 +331,7 @@ internal sealed class PluginInstallerBackend : IDisposable
                     versionText,
                     availableUpdateVersion: null,
                     channelLabel,
-                    PluginInstallerFormatting.FormatRepoDisplayName(repoUrl),
+                    new RepoDisplayNames(this.configuration).Resolve(repoUrl),
                     repoUrl,
                     apiLevel);
             }
@@ -592,7 +592,7 @@ internal sealed class PluginInstallerBackend : IDisposable
 
         if (conflictingRepoUrl != null)
         {
-            var sourceName = PluginInstallerFormatting.FormatRepoDisplayName(conflictingRepoUrl);
+            var sourceName = new RepoDisplayNames(this.configuration).Resolve(conflictingRepoUrl);
             return FailPrecondition($"已从“{sourceName}”安装同名插件，请先卸载后再从其他仓库安装");
         }
 
@@ -1480,13 +1480,14 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 修改指定插件仓库的地址并同步置顶/置底引用。
+    /// 修改指定插件仓库的名称与地址，并同步置顶/置底引用。
     /// </summary>
     /// <param name="oldUrl">原仓库地址。</param>
     /// <param name="newUrl">新仓库地址。</param>
+    /// <param name="name">仓库名称；留空则清除名称，界面改为显示仓库地址。</param>
     /// <param name="migrateInstalledPlugins">是否将原仓库下已安装的非开发版插件更新来源迁移到新地址。</param>
     /// <returns>命令执行结果。</returns>
-    public CommandResult UpdateRepoUrl(string oldUrl, string newUrl, bool migrateInstalledPlugins = false)
+    public CommandResult UpdateRepo(string oldUrl, string newUrl, string? name, bool migrateInstalledPlugins = false)
     {
         if (!TryValidateRepoUrl(newUrl, out var normalizedNewUrl, out var error))
             return FailPrecondition(error);
@@ -1501,6 +1502,9 @@ internal sealed class PluginInstallerBackend : IDisposable
             return FailPrecondition("未找到要修改的仓库");
 
         var urlChanged = !string.Equals(trimmedOld, normalizedNewUrl, StringComparison.OrdinalIgnoreCase);
+        var urlEdited = !string.Equals(target.Url, normalizedNewUrl, StringComparison.Ordinal);
+        var newName = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        var keepsOldRepo = false;
         if (urlChanged &&
             this.configuration.RepoList.Any(r =>
                 !ReferenceEquals(r, target) &&
@@ -1547,10 +1551,13 @@ internal sealed class PluginInstallerBackend : IDisposable
 
                 if (failedNames.Count > 0)
                 {
+                    keepsOldRepo = true;
+
                     // 保留原仓库配置使失败插件仍有有效来源，并追加新仓库配置覆盖已迁移插件。
                     this.configuration.RepoList.Add(new PluginRepoSettings
                     {
                         Url = normalizedNewUrl,
+                        Name = newName,
                         IsEnabled = target.IsEnabled,
                     });
                     Notify(
@@ -1581,10 +1588,22 @@ internal sealed class PluginInstallerBackend : IDisposable
             ReplaceRepoUrlInList(this.configuration.BottomPinnedRepoUrls, trimmedOld, normalizedNewUrl);
         }
 
+        if (!keepsOldRepo)
+            target.Name = newName;
+
         this.configuration.QueueSave();
-        this.MarkCatalogDirty();
-        this.RaiseStateChanged();
-        this.SyncReposAndNotify();
+        if (urlEdited)
+        {
+            this.MarkCatalogDirty();
+            this.RaiseStateChanged();
+            this.SyncReposAndNotify();
+        }
+        else
+        {
+            this.InvalidateListAndDetail();
+            this.RaiseStateChanged();
+        }
+
         return new CommandResult(true);
     }
 
@@ -2209,7 +2228,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         using (this.stateLock.EnterScope())
         {
             var currentCatalog = this.EnsureCatalogLocked(pm);
-            return PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm);
+            return PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm, this.configuration);
         }
     }
 
@@ -2431,7 +2450,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         using (this.stateLock.EnterScope())
         {
             var currentCatalog = this.EnsureCatalogLocked(pm);
-            preset = PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm)
+            preset = PluginCatalogQuery.BuildPresetOverview(currentCatalog, prof, pm, this.configuration)
                                        .Presets
                                        .FirstOrDefault(p => p.Guid == presetGuid);
             if (preset != null)

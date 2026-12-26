@@ -754,7 +754,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
             var merged = new List<PluginRepoSettings>();
             var seen   = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            void TryAddRepo(string? url, bool isEnabled)
+            void TryAddRepo(string? url, bool isEnabled, string? name = null)
             {
                 if (url.IsNullOrWhitespace())
                     return;
@@ -768,20 +768,21 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                     new PluginRepoSettings
                     {
                         Url       = trimmed,
+                        Name      = name,
                         IsEnabled = isEnabled
                     }
                 );
             }
 
             foreach (var repo in this.RepoList)
-                TryAddRepo(repo.Url, repo.IsEnabled);
+                TryAddRepo(repo.Url, repo.IsEnabled, repo.Name);
 
             TryAddRepo(effectiveLegacyMainRepo, true);
 
             if (this.LegacyThirdRepoList != null)
             {
                 foreach (var repo in this.LegacyThirdRepoList)
-                    TryAddRepo(repo.Url, repo.IsEnabled);
+                    TryAddRepo(repo.Url, repo.IsEnabled, repo.Name);
             }
 
             this.RepoList = merged;

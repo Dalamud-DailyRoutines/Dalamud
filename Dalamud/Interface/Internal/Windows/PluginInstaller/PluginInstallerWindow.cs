@@ -1012,7 +1012,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var isRetrying = this.failedRepos.Exists(repo => this.retryingRepoUrls.Contains(repo.RepoUrl));
         var first = this.failedRepos[0];
         var text = this.failedRepos.Count == 1
-            ? $"{PluginInstallerFormatting.FormatRepoDisplayName(first.RepoUrl)} 刷新失败"
+            ? $"{first.DisplayName} 刷新失败"
             : $"{this.failedRepos.Count} 个仓库刷新失败";
         if (this.failedRepos.TrueForAll(repo => repo.LastSuccessUtc.HasValue))
             text += "，正在显示上次的数据";
