@@ -379,6 +379,7 @@ internal readonly record struct PluginListQuery
 internal sealed record RepoStatusDto
 (
     string                RepoUrl,
+    string                DisplayName,
     PluginRepositoryState State,
     DateTimeOffset?       LastSuccessUtc,
     string?               LastError,
@@ -606,6 +607,7 @@ internal sealed record RepoManagementItemDto
 (
     string                Url,
     string                DisplayName,
+    string?               CustomName,
     bool                  IsEnabled,
     PluginRepositoryState State,
     string?               LastError,

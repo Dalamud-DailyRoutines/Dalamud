@@ -196,10 +196,7 @@ internal sealed class PluginDetailPane
         }
         else
         {
-            var repoName = string.IsNullOrEmpty(detail.RepoDisplayName)
-                ? PluginInstallerFormatting.FormatRepoDisplayName(row.RepoUrl)
-                : detail.RepoDisplayName;
-            if (InstallerWidgets.KeyValue("来源仓库", repoName, $"{row.RepoUrl}\n点击复制链接"))
+            if (InstallerWidgets.KeyValue("来源仓库", detail.RepoDisplayName, $"{row.RepoUrl}\n点击复制链接"))
                 InstallerClipboard.Copy(row.RepoUrl, "仓库链接");
         }
 

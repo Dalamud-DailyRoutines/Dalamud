@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Globalization;
 
 using Dalamud.Plugin.Internal;
-using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 
@@ -14,77 +13,6 @@ internal static class PluginInstallerFormatting
     private const long BytesPerKilobyte = 1024;
     private const long BytesPerMegabyte = BytesPerKilobyte * 1024;
     private const long BytesPerGigabyte = BytesPerMegabyte * 1024;
-
-    private static readonly string[] StripSuffixes =
-    [
-        "/pluginmaster.json",
-        "/master.json",
-        "/index.json",
-    ];
-
-    private static readonly Dictionary<string, string> KnownRepoDisplayNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["https://raw.githubusercontent.com/Dalamud-DailyRoutines/PluginDistD17/main/pluginmaster.json"] = "Daily Routines",
-        ["https://plugins.atmoomen.top/pluginmaster.json"] = "AtmoOmen",
-        ["https://gp.xuolu.com/love.json"] = "Nyy",
-        ["https://raw.githubusercontent.com/extrant/DalamudPlugins/main/pluginmaster.json"] = "Siren",
-        ["https://plogon.meowrs.com/cn"] = "MeowZWR (CN)",
-        ["https://plogon.meowrs.com/pants"] = "MeowZWR (Pants)",
-        ["https://raw.githubusercontent.com/RedAsteroid/DalamudPlugins/main/pluginmaster.json"] = "大刺猬",
-        ["https://raw.githubusercontent.com/NiGuangOwO/DalamudPlugins/main/pluginmaster.json"] = "逆光喵",
-        ["https://raw.githubusercontent.com/Karlin-Z/DalamudPlugins/refs/heads/main/pluginmaster.json"] = "Karlin",
-        ["https://raw.githubusercontent.com/BlackCleaverLoli/MissFisher/refs/heads/main/MissFisher.json"] = "小戴 (MissFisher)",
-        ["https://github.com/Nukoooo/DalamudPlugins/raw/dev/pluginmaster.json"] = "Nukoooo",
-    };
-
-    /// <summary>
-    /// 将仓库地址格式化为适合界面展示的友好名称。
-    /// </summary>
-    /// <param name="repoUrl">仓库地址或特殊来源键。</param>
-    /// <returns>友好仓库显示名称。</returns>
-    public static string FormatRepoDisplayName(string? repoUrl)
-    {
-        if (string.IsNullOrWhiteSpace(repoUrl))
-            return "未知仓库";
-
-        var trimmed = repoUrl.Trim();
-        if (string.Equals(trimmed, SpecialPluginSource.DevPlugin, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, PluginInstallerBackend.DevPluginRepoKey, StringComparison.OrdinalIgnoreCase))
-        {
-            return "本地插件";
-        }
-
-        if (KnownRepoDisplayNames.TryGetValue(trimmed, out var knownName))
-            return knownName;
-
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
-            (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
-        {
-            if (string.Equals(uri.Host, "raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
-            {
-                var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-                if (segments.Length >= 2)
-                    return $"{segments[0]}/{segments[1]}";
-            }
-
-            var path = uri.AbsolutePath;
-            foreach (var suffix in StripSuffixes)
-            {
-                if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                {
-                    path = path[..^suffix.Length];
-                    break;
-                }
-            }
-
-            path = path.TrimEnd('/');
-            return path.Length == 0 ? uri.Host : $"{uri.Host}{path}";
-        }
-
-        return trimmed;
-    }
 
     /// <summary>
     /// 将 UTC 时间戳格式化为简短的中文相对时间文本。

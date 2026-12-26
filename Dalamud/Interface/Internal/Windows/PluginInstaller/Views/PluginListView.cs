@@ -354,7 +354,7 @@ internal sealed class PluginListView
                        (isPinned ? 18f * InstallerTheme.GlyphScale : 0f) +
                        (26f * scale);
         var name = InstallerText.Fit(
-            string.IsNullOrEmpty(group.DisplayName) ? PluginInstallerFormatting.FormatRepoDisplayName(group.RepoUrl) : group.DisplayName,
+            group.DisplayName,
             MathF.Max(40f * scale, menuX - x - reserved));
         drawList.AddText(new Vector2(x, textY), InstallerTheme.U32(InstallerTheme.Text), name.Text ?? string.Empty);
         x += name.Width + (8f * scale);
@@ -613,9 +613,7 @@ internal sealed class PluginListView
         drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(InstallerTheme.GetRepoColor(row.RepoUrl)), 2f * scale);
         x += swatch + (6f * scale);
 
-        var name = InstallerText.Fit(
-            string.IsNullOrEmpty(row.RepoDisplayName) ? PluginInstallerFormatting.FormatRepoDisplayName(row.RepoUrl) : row.RepoDisplayName,
-            right - x);
+        var name = InstallerText.Fit(row.RepoDisplayName, right - x);
         drawList.AddText(new Vector2(x, y), InstallerTheme.U32(InstallerTheme.TextMuted), name.Text ?? string.Empty);
     }
 
