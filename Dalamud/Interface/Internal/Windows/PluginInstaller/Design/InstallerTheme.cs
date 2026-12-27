@@ -178,23 +178,6 @@ internal static class InstallerTheme
     public static float ByDensity(float comfortable, float compact) => IsCompact ? compact : comfortable;
 
     /// <summary>
-    /// 按仓库地址生成稳定的识别色；同一仓库在每次启动后保持一致。
-    /// </summary>
-    /// <param name="repoUrl">仓库地址。</param>
-    /// <returns>识别色。</returns>
-    public static Vector4 GetRepoColor(string repoUrl)
-    {
-        // string.GetHashCode 每个进程随机化，这里使用 FNV-1a 保证跨进程稳定
-        var hash = 2166136261u;
-        foreach (var c in repoUrl)
-            hash = (hash ^ char.ToLowerInvariant(c)) * 16777619u;
-
-        float r = 0f, g = 0f, b = 0f;
-        ImGui.ColorConvertHSVtoRGB((hash % 360u) / 360f, 0.55f, 0.80f, ref r, ref g, ref b);
-        return new Vector4(r, g, b, 1f);
-    }
-
-    /// <summary>
     /// 将颜色转换为绘制列表使用的整数色，并叠加当前样式透明度（使禁用态自动变淡）。
     /// </summary>
     /// <param name="color">颜色。</param>

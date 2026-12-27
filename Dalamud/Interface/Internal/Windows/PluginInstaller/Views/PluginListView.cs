@@ -341,10 +341,6 @@ internal sealed class PluginListView
             0.65f);
 
         var x = min.X + (10f * scale) + (22f * InstallerTheme.GlyphScale);
-        var swatch = 8f * scale;
-        var swatchMin = new Vector2(x, centerY - (swatch * 0.5f));
-        drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(InstallerTheme.GetRepoColor(group.RepoUrl)), 2f * scale);
-        x += swatch + (8f * scale);
 
         var countText = $"{group.Count}";
         var updateText = group.UpdatableCount > 0 ? $"{group.UpdatableCount} 个可更新" : null;
@@ -607,11 +603,6 @@ internal sealed class PluginListView
         var scale = InstallerTheme.Scale;
         if (right - x < 60f * scale)
             return;
-
-        var swatch = 7f * scale;
-        var swatchMin = new Vector2(x, y + ((ImGui.GetTextLineHeight() - swatch) * 0.5f));
-        drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(InstallerTheme.GetRepoColor(row.RepoUrl)), 2f * scale);
-        x += swatch + (6f * scale);
 
         var name = InstallerText.Fit(row.RepoDisplayName, right - x);
         drawList.AddText(new Vector2(x, y), InstallerTheme.U32(InstallerTheme.TextMuted), name.Text ?? string.Empty);
