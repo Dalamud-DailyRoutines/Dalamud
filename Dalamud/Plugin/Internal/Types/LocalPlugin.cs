@@ -478,6 +478,7 @@ internal class LocalPlugin : IAsyncDisposable
 
             var manager = Service<PluginManager>.Get();
             manager.NotifyPluginsForStateChange(PluginListInvalidationKind.Loaded, [new ActivePluginsChangedEventArgs.AffectedPlugin(this, null)]);
+            this.OnLoaded();
         }
         catch (Exception ex)
         {
@@ -680,6 +681,13 @@ internal class LocalPlugin : IAsyncDisposable
     /// 在插件重新加载前调用。
     /// </summary>
     protected virtual void OnPreReload()
+    {
+    }
+
+    /// <summary>
+    /// 在插件加载成功后调用。
+    /// </summary>
+    protected virtual void OnLoaded()
     {
     }
 

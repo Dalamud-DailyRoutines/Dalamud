@@ -2007,27 +2007,6 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 忽略指定的开发版插件校验问题。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <param name="issueTypeName">问题类型名。</param>
-    public void DismissDevValidationIssue(string pluginKey, string issueTypeName)
-    {
-        if (string.IsNullOrEmpty(issueTypeName))
-            return;
-
-        if (this.FindLocalPlugin(pluginKey) is not LocalDevPlugin devPlugin)
-            return;
-
-        if (!devPlugin.DismissedValidationProblems.Contains(issueTypeName))
-        {
-            devPlugin.DismissedValidationProblems.Add(issueTypeName);
-            this.configuration.QueueSave();
-            this.InvalidateDetail();
-        }
-    }
-
-    /// <summary>
     /// 通知后端界面偏好或配置已变更，使列表和详情缓存失效。
     /// </summary>
     public void NotifyUiPreferencesChanged()

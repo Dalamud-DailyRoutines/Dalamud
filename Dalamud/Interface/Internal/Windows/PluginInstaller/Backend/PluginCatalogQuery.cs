@@ -21,7 +21,6 @@ internal sealed class PluginCatalogQuery
     private readonly PluginSearchEngine searchEngine = new();
     private readonly PluginCategoryManager categoryManager = new();
     private readonly Dictionary<Guid, CachedCommandsEntry> commandsCache = [];
-    private readonly Dictionary<Guid, CachedDevIssuesEntry> devIssuesCache = [];
 
     private PluginListQuery lastQuery;
     private bool lastIncludeDisabledInBatchUpdate;
@@ -395,12 +394,11 @@ internal sealed class PluginCatalogQuery
     }
 
     /// <summary>
-    /// 清空与运行时插件实例关联的命令和开发校验问题缓存。
+    /// 清空与运行时插件实例关联的命令缓存。
     /// </summary>
     public void ClearRuntimeCaches()
     {
         this.commandsCache.Clear();
-        this.devIssuesCache.Clear();
     }
 
     public void InvalidateList() => this.listDirty = true;
@@ -1345,7 +1343,6 @@ internal sealed class PluginCatalogQuery
 
             var imageUrls = (remote?.ImageUrls is { Count: > 0 } ? remote.ImageUrls : plugin.Manifest.ImageUrls) ?? [];
             var commands = this.GetOrBuildCommands(plugin);
-            var devIssues = plugin is LocalDevPlugin devPlugin ? this.GetOrBuildDevIssues(devPlugin) : [];
 
             var installedChangelog = plugin.IsTesting
                 ? remote?.TestingChangelog ?? plugin.Manifest.Changelog
@@ -1385,7 +1382,6 @@ internal sealed class PluginCatalogQuery
                 plugin.Manifest.Description,
                 imageUrls,
                 commands,
-                devIssues,
                 installedChangelog,
                 availableUpdateChangelog,
                 plugin.Manifest.RepoUrl ?? remote?.RepoUrl,
@@ -1529,58 +1525,9 @@ internal sealed class PluginCatalogQuery
         return commands;
     }
 
-    private IReadOnlyList<PluginValidationIssueDto> GetOrBuildDevIssues(LocalDevPlugin devPlugin)
-    {
-        var id = devPlugin.EffectiveWorkingPluginId;
-        if (!devPlugin.IsLoaded)
-        {
-            this.devIssuesCache.Remove(id);
-            return [];
-        }
-
-        if (!this.devIssuesCache.TryGetValue(id, out var cached) ||
-            !ReferenceEquals(cached.PluginInstance, devPlugin) ||
-            cached.Version != devPlugin.EffectiveVersion ||
-            cached.IsLoaded != devPlugin.IsLoaded)
-        {
-            var rawProblems = PluginValidator.CheckForProblems(devPlugin)
-                                             .Select(p => (
-                                                 TypeName: p.GetType().Name,
-                                                 Severity: p.Severity.ToString(),
-                                                 Description: p.GetLocalizedDescription()))
-                                             .ToArray();
-
-            cached = new CachedDevIssuesEntry(devPlugin, devPlugin.EffectiveVersion, devPlugin.IsLoaded, rawProblems);
-            this.devIssuesCache[id] = cached;
-        }
-
-        if (cached.Problems.Length == 0)
-            return [];
-
-        var dismissed = devPlugin.DismissedValidationProblems;
-        var result = new PluginValidationIssueDto[cached.Problems.Length];
-        for (var i = 0; i < cached.Problems.Length; i++)
-        {
-            var (typeName, severity, description) = cached.Problems[i];
-            result[i] = new PluginValidationIssueDto(
-                typeName,
-                severity,
-                description,
-                dismissed.Contains(typeName));
-        }
-
-        return result;
-    }
-
     private sealed record CachedCommandsEntry(
         LocalPlugin PluginInstance,
         Version Version,
         bool IsLoaded,
         IReadOnlyList<PluginCommandDto> Commands);
-
-    private sealed record CachedDevIssuesEntry(
-        LocalDevPlugin PluginInstance,
-        Version Version,
-        bool IsLoaded,
-        (string TypeName, string Severity, string Description)[] Problems);
 }
