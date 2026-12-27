@@ -501,41 +501,7 @@ internal sealed class PluginDetailPane
         if (InstallerWidgets.ToggleRow("##notify_errors", "产生错误时显示通知", detail.DevNotifyErrors))
             this.backend.SetDevPluginOptions(key, notifyErrors: !detail.DevNotifyErrors);
 
-        ImGuiHelpers.ScaledDummy(4f);
-        this.DrawDevIssues(detail);
         ImGuiHelpers.ScaledDummy(10f);
-    }
-
-    private void DrawDevIssues(PluginDetailDto detail)
-    {
-        if (!detail.Summary.IsLoaded)
-        {
-            ImGui.TextColored(InstallerTheme.TextMuted, "加载后可检查开发问题");
-            return;
-        }
-
-        if (detail.DevIssues.Count == 0)
-        {
-            ImGui.TextColored(InstallerTheme.Success, "没有发现开发问题");
-            return;
-        }
-
-        foreach (var issue in detail.DevIssues)
-        {
-            using var id = ImRaii.PushId(issue.TypeName);
-            var tone = issue.IsDismissed
-                ? NoticeTone.Info
-                : issue.Severity switch
-                {
-                    "Fatal" => NoticeTone.Error,
-                    "Warning" => NoticeTone.Warning,
-                    _ => NoticeTone.Info,
-                };
-            var text = issue.IsDismissed ? $"（已忽略）{issue.Description}" : issue.Description;
-            if (InstallerWidgets.Notice("##issue", tone, text, new NoticeAction(issue.IsDismissed ? null : "忽略")) == 0)
-                this.backend.DismissDevValidationIssue(detail.Summary.PluginKey, issue.TypeName);
-            ImGuiHelpers.ScaledDummy(2f);
-        }
     }
 
     private bool DrawScreenshots(PluginDetailDto detail)

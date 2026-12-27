@@ -499,21 +499,6 @@ internal sealed record PluginCommandDto
 );
 
 /// <summary>
-/// 开发插件校验问题摘要。
-/// </summary>
-/// <param name="TypeName">问题类型名称。</param>
-/// <param name="Severity">严重级别：<c>"Fatal"</c>、<c>"Warning"</c> 或 <c>"Information"</c>。</param>
-/// <param name="Description">问题描述。</param>
-/// <param name="IsDismissed">是否已被忽略。</param>
-internal sealed record PluginValidationIssueDto
-(
-    string TypeName,
-    string Severity,
-    string Description,
-    bool   IsDismissed
-);
-
-/// <summary>
 /// 插件在单个配置合集中的归属状态。
 /// </summary>
 internal sealed record PluginProfileMembershipDto
@@ -534,7 +519,6 @@ internal sealed record PluginDetailDto
     string?                                   Description,
     IReadOnlyList<string>                     ImageUrls,
     IReadOnlyList<PluginCommandDto>           Commands,
-    IReadOnlyList<PluginValidationIssueDto>   DevIssues,
     string?                                   InstalledChangelog,
     string?                                   AvailableUpdateChangelog,
     string?                                   RepoHomeUrl,

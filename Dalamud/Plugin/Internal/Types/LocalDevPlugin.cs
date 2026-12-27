@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Threading;
@@ -113,11 +112,6 @@ internal sealed class LocalDevPlugin : LocalPlugin
     public override Guid EffectiveWorkingPluginId => this.DevImposedWorkingPluginId;
 
     /// <summary>
-    /// Gets a list of validation problems that have been dismissed by the user.
-    /// </summary>
-    public List<string> DismissedValidationProblems => this.devSettings.DismissedValidationProblems;
-
-    /// <summary>
     /// Gets an optional nickname for this dev plugin, shown in the plugin list header to help
     /// distinguish plugins that share the same internal name.
     /// </summary>
@@ -190,6 +184,27 @@ internal sealed class LocalDevPlugin : LocalPlugin
     protected override void OnPreReload()
     {
         this.ReloadManifest();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnLoaded()
+    {
+        try
+        {
+            foreach (var problem in PluginValidator.CheckForProblems(this))
+            {
+                const string template = "开发检查 [{InternalName}] {Description}";
+                if (problem.Severity == PluginValidator.ValidationSeverity.Information)
+                    Log.Information(template, this.InternalName, problem.GetLocalizedDescription());
+                else
+                    Log.Warning(template, this.InternalName, problem.GetLocalizedDescription());
+            }
+        }
+        catch (Exception ex)
+        {
+            // 检查只用于提示，失败不应影响插件加载
+            Log.Error(ex, "开发检查 [{InternalName}] 执行失败", this.InternalName);
+        }
     }
 
     private void OnFileChanged(object sender, FileSystemEventArgs args)
