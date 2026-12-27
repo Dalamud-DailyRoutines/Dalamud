@@ -222,7 +222,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     {
         InstallerText.ClearCache();
         this.backend.RefreshAllRepos(false);
-        this.backend.ScanDevPlugins();
+        this.backend.ScanDevPlugins(false);
 
         if (!this.isSearchTextPrefilled)
             this.ClearSearch();
@@ -815,7 +815,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 const string scanLabel = "扫描本地插件";
                 Place(InstallerWidgets.GetButtonWidth(scanLabel));
                 if (InstallerWidgets.Button("##scan_dev", scanLabel))
-                    this.backend.ScanDevPlugins();
+                    this.backend.ScanDevPlugins(true);
             }
             else if (this.backend.IsReady && !result.SafeMode)
             {

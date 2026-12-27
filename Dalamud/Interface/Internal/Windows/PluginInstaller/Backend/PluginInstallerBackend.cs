@@ -1747,9 +1747,10 @@ internal sealed class PluginInstallerBackend : IDisposable
     }
 
     /// <summary>
-    /// 重新扫描本地开发版插件目录。
+    /// 重新扫描本地开发版插件目录。发现新插件时总会通知。
     /// </summary>
-    public void ScanDevPlugins()
+    /// <param name="isUserInitiated">是否由用户主动触发；自动扫描没有结果时不通知，失败时只写日志。</param>
+    public void ScanDevPlugins(bool isUserInitiated)
     {
         var pm = this.GetPluginManager();
         if (pm == null)
@@ -1760,17 +1761,20 @@ internal sealed class PluginInstallerBackend : IDisposable
             try
             {
                 var result = await pm.ScanDevPluginsAsync().ConfigureAwait(false);
-                if (!result.HasConfiguredPaths)
-                    Notify("尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径", "扫描本地插件", NotificationType.Info);
-                else if (result.AddedCount > 0)
+                if (result.AddedCount > 0)
                     Notify($"发现 {result.AddedCount} 个新的本地插件", "扫描本地插件", NotificationType.Success);
+                else if (!isUserInitiated)
+                    return;
+                else if (!result.HasConfiguredPaths)
+                    Notify("尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径", "扫描本地插件", NotificationType.Info);
                 else
                     Notify("未发现新的本地插件", "扫描本地插件", NotificationType.Info);
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "扫描本地开发版插件失败");
-                Notify("扫描本地插件失败，请查看日志。", "扫描本地插件", NotificationType.Error);
+                if (isUserInitiated)
+                    Notify("扫描本地插件失败，请查看日志。", "扫描本地插件", NotificationType.Error);
             }
             finally
             {
