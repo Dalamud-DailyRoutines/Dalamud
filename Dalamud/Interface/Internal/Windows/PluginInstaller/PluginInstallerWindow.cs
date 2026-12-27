@@ -95,8 +95,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private float lastLogicalHeight = DefaultWindowHeight;
     private float? pendingTargetWidth;
     private bool appliedOneShotSize;
-    private float lastCompactListWidth = CompactDefaultWidth - SidebarView.CollapsedWidth;
-    private bool wasDetailOpen;
+    private float lastCompactLayoutWidth = CompactDefaultWidth;
 
     private int selectionResolveDirty;
     private int operationsDirty = 1;
@@ -595,14 +594,20 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var bodyBottom = max.Y - trayHeight;
 
         var isNarrow = GetMaxViewportLogicalWidth(scale) < MinExpandedWidth;
-        var showDetail = this.IsPluginListPage() && !string.IsNullOrEmpty(this.selectedPluginKey) && this.wasDetailOpen && !isNarrow;
-        this.wasDetailOpen = !string.IsNullOrEmpty(this.selectedPluginKey);
+
+        // 绘制页面时选中项可能被清除，本帧仍按布局时的选中项绘制详情，避免闪现空面板
+        var detailKey = this.selectedPluginKey;
+        var showDetail = this.IsPluginListPage() && !string.IsNullOrEmpty(detailKey) && !isNarrow;
 
         // 展开侧栏须为内容保留可用宽度，否则退回图标条并以浮层展示导航
         var logicalWidth = (max.X - min.X) / scale;
         var expandedSidebarWidth = this.sidebarView.MeasureExpandedWidth(result);
         var requiredContentWidth = showDetail ? MinListWidth + MinDetailWidth : this.IsPluginListPage() ? MinPinnedListWidth : MinUtilityContentWidth;
         var sidebarHasRoom = logicalWidth - (expandedSidebarWidth / scale) >= requiredContentWidth;
+
+        // 打开详情会加宽窗口；侧栏沿用打开前的判断，避免随之自动展开而挤窄列表
+        if (showDetail)
+            sidebarHasRoom &= this.lastCompactLayoutWidth - (expandedSidebarWidth / scale) >= MinPinnedListWidth;
         var sidebarWidth = this.sidebarView.IsExpanded(sidebarHasRoom) ? expandedSidebarWidth : SidebarView.CollapsedWidth * scale;
 
         var contentLeft = min.X + sidebarWidth;
@@ -611,12 +616,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         if (showDetail)
         {
             // 列表保持打开详情前的宽度，避免展开时行内容重新排版
-            var listWidth = Math.Clamp(this.lastCompactListWidth * scale, MinListWidth * scale, MathF.Max(MinListWidth * scale, contentWidth - (MinDetailWidth * scale)));
+            var listWidth = Math.Clamp((this.lastCompactLayoutWidth * scale) - sidebarWidth, MinListWidth * scale, MathF.Max(MinListWidth * scale, contentWidth - (MinDetailWidth * scale)));
             detailWidth = contentWidth - listWidth;
         }
         else if (this.IsPluginListPage() && !this.appliedOneShotSize && !this.pendingTargetWidth.HasValue && string.IsNullOrEmpty(this.selectedPluginKey))
         {
-            this.lastCompactListWidth = contentWidth / scale;
+            this.lastCompactLayoutWidth = logicalWidth;
         }
 
         var rounding = style.WindowRounding;
@@ -688,7 +693,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             ImGui.SetCursorScreenPos(detailMin);
             using var detail = ImRaii.Child("##XlInstallerDetail"u8, new Vector2(max.X - padding + (6f * scale), bodyBottom - (4f * scale)) - detailMin, false, paneFlags);
             if (detail)
-                this.detailPane.Draw(this.selectedPluginKey, false, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
+                this.detailPane.Draw(detailKey, false, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
         }
 
         if (trayHeight > 0f)
