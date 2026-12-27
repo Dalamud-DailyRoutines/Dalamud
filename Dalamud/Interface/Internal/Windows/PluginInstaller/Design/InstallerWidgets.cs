@@ -66,6 +66,7 @@ internal readonly record struct NoticeAction(string? Label, bool Enabled = true)
 /// </summary>
 internal static class InstallerWidgets
 {
+    private const float NavRailIconCenter = 16f;
     private const float NavIconCenter = 17f;
     private const float NavTextLeft = 33f;
     private const float NavPaddingRight = 9f;
@@ -444,6 +445,14 @@ internal static class InstallerWidgets
     }
 
     /// <summary>
+    /// 获取导航项图标中心相对左边缘的偏移。
+    /// </summary>
+    /// <param name="expansion">展开程度，0 为图标条。</param>
+    /// <returns>偏移（像素）。</returns>
+    public static float GetNavIconCenter(float expansion) =>
+        float.Lerp(NavRailIconCenter * InstallerTheme.Scale, NavIconCenter * InstallerTheme.GlyphScale, expansion);
+
+    /// <summary>
     /// 绘制侧栏导航项。
     /// </summary>
     /// <param name="id">控件标识。</param>
@@ -453,7 +462,7 @@ internal static class InstallerWidgets
     /// <param name="selected">是否为当前页。</param>
     /// <param name="trailingColor">右侧文本颜色；为空时使用弱化色。</param>
     /// <param name="emphasized">是否强调文本，用于标记命中搜索的分类。</param>
-    /// <param name="compact">是否仅显示图标；文本与计数改由悬停提示给出。</param>
+    /// <param name="expansion">展开程度：1 显示完整内容；0 仅显示图标，文本与计数改由悬停提示给出；其间为过渡。</param>
     /// <returns>是否被点击。</returns>
     public static bool NavItem(
         string id,
@@ -463,7 +472,7 @@ internal static class InstallerWidgets
         bool selected,
         Vector4? trailingColor = null,
         bool emphasized = false,
-        bool compact = false)
+        float expansion = 1f)
     {
         var scale = InstallerTheme.Scale;
         var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), InstallerTheme.ControlHeight);
@@ -478,21 +487,28 @@ internal static class InstallerWidgets
         var drawList = ImGui.GetWindowDrawList();
         var centerY = min.Y + (size.Y * 0.5f);
         var textY = centerY - (ImGui.GetTextLineHeight() * 0.5f);
-        var iconX = compact ? min.X + (size.X * 0.5f) : min.X + (NavIconCenter * InstallerTheme.GlyphScale);
-        var iconColor = selected ? InstallerTheme.AccentText : compact ? InstallerTheme.TextSecondary : InstallerTheme.TextMuted;
-        DrawIcon(drawList, icon, new Vector2(iconX, centerY), iconColor, compact ? 0.95f : 0.86f);
+        var iconX = min.X + GetNavIconCenter(expansion);
+        var iconColor = selected ? InstallerTheme.AccentText : Vector4.Lerp(InstallerTheme.TextSecondary, InstallerTheme.TextMuted, expansion);
+        DrawIcon(drawList, icon, new Vector2(iconX, centerY), iconColor, float.Lerp(0.95f, 0.86f, expansion));
 
-        if (compact)
+        // 收起时用圆点保留“有更新 / 有失败”这类需要处理的信号
+        if (expansion < 1f && trailingColor is { } signal && !string.IsNullOrEmpty(trailing))
         {
-            // 收起时用圆点保留“有更新 / 有失败”这类需要处理的信号
-            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, (size.X * 0.5f) - (4f * scale));
-            if (trailingColor is { } signal && !string.IsNullOrEmpty(trailing))
-                drawList.AddCircleFilled(new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)), 3.5f * scale, InstallerTheme.U32(signal), 16);
+            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, (NavRailIconCenter - 4f) * scale);
+            drawList.AddCircleFilled(
+                new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)),
+                3.5f * scale,
+                InstallerTheme.U32(signal with { W = signal.W * (1f - expansion) }),
+                16);
+        }
 
+        if (expansion <= 0f)
+        {
             Tooltip(string.IsNullOrEmpty(trailing) ? label : $"{label}  {trailing}");
             return clicked;
         }
 
+        using var alpha = PushAlpha(expansion);
         var right = min.X + size.X - (NavPaddingRight * scale);
         if (!string.IsNullOrEmpty(trailing))
         {
@@ -635,6 +651,14 @@ internal static class InstallerWidgets
             drawList.AddText(ImGui.GetFont(), ImGui.GetFontSize() * sizeFactor, center - (size * 0.5f), InstallerTheme.U32(color), text);
         }
     }
+
+    /// <summary>
+    /// 在当前不透明度上叠加一层，用于淡入淡出。
+    /// </summary>
+    /// <param name="alpha">不透明度，范围 0 至 1。</param>
+    /// <returns>释放时还原样式。</returns>
+    public static ImRaii.StyleDisposable PushAlpha(float alpha) =>
+        ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * alpha);
 
     /// <summary>
     /// 压入与 <see cref="InstallerTheme.ControlHeight"/> 等高的输入框、下拉框样式。
