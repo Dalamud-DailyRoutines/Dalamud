@@ -432,12 +432,7 @@ internal sealed class RepoManagerView : IDisposable
             drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted), installed);
         }
 
-        var swatch = 8f * scale;
-        var swatchMin = new Vector2(min.X + (12f * scale), line1Y + ((ImGui.GetTextLineHeight() - swatch) * 0.5f));
-        var swatchColor = InstallerTheme.GetRepoColor(repo.Url);
-        drawList.AddRectFilled(swatchMin, swatchMin + new Vector2(swatch), InstallerTheme.U32(repo.IsEnabled ? swatchColor : swatchColor with { W = 0.35f }), 2f * scale);
-
-        var textLeft = min.X + (30f * scale);
+        var textLeft = min.X + (12f * scale);
         DrawRepoText(repo, textLeft, statsRight - statsWidth - (10f * scale), line1Y, line2Y, drawList);
 
         ImGui.SetCursorScreenPos(min);
