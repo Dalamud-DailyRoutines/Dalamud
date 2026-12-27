@@ -1419,7 +1419,6 @@ internal sealed class PluginCatalogQuery
                 available.Description,
                 available.ImageUrls ?? [],
                 [],
-                [],
                 available.Changelog,
                 null,
                 available.RepoUrl,
