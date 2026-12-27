@@ -30,6 +30,7 @@ internal sealed class OperationBarView
 
     private readonly PluginInstallerBackend backend;
     private readonly List<PluginOperationSnapshot> visibleOperations = [];
+    private readonly InstallerTransition reveal = new(0.18f);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OperationBarView"/> class.
@@ -57,7 +58,12 @@ internal sealed class OperationBarView
         operation.Stage == PluginOperationStage.Downloading && operation.Download?.Fraction is { } fraction ? fraction : null;
 
     /// <summary>
-    /// 更新可见任务并返回本帧任务栏高度；没有需要展示的任务时为 0。
+    /// Gets 任务栏完全出现时的高度（像素）。
+    /// </summary>
+    private static float FullHeight => MathF.Max(BaseHeight * InstallerTheme.Scale, InstallerTheme.ControlHeight + (6f * InstallerTheme.Scale));
+
+    /// <summary>
+    /// 更新可见任务并返回本帧任务栏高度；没有需要展示的任务时逐渐收至 0。
     /// </summary>
     /// <param name="operations">全部操作快照。</param>
     /// <returns>高度（像素）。</returns>
@@ -76,16 +82,20 @@ internal sealed class OperationBarView
                 this.visibleOperations.Add(operation);
         }
 
-        return this.visibleOperations.Count > 0 ? MathF.Max(BaseHeight * InstallerTheme.Scale, InstallerTheme.ControlHeight + (6f * InstallerTheme.Scale)) : 0f;
+        return MathF.Round(FullHeight * this.reveal.MoveTo(this.visibleOperations.Count > 0 ? 1f : 0f));
     }
 
     /// <summary>
-    /// 绘制任务栏。须在 <see cref="Update"/> 返回非零高度时调用。
+    /// 绘制任务栏。须在 <see cref="Update"/> 返回非零高度时调用；内容按完整高度排版，由调用方裁剪。
     /// </summary>
     /// <param name="min">任务栏左上角（屏幕坐标）。</param>
-    /// <param name="size">任务栏尺寸。</param>
-    public void Draw(Vector2 min, Vector2 size)
+    /// <param name="width">任务栏宽度。</param>
+    public void Draw(Vector2 min, float width)
     {
+        if (this.visibleOperations.Count == 0)
+            return;
+
+        var size = new Vector2(width, FullHeight);
         PluginOperationSnapshot? current = null;
         var activeCount = 0;
         var failedCount = 0;

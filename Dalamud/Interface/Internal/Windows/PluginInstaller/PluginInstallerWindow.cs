@@ -73,6 +73,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly HashSet<PluginCategoryManager.CategoryKind> highlightedCategories = [];
     private readonly HashSet<string> retryingRepoUrls = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RepoStatusDto> failedRepos = [];
+    private readonly InstallerTransition windowWidth = new(0.2f, CompactDefaultWidth);
+    private readonly InstallerTransition detailFade = new(0.16f, 1f);
+    private readonly InstallerTransition pageFade = new(0.16f, 1f);
     private readonly Action closeDetail;
     private readonly Action searchAllPlugins;
     private readonly Action openRepositories;
@@ -93,9 +96,14 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private float rememberedWideUtilityWidth = WideUtilityDefaultWidth;
     private float lastLogicalWidth = CompactDefaultWidth;
     private float lastLogicalHeight = DefaultWindowHeight;
-    private float? pendingTargetWidth;
-    private bool appliedOneShotSize;
+    private bool hasForcedSize;
+    private bool isDocked;
     private float lastCompactLayoutWidth = CompactDefaultWidth;
+
+    // 收起期间详情已取消选中，仍按关闭前的内容与宽度绘制到窗口收窄为止
+    private string? shownDetailKey;
+    private float shownDetailWidth;
+    private (PluginCategoryManager.GroupKind Group, PluginCategoryManager.CategoryKind Category, bool IsDetail)? shownPage;
 
     private int selectionResolveDirty;
     private int operationsDirty = 1;
@@ -250,6 +258,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         if (this.disposed)
             return;
 
+        // 二者可能改变窗口宽度模式，须先于宽度计算
+        this.ResolveSelectionIfDirty();
+        this.EnsureValidCategorySelection();
+
         var scale = ImGuiHelpers.GlobalScale;
         var maxViewportW = GetMaxViewportLogicalWidth(scale);
         var desiredMode = this.GetDesiredWidthMode();
@@ -259,34 +271,44 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             WindowWidthMode.WideUtility => MinManagementWidth,
             _ => MinCompactWidth,
         };
-
-        this.SizeConstraints = new WindowSizeConstraints
-        {
-            MinimumSize = new Vector2(MathF.Min(modeMinWidth, maxViewportW), this.configuration.PluginInstallerCompact ? MinCompactLayoutHeight : MinWindowHeight),
-        };
+        modeMinWidth = MathF.Min(modeMinWidth, maxViewportW);
 
         if (this.hasInitializedWindowMode && desiredMode != this.lastWindowMode)
         {
-            this.pendingTargetWidth = this.ComputeTransitionTargetWidth(this.lastWindowMode, desiredMode, this.lastLogicalWidth);
+            var target = Math.Clamp(this.ComputeTransitionTargetWidth(this.lastWindowMode, desiredMode, this.lastLogicalWidth), modeMinWidth, maxViewportW);
+            var current = this.windowWidth.IsRunning ? this.windowWidth.Value : this.lastLogicalWidth;
             this.lastWindowMode = desiredMode;
+
+            // 停靠时宽度由停靠区域决定
+            if (!this.isDocked)
+            {
+                this.lastLogicalWidth = target;
+                this.windowWidth.Start(current, target);
+            }
         }
 
-        if (this.pendingTargetWidth.HasValue)
+        if (this.windowWidth.IsRunning)
         {
-            var clampedMin = MathF.Min(modeMinWidth, maxViewportW);
-            var targetW = Math.Clamp(this.pendingTargetWidth.Value, clampedMin, maxViewportW);
+            var width = this.windowWidth.Advance();
             var height = this.lastLogicalHeight > 100f ? this.lastLogicalHeight : DefaultWindowHeight;
-            this.Size = new Vector2(targetW, height);
+            modeMinWidth = MathF.Min(modeMinWidth, width);
+
+            // ImGui 会对窗口尺寸向下取整，略微抬高以免浮点误差使窗口在反复开关后逐渐缩小
+            this.Size = new Vector2(ToPixels(width, scale) + 0.1f, ToPixels(height, scale) + 0.1f) / scale;
             this.SizeCondition = ImGuiCond.Always;
-            this.appliedOneShotSize = true;
-            this.pendingTargetWidth = null;
+            this.hasForcedSize = true;
         }
-        else if (this.appliedOneShotSize)
+        else if (this.hasForcedSize)
         {
             this.Size = null;
             this.SizeCondition = ImGuiCond.None;
-            this.appliedOneShotSize = false;
+            this.hasForcedSize = false;
         }
+
+        this.SizeConstraints = new WindowSizeConstraints
+        {
+            MinimumSize = new Vector2(modeMinWidth, this.configuration.PluginInstallerCompact ? MinCompactLayoutHeight : MinWindowHeight),
+        };
     }
 
     /// <inheritdoc/>
@@ -297,8 +319,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         this.imageCache.ProcessPendingDisposals();
 
-        this.ResolveSelectionIfDirty();
-        this.EnsureValidCategorySelection();
+        this.isDocked = ImGui.IsWindowDocked();
         this.SyncWindowSizeMemory();
 
         var query = new PluginListQuery(
@@ -394,6 +415,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         return MathF.Max(400f, logicalVp - 20f);
     }
 
+    private static float ToPixels(float logicalLength, float scale) => MathF.Round(logicalLength * scale);
+
     private float ComputeTransitionTargetWidth(WindowWidthMode fromMode, WindowWidthMode toMode, float currentLogicalWidth)
     {
         return (fromMode, toMode) switch
@@ -410,7 +433,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void SyncWindowSizeMemory()
     {
-        if (this.appliedOneShotSize || this.pendingTargetWidth.HasValue)
+        if (this.hasForcedSize)
             return;
 
         var scale = ImGuiHelpers.GlobalScale;
@@ -477,6 +500,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var resolved = this.backend.ResolvePluginKeyAfterCatalogChange(this.selectedPluginKey);
         if (!string.Equals(resolved, this.selectedPluginKey, StringComparison.Ordinal))
         {
+            // 插件键变化时详情仍是同一个插件，不重新淡入；插件消失时详情只留底色收起
+            this.shownDetailKey = resolved;
             this.selectedPluginKey = resolved;
             if (string.IsNullOrEmpty(resolved))
                 this.narrowShowingDetail = false;
@@ -578,6 +603,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// <summary>
     /// 绘制窗口布局：左侧栏、中部页面、右侧详情面板与底部任务栏。
     /// 侧栏、详情与任务栏的底色铺满到窗口边缘，以底色层次代替分隔线与边框。
+    /// <para>
+    /// 过渡期间各区域始终按过渡结束后的宽度排版，只移动位置与裁剪范围，因此文字不会逐帧重新省略。
+    /// </para>
     /// </summary>
     private void DrawLayout(PluginListResult result)
     {
@@ -599,8 +627,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var detailKey = this.selectedPluginKey;
         var showDetail = this.IsPluginListPage() && !string.IsNullOrEmpty(detailKey) && !isNarrow;
 
+        var isResizing = this.windowWidth.IsRunning && !this.isDocked;
+        var layoutRight = isResizing ? windowPos.X + ToPixels(this.windowWidth.Target, scale) - border : max.X;
+
         // 展开侧栏须为内容保留可用宽度，否则退回图标条并以浮层展示导航
-        var logicalWidth = (max.X - min.X) / scale;
+        var logicalWidth = (layoutRight - min.X) / scale;
         var expandedSidebarWidth = this.sidebarView.MeasureExpandedWidth(result);
         var requiredContentWidth = showDetail ? MinListWidth + MinDetailWidth : this.IsPluginListPage() ? MinPinnedListWidth : MinUtilityContentWidth;
         var sidebarHasRoom = logicalWidth - (expandedSidebarWidth / scale) >= requiredContentWidth;
@@ -608,10 +639,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         // 打开详情会加宽窗口；侧栏沿用打开前的判断，避免随之自动展开而挤窄列表
         if (showDetail)
             sidebarHasRoom &= this.lastCompactLayoutWidth - (expandedSidebarWidth / scale) >= MinPinnedListWidth;
-        var sidebarWidth = this.sidebarView.IsExpanded(sidebarHasRoom) ? expandedSidebarWidth : SidebarView.CollapsedWidth * scale;
+        var sidebarWidth = this.sidebarView.GetSettledWidth(sidebarHasRoom);
+        var visibleSidebarWidth = this.sidebarView.UpdateVisibleWidth(sidebarHasRoom);
 
-        var contentLeft = min.X + sidebarWidth;
-        var contentWidth = max.X - contentLeft;
+        var contentLeft = min.X + visibleSidebarWidth;
+        var contentWidth = layoutRight - min.X - sidebarWidth;
         var detailWidth = 0f;
         if (showDetail)
         {
@@ -619,10 +651,27 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             var listWidth = Math.Clamp((this.lastCompactLayoutWidth * scale) - sidebarWidth, MinListWidth * scale, MathF.Max(MinListWidth * scale, contentWidth - (MinDetailWidth * scale)));
             detailWidth = contentWidth - listWidth;
         }
-        else if (this.IsPluginListPage() && !this.appliedOneShotSize && !this.pendingTargetWidth.HasValue && string.IsNullOrEmpty(this.selectedPluginKey))
+        else if (this.IsPluginListPage() && !this.hasForcedSize && string.IsNullOrEmpty(this.selectedPluginKey))
         {
             this.lastCompactLayoutWidth = logicalWidth;
         }
+
+        if (showDetail)
+        {
+            if (!string.Equals(this.shownDetailKey, detailKey, StringComparison.Ordinal))
+                this.detailFade.Start(0f, 1f);
+            this.shownDetailKey = detailKey;
+            this.shownDetailWidth = detailWidth;
+        }
+        else if (!isResizing || !this.IsPluginListPage())
+        {
+            this.shownDetailKey = null;
+            this.shownDetailWidth = 0f;
+        }
+
+        var detailAlpha = showDetail ? this.detailFade.Advance() : 1f - this.windowWidth.Progress;
+        var detailLeft = layoutRight - detailWidth;
+        var detailRight = detailLeft + this.shownDetailWidth;
 
         var rounding = style.WindowRounding;
         drawList.PushClipRect(min, max, false);
@@ -632,10 +681,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             InstallerTheme.U32(InstallerTheme.Sunken),
             rounding,
             trayHeight > 0f ? ImDrawFlags.RoundCornersNone : ImDrawFlags.RoundCornersBottomLeft);
-        if (showDetail)
+        if (this.shownDetailWidth > 0f && detailLeft < max.X)
         {
             drawList.AddRectFilled(
-                new Vector2(max.X - detailWidth, min.Y),
+                new Vector2(detailLeft, min.Y),
                 new Vector2(max.X, bodyBottom),
                 InstallerTheme.U32(InstallerTheme.Raised),
                 rounding,
@@ -658,8 +707,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var inset = 6f * scale;
         using var background = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero);
 
+        var sidebarLayoutWidth = this.sidebarView.IsCollapsed ? visibleSidebarWidth : expandedSidebarWidth;
         ImGui.SetCursorScreenPos(min + new Vector2(inset, inset + scale));
-        using (var sidebar = ImRaii.Child("##XlInstallerNav"u8, new Vector2(sidebarWidth - (inset * 2f), bodyBottom - min.Y - (inset * 2f)), false, paneFlags))
+        ImGui.PushClipRect(min, new Vector2(contentLeft, bodyBottom), true);
+        using (var sidebar = ImRaii.Child("##XlInstallerNav"u8, new Vector2(sidebarLayoutWidth - (inset * 2f), bodyBottom - min.Y - (inset * 2f)), false, paneFlags))
         {
             if (sidebar)
             {
@@ -676,30 +727,43 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             }
         }
 
+        ImGui.PopClipRect();
+
+        // 侧栏中的点击可能刚切换了页面，在此判断才能从新页面的第一帧开始淡入
+        var currentPage = (this.currentGroupKind, this.currentCategoryKind, isNarrow && this.narrowShowingDetail);
+        if (this.shownPage is { } previousPage && previousPage != currentPage)
+            this.pageFade.Start(0f, 1f);
+        this.shownPage = currentPage;
+
         var gutter = 10f * scale;
         var pageMin = new Vector2(contentLeft + gutter, min.Y + gutter);
-        var pageMax = new Vector2(max.X - detailWidth - gutter, bodyBottom - (4f * scale));
+        var pageSize = new Vector2(contentWidth - detailWidth - (gutter * 2f), bodyBottom - (4f * scale) - pageMin.Y);
         ImGui.SetCursorScreenPos(pageMin);
-        using (var page = ImRaii.Child("##XlInstallerContent"u8, Vector2.Max(Vector2.One, pageMax - pageMin), false, paneFlags))
+        ImGui.PushClipRect(new Vector2(contentLeft, min.Y), new Vector2(detailLeft, bodyBottom), true);
+        using (InstallerWidgets.PushAlpha(this.pageFade.Advance()))
+        using (var page = ImRaii.Child("##XlInstallerContent"u8, Vector2.Max(Vector2.One, pageSize), false, paneFlags))
         {
             if (page)
                 this.DrawPage(result, isNarrow);
         }
 
-        if (showDetail)
+        ImGui.PopClipRect();
+
+        if (!string.IsNullOrEmpty(this.shownDetailKey) && this.shownDetailWidth > 0f)
         {
             var padding = 14f * scale;
-            var detailMin = new Vector2(max.X - detailWidth + padding, min.Y + gutter);
+            var detailMin = new Vector2(detailLeft + padding, min.Y + gutter);
             ImGui.SetCursorScreenPos(detailMin);
-            using var detail = ImRaii.Child("##XlInstallerDetail"u8, new Vector2(max.X - padding + (6f * scale), bodyBottom - (4f * scale)) - detailMin, false, paneFlags);
+            using var alpha = InstallerWidgets.PushAlpha(detailAlpha);
+            using var detail = ImRaii.Child("##XlInstallerDetail"u8, new Vector2(detailRight - padding + (6f * scale), bodyBottom - (4f * scale)) - detailMin, false, paneFlags);
             if (detail)
-                this.detailPane.Draw(detailKey, false, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
+                this.detailPane.Draw(this.shownDetailKey, false, this.closeDetail, this.operationsByPluginKey, this.busyLockKeys);
         }
 
         if (trayHeight > 0f)
         {
             ImGui.PushClipRect(min, max, false);
-            this.operationBarView.Draw(new Vector2(min.X, bodyBottom), new Vector2(max.X - min.X, trayHeight));
+            this.operationBarView.Draw(new Vector2(min.X, bodyBottom), max.X - min.X);
             ImGui.PopClipRect();
         }
     }
