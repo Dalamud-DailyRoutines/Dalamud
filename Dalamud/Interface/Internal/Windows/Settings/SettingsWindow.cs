@@ -44,7 +44,9 @@ internal sealed class SettingsWindow : Window
             new SettingsTabGeneral(),
             new SettingsTabLook(),
             new SettingsTabPlugin(), // REGION TODO: 国服修改
+            new SettingsTabAudio(),
             new SettingsTabDtr(),
+            new SettingsTabTooltips(),
             new SettingsTabExperimental()
         ];
     }
@@ -260,12 +262,12 @@ internal sealed class SettingsWindow : Window
 
         foreach (var settingsTab in this.tabs)
         {
-            var eligible = settingsTab.Entries.Where(x => x.MatchesSearch(this.searchInput));
+            var eligible = settingsTab.Entries.Where(x => x.MatchesSearch(this.searchInput)).ToList();
 
-            if (!eligible.Any())
+            if (eligible.Count == 0)
                 continue;
 
-            any |= true;
+            any = true;
 
             ImGui.TextColored(ImGuiColors.DalamudGrey, settingsTab.Title);
             ImGui.Dummy(new Vector2(5));

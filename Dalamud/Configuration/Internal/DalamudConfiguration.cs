@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -19,6 +20,7 @@ using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
+using Dalamud.Plugin.Services;
 using Dalamud.Storage;
 using Dalamud.Utility;
 using Newtonsoft.Json;
@@ -510,6 +512,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public List<AutoUpdatePreference> PluginAutoUpdatePreferences { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets a list of plugins with their own audio settings.
+    /// </summary>
+    public List<PluginAudioPreference> PluginAudioPreferences { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.
     /// </summary>
     public bool WindowIsImmersive { get; set; }
@@ -591,6 +598,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public string? DalamudBetaKind { get; set; }
 #pragma warning restore SA1516
 #pragma warning restore SA1600
+
+    /// <summary>
+    /// Gets or sets the order of plugins using the <see cref="ITooltip"/> service (internal name).
+    /// </summary>
+    public List<string> TooltipOrder { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the list of plugins that the user has disabled custom tooltips for (internal name).
+    /// </summary>
+    public List<string> TooltipIgnore { get; set; } = [];
 
     /// <summary>
     /// Load a configuration from the provided path.

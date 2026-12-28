@@ -14,8 +14,9 @@ namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
 [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "Internals")]
 internal sealed class SettingsTabDtr : SettingsTab
 {
+    private readonly Dictionary<string, bool> unsavedWasShown = [];
+
     private List<string>? dtrOrder;
-    private List<string>? dtrIgnore;
     private int           dtrSpacing;
     private bool          dtrSwapDirection;
 
@@ -117,6 +118,10 @@ internal sealed class SettingsTabDtr : SettingsTab
                 else
                     ignore.Add(title);
 
+                this.unsavedWasShown.TryAdd(title, isShown);
+                if (this.unsavedWasShown[title] == nextIsShow)
+                    this.unsavedWasShown.Remove(title);
+
                 dtrBar.MakeDirty(title);
             }
 
@@ -142,7 +147,7 @@ internal sealed class SettingsTabDtr : SettingsTab
         ImGui.SliderInt("##Spacing"u8, ref this.dtrSpacing, 0, 40);
 
         ImGui.NewLine();
-        
+
         ImGui.Text("排列方向");
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "勾选后，“基本信息”界面中的条目将向右展开。");
         ImGui.Checkbox("向右展开"u8, ref this.dtrSwapDirection);
@@ -153,8 +158,14 @@ internal sealed class SettingsTabDtr : SettingsTab
     public override void OnClose()
     {
         var configuration = Service<DalamudConfiguration>.Get();
-        configuration.DtrOrder  = this.dtrOrder;
-        configuration.DtrIgnore = this.dtrIgnore;
+        configuration.DtrOrder = this.dtrOrder;
+
+        var unchanged = configuration.DtrIgnore!.Where(x => !this.unsavedWasShown.ContainsKey(x));
+        var restored  = this.unsavedWasShown.Where(x => !x.Value).Select(x => x.Key);
+        configuration.DtrIgnore = [.. unchanged, .. restored];
+        this.unsavedWasShown.Clear();
+
+        configuration.QueueSave();
 
         base.OnClose();
     }
@@ -166,8 +177,7 @@ internal sealed class SettingsTabDtr : SettingsTab
         this.dtrSpacing       = configuration.DtrSpacing;
         this.dtrSwapDirection = configuration.DtrSwapDirection;
 
-        this.dtrOrder  = configuration.DtrOrder;
-        this.dtrIgnore = configuration.DtrIgnore;
+        this.dtrOrder = configuration.DtrOrder;
 
         base.Load();
     }
@@ -179,8 +189,8 @@ internal sealed class SettingsTabDtr : SettingsTab
         configuration.DtrSpacing       = this.dtrSpacing;
         configuration.DtrSwapDirection = this.dtrSwapDirection;
 
-        this.dtrOrder  = configuration.DtrOrder;
-        this.dtrIgnore = configuration.DtrIgnore;
+        this.dtrOrder = configuration.DtrOrder;
+        this.unsavedWasShown.Clear();
 
         base.Save();
     }
