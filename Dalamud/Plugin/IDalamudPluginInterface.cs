@@ -90,8 +90,12 @@ public interface IDalamudPluginInterface : IServiceProvider
     bool IsTesting { get; }
 
     /// <summary>
-    /// Gets a value indicating whether this plugin's load status is controlled by a profile/collection.
+    /// Gets a value indicating whether this plugin is a member of at least one user-created profile/collection.
     /// </summary>
+    /// <remarks>
+    /// Collections are presets that can be applied to plugins. Being in one does not mean that the collection currently
+    /// controls whether this plugin is loaded.
+    /// </remarks>
     bool IsInProfile { get; }
 
     /// <summary>

@@ -41,6 +41,11 @@ internal class PluginUpdateStatus
         /// The update succeeded.
         /// </summary>
         Success,
+
+        /// <summary>
+        /// The update was canceled by the user.
+        /// </summary>
+        Canceled,
     }
 
     /// <summary> Gets data about the affected plugin. </summary>
@@ -57,6 +62,16 @@ internal class PluginUpdateStatus
     public bool HasChangelog { get; init; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the plugin was loaded and persisted as enabled after updating.
+    /// </summary>
+    public bool EnabledAfterUpdate { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether updating succeeded but enabling the plugin afterward failed.
+    /// </summary>
+    public bool EnableAfterUpdateFailed { get; set; }
+
+    /// <summary>
     /// Get a localized version of the update status.
     /// </summary>
     /// <param name="status">Status to localize.</param>
@@ -68,6 +83,7 @@ internal class PluginUpdateStatus
         StatusKind.FailedUnload => Loc.Localize("InstallerUpdateStatusFailedUnload", "Unload failed"),
         StatusKind.FailedLoad => Loc.Localize("InstallerUpdateStatusFailedLoad", "Load failed"),
         StatusKind.Success => Loc.Localize("InstallerUpdateStatusSuccess", "Success"),
+        StatusKind.Canceled => Loc.Localize("InstallerUpdateStatusCanceled", "Canceled"),
         _ => "???",
     };
 }

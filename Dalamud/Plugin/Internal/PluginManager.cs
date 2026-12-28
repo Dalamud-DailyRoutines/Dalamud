@@ -4,9 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CheapLoc;
@@ -30,9 +29,15 @@ using Dalamud.Plugin.Ipc.Internal;
 using Dalamud.Support;
 using Dalamud.Utility;
 using Dalamud.Utility.Timing;
-using Newtonsoft.Json;
 
 namespace Dalamud.Plugin.Internal;
+
+/// <summary>
+/// Result returned after scanning configured development plugin locations.
+/// </summary>
+/// <param name="AddedCount">Number of newly discovered dev plugins added to the installed list.</param>
+/// <param name="HasConfiguredPaths">Whether at least one enabled, non-empty dev plugin path is configured.</param>
+internal readonly record struct DevPluginScanResult(int AddedCount, bool HasConfiguredPaths);
 
 /// <summary>
 /// Class responsible for loading and unloading plugins.
@@ -48,13 +53,22 @@ internal class PluginManager : IInternalDisposableService
     public const int PluginWaitBeforeFreeDefault = 1000; // upped from 500ms, seems more stable
 
     private const string BrokenMarkerFileName = ".broken";
+    private const string StagingDirectoryName = ".staging";
+    private const int MaxConcurrentRepoReloads = 10;
+
+    private static readonly TimeSpan RepoFreshDuration       = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan RepoFailedRetryInterval = TimeSpan.FromMinutes(1);
 
     private static readonly ModuleLog Log = ModuleLog.Create<PluginManager>();
 
-    private readonly Lock           pluginListLock  = new();
-    private readonly Lock           repoRefreshLock = new();
-    private readonly DirectoryInfo  pluginDirectory;
-    private readonly BannedPlugin[] bannedPlugins = [];
+    private readonly Lock                                    pluginListLock   = new();
+    private readonly Lock                                    testingOptInLock = new();
+    private readonly Lock                                    repoSyncLock     = new();
+    private readonly ConcurrentDictionary<PluginRepository, Task> activeRepoTasks = new();
+    private readonly SemaphoreSlim                           repoReloadSemaphore = new(MaxConcurrentRepoReloads, MaxConcurrentRepoReloads);
+    private readonly SemaphoreSlim                           devPluginOpLock     = new(1, 1);
+    private readonly DirectoryInfo                           pluginDirectory;
+    private readonly BannedPlugin[]                          bannedPlugins = [];
 
     private readonly List<LocalPlugin>           installedPluginsList = [];
     private readonly List<RemotePluginManifest>  availablePluginsList = [];
@@ -73,9 +87,6 @@ internal class PluginManager : IInternalDisposableService
 
     [ServiceManager.ServiceDependency]
     private readonly HappyHttpClient happyHttpClient = Service<HappyHttpClient>.Get();
-
-    private Task?           repoRefreshTask;
-    private DateTimeOffset? lastRepoRefresh;
 
     static PluginManager()
     {
@@ -121,6 +132,7 @@ internal class PluginManager : IInternalDisposableService
         this.PluginConfigs = new PluginConfigurations
             (Path.Combine(Path.GetDirectoryName(this.dalamud.StartInfo.ConfigurationPath) ?? string.Empty, "pluginConfigs"));
 
+        this.Downloader = new PluginDownloader(this.happyHttpClient.SharedHttpClient);
 
         this.bannedPlugins = [];
 
@@ -156,6 +168,11 @@ internal class PluginManager : IInternalDisposableService
     /// An event that fires when the installed plugins have changed.
     /// </summary>
     public event Action? OnInstalledPluginsChanged;
+
+    /// <summary>
+    /// An event that fires when any installed plugin's runtime state changes.
+    /// </summary>
+    public event Action? OnPluginRuntimeStateChanged;
 
     /// <summary>
     /// An event that fires when the available plugins have changed.
@@ -237,9 +254,19 @@ internal class PluginManager : IInternalDisposableService
     public bool PluginsReady { get; private set; }
 
     /// <summary>
-    /// Gets a value indicating whether all added repos are not in progress.
+    /// Gets a value indicating whether all enabled repos are not in progress.
     /// </summary>
-    public bool ReposReady => this.repoRefreshTask is { IsCompleted: true };
+    public bool ReposReady => this.activeRepoTasks.IsEmpty && !this.Repos.Any(r => r.IsEnabled && r.State == PluginRepositoryState.InProgress);
+
+    /// <summary>
+    /// Gets the operation tracker used for concurrency control, progress, cancellation, and retry.
+    /// </summary>
+    public PluginOperationTracker OperationTracker { get; } = new(6);
+
+    /// <summary>
+    /// Gets the shared plugin downloader.
+    /// </summary>
+    public PluginDownloader Downloader { get; }
 
     /// <summary>
     /// Gets a value indicating whether a repository refresh has produced a plugin list.
@@ -290,7 +317,15 @@ internal class PluginManager : IInternalDisposableService
     /// <param name="updateMetadata">The list of updated plugin metadata.</param>
     /// <param name="header">The header text to send to chat prior to any update info.</param>
     public void PrintUpdatedPlugins(List<PluginUpdateStatus>? updateMetadata, string header)
-        => Service<ChatGui>.GetAsync().ContinueWith
+    {
+        var reportable = updateMetadata?
+                         .Where(m => m.Status is not (PluginUpdateStatus.StatusKind.Canceled or PluginUpdateStatus.StatusKind.AlreadyUpToDate))
+                         .ToList();
+
+        if (reportable is not { Count: > 0 })
+            return;
+
+        Service<ChatGui>.GetAsync().ContinueWith
         (chatGuiTask =>
             {
                 if (!chatGuiTask.IsCompletedSuccessfully)
@@ -298,64 +333,92 @@ internal class PluginManager : IInternalDisposableService
 
                 var chatGui = chatGuiTask.Result;
 
-                if (updateMetadata is { Count: > 0 })
-                {
-                    chatGui.Print
-                    (
-                        new XivChatEntry
-                        {
-                            Message = new SeString
-                            (
-                                new List<Payload>()
-                                {
-                                    new TextPayload(header),
-                                    new TextPayload("  ["),
-                                    new UIForegroundPayload(500),
-                                    this.openInstallerWindowPluginChangelogsLink.Result,
-                                    new TextPayload("更新日志"),
-                                    RawPayload.LinkTerminator,
-                                    new UIForegroundPayload(0),
-                                    new TextPayload("]"),
-                                }
-                            ),
-                            Type = this.configuration.GeneralChatType,
-                        }
-                    );
-
-                    foreach (var metadata in updateMetadata)
+                chatGui.Print
+                (
+                    new XivChatEntry
                     {
-                        if (metadata.Status == PluginUpdateStatus.StatusKind.Success)
-                        {
-                            chatGui.Print(Locs.DalamudPluginUpdateSuccessful(metadata.AffectedPlugin.Name, metadata.AffectedPlugin.Version));
-                        }
-                        else
-                        {
-                            chatGui.Print
-                            (
-                                new XivChatEntry
-                                {
-                                    Message = Locs.DalamudPluginUpdateFailed
-                                    (
-                                        metadata.AffectedPlugin.Name,
-                                        metadata.AffectedPlugin.Version,
-                                        PluginUpdateStatus.LocalizeUpdateStatusKind(metadata.Status)
-                                    ),
-                                    Type = XivChatType.Urgent,
-                                }
-                            );
-                        }
+                        Message = new SeString
+                        (
+                            new List<Payload>()
+                            {
+                                new TextPayload(header),
+                                new TextPayload("  ["),
+                                new UIForegroundPayload(500),
+                                this.openInstallerWindowPluginChangelogsLink.Result,
+                                new TextPayload("更新日志"),
+                                RawPayload.LinkTerminator,
+                                new UIForegroundPayload(0),
+                                new TextPayload("]"),
+                            }
+                        ),
+                        Type = this.configuration.GeneralChatType,
+                    }
+                );
+
+                foreach (var metadata in reportable)
+                {
+                    if (metadata.Status == PluginUpdateStatus.StatusKind.Success)
+                    {
+                        chatGui.Print(Locs.DalamudPluginUpdateSuccessful(metadata.AffectedPlugin.Name, metadata.AffectedPlugin.Version));
+                    }
+                    else
+                    {
+                        chatGui.Print
+                        (
+                            new XivChatEntry
+                            {
+                                Message = Locs.DalamudPluginUpdateFailed
+                                (
+                                    metadata.AffectedPlugin.Name,
+                                    metadata.AffectedPlugin.Version,
+                                    PluginUpdateStatus.LocalizeUpdateStatusKind(metadata.Status)
+                                ),
+                                Type = XivChatType.Urgent,
+                            }
+                        );
                     }
                 }
             }
         );
+    }
 
     /// <summary>
     /// For a given manifest, determine if the user opted into testing this plugin.
     /// </summary>
     /// <param name="manifest">Manifest to check.</param>
     /// <returns>A value indicating whether testing should be used.</returns>
-    public bool HasTestingOptIn(IPluginManifest manifest) =>
-        this.configuration.PluginTestingOptIns!.Any(x => x.InternalName == manifest.InternalName);
+    public bool HasTestingOptIn(IPluginManifest manifest)
+    {
+        lock (this.testingOptInLock)
+        {
+            return this.configuration.PluginTestingOptIns!.Any(x => x.InternalName == manifest.InternalName);
+        }
+    }
+
+    /// <summary>
+    /// Enables or disables testing opt-in for the given plugin internal name under <see cref="testingOptInLock"/>.
+    /// </summary>
+    /// <param name="internalName">The plugin internal name.</param>
+    /// <param name="optIn">Whether to opt in to testing updates.</param>
+    public void SetTestingOptIn(string internalName, bool optIn)
+    {
+        lock (this.testingOptInLock)
+        {
+            this.configuration.PluginTestingOptIns ??= [];
+            var existing = this.configuration.PluginTestingOptIns.FirstOrDefault(x => x.InternalName == internalName);
+            if (optIn)
+            {
+                if (existing == null)
+                    this.configuration.PluginTestingOptIns.Add(new PluginTestingOptIn(internalName));
+            }
+            else if (existing != null)
+            {
+                this.configuration.PluginTestingOptIns.Remove(existing);
+            }
+        }
+
+        this.configuration.QueueSave();
+    }
 
     /// <summary>
     /// For a given manifest, determine if the testing version can be used over the normal version.
@@ -388,6 +451,8 @@ internal class PluginManager : IInternalDisposableService
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
+        // An update finishing while we are unloading would load its plugin again.
+        this.OperationTracker.CancelAll();
         this.UnloadAllPlugins().Wait();
     }
 
@@ -397,9 +462,13 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>Task that will resolve once all plugins are unloaded.</returns>
     public async Task UnloadAllPlugins()
     {
-        var disposablePlugins = this.installedPluginsList
+        LocalPlugin[] disposablePlugins;
+        using (this.pluginListLock.EnterScope())
+        {
+            disposablePlugins = this.installedPluginsList
                                     .Where(plugin => plugin.State is PluginState.Loaded or PluginState.LoadError)
                                     .ToArray();
+        }
 
         if (disposablePlugins.Length == 0)
             return;
@@ -437,71 +506,166 @@ internal class PluginManager : IInternalDisposableService
     /// </summary>
     /// <param name="notify">Whether the available plugins changed event should be sent after.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task SetPluginReposFromConfigAsync(bool notify)
-    {
-        var repos = this.configuration.RepoList
-                        .Where(repo => repo.IsEnabled && !repo.Url.IsNullOrWhitespace())
-                        .DistinctBy(repo => repo.Url.Trim(), StringComparer.OrdinalIgnoreCase)
-                        .Select(repo => new PluginRepository(this.happyHttpClient, repo.Url.Trim(), repo.IsEnabled))
-                        .ToList();
+    public Task SetPluginReposFromConfigAsync(bool notify) => this.SyncReposFromConfigAsync(notify);
 
-        this.Repos = repos;
-        await this.ReloadAllReposAsync();
+    /// <summary>
+    /// Incrementally synchronizes <see cref="Repos"/> with <see cref="DalamudConfiguration.RepoList"/>,
+    /// reusing existing repository instances and fetching only newly added or newly enabled repositories.
+    /// </summary>
+    /// <param name="notify">Whether the available plugins changed event should be raised when the list changes.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    public async Task SyncReposFromConfigAsync(bool notify = true)
+    {
+        bool isEmpty;
+        bool listChangedOrReordered;
+        List<PluginRepository> newReposToFetch;
+
+        using (this.repoSyncLock.EnterScope())
+        {
+            var enabledUrls = this.configuration.RepoList
+                                  .Where(repo => repo.IsEnabled && !repo.Url.IsNullOrWhitespace())
+                                  .Select(repo => repo.Url.Trim())
+                                  .Distinct(StringComparer.OrdinalIgnoreCase)
+                                  .ToList();
+
+            var currentRepos = this.Repos;
+            var existingByUrl = new Dictionary<string, PluginRepository>(StringComparer.OrdinalIgnoreCase);
+            foreach (var repo in currentRepos)
+            {
+                existingByUrl.TryAdd(repo.PluginMasterUrl, repo);
+            }
+
+            var nextRepos = new List<PluginRepository>(enabledUrls.Count);
+            newReposToFetch = [];
+
+            foreach (var url in enabledUrls)
+            {
+                // URL paths may be case-sensitive, so a repository whose casing was corrected has to be fetched again.
+                if (existingByUrl.TryGetValue(url, out var existing) &&
+                    string.Equals(existing.PluginMasterUrl, url, StringComparison.Ordinal))
+                {
+                    nextRepos.Add(existing);
+                }
+                else
+                {
+                    var created = new PluginRepository(this.happyHttpClient, url, true);
+                    nextRepos.Add(created);
+                    newReposToFetch.Add(created);
+                }
+            }
+
+            listChangedOrReordered = currentRepos.Count != nextRepos.Count;
+            if (!listChangedOrReordered)
+            {
+                for (var i = 0; i < currentRepos.Count; i++)
+                {
+                    if (!ReferenceEquals(currentRepos[i], nextRepos[i]))
+                    {
+                        listChangedOrReordered = true;
+                        break;
+                    }
+                }
+            }
+
+            this.Repos = nextRepos;
+            isEmpty = nextRepos.Count == 0;
+        }
+
+        if (isEmpty)
+        {
+            this.HasLoadedRepos = true;
+            this.RefilterAvailablePlugins(notify);
+            return;
+        }
+
+        if (!listChangedOrReordered)
+            return;
+
+        this.RefilterAvailablePlugins(notify);
+
+        if (newReposToFetch.Count > 0)
+        {
+            var tasks = newReposToFetch.Select(this.GetOrStartRepoReloadAsync).ToArray();
+            await Task.WhenAll(tasks);
+        }
     }
 
     /// <summary>
-    /// Reload all plugin repositories. This is called after setting repos from config, but can also be called manually to refresh repos.
+    /// Reload all plugin repositories in parallel. Each repository triggers a catalog refresh as soon as it completes.
     /// </summary>
-    /// <param name="force">Whether to refresh even if the last refresh finished within ten minutes.</param>
+    /// <param name="force">
+    /// Whether to refresh all repositories. If <see langword="false"/>, repositories that were refreshed successfully within
+    /// the last ten minutes are skipped, and failed ones are retried at most once per minute.
+    /// </param>
     /// <returns>Task that will resolve once all repos are reloaded.</returns>
     public async Task ReloadAllReposAsync(bool force = true)
     {
-        Task refreshTask;
-
-        lock (this.repoRefreshLock)
+        var repos = this.Repos.ToArray();
+        if (!force && this.HasLoadedRepos)
         {
-            if (this.repoRefreshTask is null or { IsCompleted: true })
-            {
-                if (!force                                  &&
-                    this.lastRepoRefresh is { } lastRefresh &&
-                    DateTimeOffset.UtcNow - lastRefresh < TimeSpan.FromMinutes(10))
-                    return;
+            var now = DateTimeOffset.UtcNow;
+            repos = repos.Where(repo => repo.State == PluginRepositoryState.Success ?
+                                            now - repo.LastSuccessfulRefresh >= RepoFreshDuration :
+                                            repo.LastRefreshAttempt is not { } attempt || now - attempt >= RepoFailedRetryInterval)
+                         .ToArray();
 
-                this.repoRefreshTask = this.ReloadReposInternalAsync();
-            }
-
-            refreshTask = this.repoRefreshTask;
+            if (repos.Length == 0)
+                return;
         }
 
-        await refreshTask;
+        Log.Information("Reloading plugin repositories: all ({Count})", repos.Length);
+
+        if (repos.Length == 0)
+        {
+            this.HasLoadedRepos = true;
+            this.RefilterAvailablePlugins(true);
+            return;
+        }
+
+        var tasks = repos.Select(this.GetOrStartRepoReloadAsync).ToArray();
+        await Task.WhenAll(tasks);
     }
 
     /// <summary>
-    /// Refreshes a single plugin repository and updates the available plugins.
+    /// Reloads the specified enabled plugin repositories with deduplication and concurrency limiting.
+    /// </summary>
+    /// <param name="repositories">The repositories to refresh.</param>
+    /// <returns>A task that completes once all targeted repository refreshes finish.</returns>
+    public async Task ReloadReposAsync(IEnumerable<PluginRepository> repositories)
+    {
+        var targets = repositories.Where(r => r.IsEnabled).Distinct().ToArray();
+        if (targets.Length == 0)
+            return;
+
+        var tasks = targets.Select(this.GetOrStartRepoReloadAsync).ToArray();
+        await Task.WhenAll(tasks);
+    }
+
+    /// <summary>
+    /// Refreshes a single plugin repository and updates the available plugins when it finishes.
     /// </summary>
     /// <param name="repository">The repository to refresh.</param>
     /// <returns>A task that completes when the refresh finishes.</returns>
-    public async Task ReloadRepoAsync(PluginRepository repository)
+    public Task ReloadRepoAsync(PluginRepository repository)
     {
-        Task refreshTask;
-
-        lock (this.repoRefreshLock)
-        {
-            if (this.repoRefreshTask is null or { IsCompleted: true })
-                this.repoRefreshTask = this.ReloadReposInternalAsync(repository);
-
-            refreshTask = this.repoRefreshTask;
-        }
-
-        await refreshTask;
+        Log.Information("Reloading plugin repositories: {Repository}", repository.PluginMasterUrl);
+        return this.GetOrStartRepoReloadAsync(repository);
     }
 
     /// <summary>
-    /// Wait for the plugin repositories to finish refreshing.
+    /// Wait for all currently active plugin repository refreshes to finish.
     /// </summary>
-    /// <returns>Task that will resolve once all repos are reloaded, or a completed task if no reload operation is in progress.</returns>
-    public Task WaitForReposAsync() =>
-        this.repoRefreshTask ?? throw new Exception("Repo refresh task was never set.");
+    /// <returns>Task that completes once all active repository refreshes finish, or a completed task if none are running.</returns>
+    public Task WaitForReposAsync()
+    {
+        var pending = this.activeRepoTasks.Values.Where(t => !t.IsCompleted).ToArray();
+        return pending.Length == 0 ? Task.CompletedTask : Task.WhenAll(pending);
+    }
+
+    /// <summary>
+    /// Refilters the available plugin catalog from cached repositories without issuing any network requests.
+    /// </summary>
+    public void NotifyLocalCatalogChanged() => this.RefilterAvailablePlugins(true);
 
     /// <summary>
     /// Load all plugins, sorted by priority. Any plugins with no explicit definition file or a negative priority
@@ -522,10 +686,17 @@ internal class PluginManager : IInternalDisposableService
         // Add installed plugins. These are expected to be in a specific format so we can look for exactly that.
         foreach (var pluginDir in this.pluginDirectory.GetDirectories())
         {
+            if (string.Equals(pluginDir.Name, StagingDirectoryName, StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var versionsDefs = new List<PluginDef>();
 
             foreach (var versionDir in pluginDir.GetDirectories())
             {
+                // Partially installed version that could not be cleaned up
+                if (File.Exists(Path.Combine(versionDir.FullName, BrokenMarkerFileName)))
+                    continue;
+
                 try
                 {
                     var dllFile = new FileInfo(Path.Combine(versionDir.FullName, $"{pluginDir.Name}.dll"));
@@ -845,68 +1016,242 @@ internal class PluginManager : IInternalDisposableService
     /// only shown as disabled in the installed plugins window. This is a modified version of LoadAllPlugins that works
     /// a little differently.
     /// </summary>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation. This function generally will not block as new plugins aren't loaded.</returns>
-    public async Task ScanDevPluginsAsync()
+    /// <returns>A <see cref="Task{TResult}"/> returning the scan summary.</returns>
+    public async Task<DevPluginScanResult> ScanDevPluginsAsync()
     {
-        var listChanged = false;
-
-        foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
+        await this.devPluginOpLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            if (!loadLocation.IsEnabled)
-                continue;
+            var listChanged = false;
+            var addedCount = 0;
+            var locations = this.configuration.DevPluginLoadLocations.ToArray();
+            var hasConfiguredPaths = locations.Any(x => x.IsEnabled && !x.Path.IsNullOrWhitespace());
 
-            var fileInfo = new FileInfo(loadLocation.Path);
-
-            if (!fileInfo.Exists)
+            foreach (var loadLocation in locations)
             {
-                Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
-                continue;
-            }
-
-            Log.Verbose("Scanned dev plugin at {Path}", loadLocation.Path);
-
-            // This file is already known to us
-            using (this.pluginListLock.EnterScope())
-            {
-                if (this.installedPluginsList.Any(lp => lp.DllFile.FullName == fileInfo.FullName))
+                if (!loadLocation.IsEnabled || loadLocation.Path.IsNullOrWhitespace())
                     continue;
+
+                var fileInfo = new FileInfo(loadLocation.Path);
+
+                if (!fileInfo.Exists)
+                {
+                    Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
+                    continue;
+                }
+
+                Log.Verbose("Scanned dev plugin at {Path}", loadLocation.Path);
+
+                // This file is already known to us
+                using (this.pluginListLock.EnterScope())
+                {
+                    if (this.installedPluginsList.Any(lp => lp.DllFile.FullName == fileInfo.FullName))
+                        continue;
+                }
+
+                // Manifests are now required for devPlugins
+                var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
+
+                if (!manifestFile.Exists)
+                {
+                    Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
+                    continue;
+                }
+
+                var manifest = LocalPluginManifest.Load(manifestFile);
+
+                if (manifest == null)
+                {
+                    Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
+                    continue;
+                }
+
+                try
+                {
+                    // Add them to the list and let the user decide, nothing is auto-loaded.
+                    await this.LoadPluginAsync(fileInfo, manifest, PluginLoadReason.Installer, devPluginLocation: loadLocation, doNotLoad: true);
+                    listChanged = true;
+                    addedCount++;
+                }
+                catch (InvalidPluginException)
+                {
+                    // Not a plugin
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "During devPlugin scan, an unexpected error occurred");
+                }
             }
 
-            // Manifests are now required for devPlugins
-            var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
+            if (listChanged)
+                this.NotifyInstalledPluginsChanged();
 
-            if (!manifestFile.Exists)
-            {
-                Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
-                continue;
-            }
+            return new DevPluginScanResult(addedCount, hasConfiguredPaths);
+        }
+        finally
+        {
+            this.devPluginOpLock.Release();
+        }
+    }
 
-            var manifest = LocalPluginManifest.Load(manifestFile);
+    /// <summary>
+    /// Applies the desired running state (load or unload) for an installed plugin under operation tracking.
+    /// </summary>
+    /// <param name="plugin">The installed plugin to enable or disable.</param>
+    /// <param name="enable"><see langword="true"/> to load the plugin; <see langword="false"/> to unload it.</param>
+    /// <param name="reason">The reason for loading the plugin when enabling.</param>
+    /// <param name="handle">Optional pre-acquired operation handle.</param>
+    /// <param name="batchId">Optional batch identifier used when creating a new handle.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> if the operation ran to completion; <see langword="false"/> if the plugin was busy
+    /// and could not acquire an operation slot.
+    /// </returns>
+    public async Task<bool> ApplyPluginRunningStateAsync
+    (
+        LocalPlugin                             plugin,
+        bool                                    enable,
+        PluginLoadReason                        reason,
+        PluginOperationTracker.OperationHandle? handle            = null,
+        Guid?                                   batchId           = null,
+        CancellationToken                       cancellationToken = default
+    )
+    {
+        var ownsHandle = handle == null;
+        if (ownsHandle)
+        {
+            var lockKey = plugin.IsDev
+                ? PluginOperationKeys.GetLockKeyForDev(plugin.EffectiveWorkingPluginId)
+                : PluginOperationKeys.GetLockKeyForRegular(plugin.InternalName);
+            var pluginKey = PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId);
+            var kind = enable ? PluginOperationKind.Enable : PluginOperationKind.Disable;
 
-            if (manifest == null)
-            {
-                Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
-                continue;
-            }
-
-            try
-            {
-                // Add them to the list and let the user decide, nothing is auto-loaded.
-                await this.LoadPluginAsync(fileInfo, manifest, PluginLoadReason.Installer, devPluginLocation: loadLocation, doNotLoad: true);
-                listChanged = true;
-            }
-            catch (InvalidPluginException)
-            {
-                // Not a plugin
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "During devPlugin scan, an unexpected error occurred");
-            }
+            if (!this.OperationTracker.TryBegin(lockKey, pluginKey, plugin.Name, kind, batchId, null, out handle) || handle == null)
+                return false;
         }
 
-        if (listChanged)
-            this.NotifyInstalledPluginsChanged();
+        using var ownedHandle = ownsHandle ? handle : null;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(handle!.Token, cancellationToken);
+        var linkedToken = linkedCts.Token;
+
+        try
+        {
+            if (enable)
+            {
+                if (plugin is LocalDevPlugin devPlugin)
+                {
+                    try
+                    {
+                        devPlugin.ReloadManifest();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "Reloading manifest for dev plugin {Name} failed", devPlugin.Name);
+                    }
+                }
+
+                if (!handle.TryBeginCommit(PluginOperationStage.Loading))
+                    throw new OperationCanceledException(linkedToken);
+
+                await plugin.LoadAsync(reason, cancellationToken: linkedToken).ConfigureAwait(false);
+            }
+            else
+            {
+                if (!handle.TryBeginCommit(PluginOperationStage.Unloading))
+                    throw new OperationCanceledException(linkedToken);
+
+                await plugin.UnloadAsync().ConfigureAwait(false);
+            }
+
+            if (ownsHandle)
+                handle.MarkCompleted();
+
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (ownsHandle)
+                handle.MarkCanceled();
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (ownsHandle)
+            {
+                var (cat, msg) = PluginOperationTracker.ClassifyException(ex);
+                handle.MarkFailed(cat, msg);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Resolves the latest available manifest by repository URL and internal name, then installs it.
+    /// </summary>
+    /// <param name="repoUrl">Repository master URL (matched case-insensitively).</param>
+    /// <param name="internalName">Plugin internal name (matched case-sensitively).</param>
+    /// <param name="useTesting">If the testing version should be used.</param>
+    /// <param name="reason">The reason this plugin was loaded.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>The installed plugin, or <see langword="null"/> if unavailable.</returns>
+    public async Task<LocalPlugin?> InstallPluginByKeyAsync
+    (
+        string            repoUrl,
+        string            internalName,
+        bool              useTesting,
+        PluginLoadReason  reason,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RemotePluginManifest? manifest;
+        using (this.pluginListLock.EnterScope())
+        {
+            manifest = this.availablePluginsList.FirstOrDefault(m =>
+                string.Equals(m.SourceRepo.PluginMasterUrl, repoUrl, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(m.InternalName, internalName, StringComparison.Ordinal));
+        }
+
+        if (manifest == null)
+        {
+            Log.Warning("刷新后已找不到插件 {InternalName}（仓库：{RepoUrl}），无法重试安装", internalName, repoUrl);
+            throw new InvalidOperationException("刷新后已找不到此插件，请重新选择。");
+        }
+
+        return await this.InstallPluginAsync(manifest, useTesting, reason, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Resolves the latest available update for <paramref name="workingPluginId"/> and applies it.
+    /// </summary>
+    /// <param name="workingPluginId">The working plugin ID to look up in <see cref="UpdatablePlugins"/>.</param>
+    /// <param name="notify">Whether to notify that installed plugins have changed afterwards.</param>
+    /// <param name="dryRun">Whether to actually perform the update, or just indicate success.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <returns>The update status, or <see langword="null"/> if no matching update is currently available.</returns>
+    public async Task<PluginUpdateStatus?> UpdatePluginByIdAsync
+    (
+        Guid              workingPluginId,
+        bool              notify,
+        bool              dryRun,
+        CancellationToken cancellationToken = default
+    )
+    {
+        AvailablePluginUpdate? update;
+        using (this.pluginListLock.EnterScope())
+        {
+            update = this.updatablePluginsList.FirstOrDefault(u =>
+                u.InstalledPlugin.EffectiveWorkingPluginId == workingPluginId);
+        }
+
+        if (update == null)
+        {
+            Log.Warning("刷新后已找不到插件 {WorkingPluginId} 的可用更新，跳过重试", workingPluginId);
+            return null;
+        }
+
+        return await this.UpdateSinglePluginAsync(update, notify, dryRun, null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -915,16 +1260,189 @@ internal class PluginManager : IInternalDisposableService
     /// <param name="repoManifest">The plugin definition.</param>
     /// <param name="useTesting">If the testing version should be used.</param>
     /// <param name="reason">The reason this plugin was loaded.</param>
+    /// <param name="handle">Optional pre-acquired operation handle.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task<LocalPlugin> InstallPluginAsync
     (
-        RemotePluginManifest repoManifest,
-        bool                 useTesting,
-        PluginLoadReason     reason
+        RemotePluginManifest                    repoManifest,
+        bool                                    useTesting,
+        PluginLoadReason                        reason,
+        PluginOperationTracker.OperationHandle? handle            = null,
+        CancellationToken                       cancellationToken = default
     )
     {
-        var stream = await this.DownloadPluginAsync(repoManifest, useTesting);
-        return await this.InstallPluginInternalAsync(repoManifest, useTesting, reason, stream);
+        var ownsHandle = handle == null;
+        if (ownsHandle)
+        {
+            var repoUrl = repoManifest.SourceRepo.PluginMasterUrl;
+            var internalName = repoManifest.InternalName;
+            var lockKey = PluginOperationKeys.GetLockKeyForRegular(internalName);
+            var pluginKey = PluginOperationKeys.GetRemotePluginKey(repoUrl, internalName);
+            if (!this.OperationTracker.TryBegin
+                (
+                    lockKey,
+                    pluginKey,
+                    repoManifest.Name,
+                    PluginOperationKind.Install,
+                    null,
+                    ct => this.InstallPluginByKeyAsync(repoUrl, internalName, useTesting, reason, ct),
+                    out handle
+                ))
+            {
+                throw new InvalidPluginOperationException($"插件 {repoManifest.Name} 正在执行其他操作，请稍候");
+            }
+        }
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(handle!.Token, cancellationToken);
+        var ct = linkedCts.Token;
+
+        string? partFilePath = null;
+        string? stagedDir    = null;
+        var     currentStage = PluginOperationStage.Queued;
+
+        try
+        {
+            handle.UpdateStage(PluginOperationStage.Queued);
+
+            if (this.HasInstalledRegularPlugin(repoManifest.InternalName))
+                throw new PluginPreconditionFailedException($"插件“{repoManifest.Name}”已安装");
+
+            using (await this.OperationTracker.AcquireDownloadSlotAsync(ct))
+            {
+                currentStage = PluginOperationStage.Downloading;
+                handle.UpdateStage(currentStage);
+
+                partFilePath = Path.Combine(this.StagingRootDirectory, $"{repoManifest.InternalName}_{Guid.NewGuid():N}.zip.part");
+                var downloadUrl = useTesting ? repoManifest.DownloadLinkTesting : repoManifest.DownloadLinkInstall;
+                await this.Downloader.DownloadToFileAsync
+                (
+                    downloadUrl,
+                    partFilePath,
+                    new Progress<DownloadProgress>(handle.ReportDownload),
+                    ct
+                );
+            }
+
+            currentStage = PluginOperationStage.Extracting;
+            handle.UpdateStage(currentStage);
+
+            FileInfo            tempManifestFile;
+            LocalPluginManifest tempManifest;
+            Version             targetVersion;
+            (stagedDir, tempManifestFile, tempManifest, targetVersion) =
+                await this.StageAndVerifyPluginAsync(repoManifest, useTesting, partFilePath, ct);
+
+            ct.ThrowIfCancellationRequested();
+
+            currentStage = PluginOperationStage.Installing;
+            if (!handle.TryBeginCommit(currentStage))
+                throw new OperationCanceledException(ct);
+
+            if (this.HasInstalledRegularPlugin(repoManifest.InternalName))
+                throw new PluginPreconditionFailedException($"插件“{repoManifest.Name}”已安装");
+
+            if (reason == PluginLoadReason.Installer)
+                this.CleanupOrphanedPluginStateEntries();
+
+            if (useTesting)
+                this.EnsureTestingOptIn(repoManifest.InternalName);
+
+            var (finalDllFile, finalManifest) = this.CommitStagedPlugin
+            (
+                repoManifest,
+                useTesting,
+                stagedDir,
+                tempManifestFile,
+                tempManifest,
+                targetVersion
+            );
+            stagedDir = null;
+            handle.DisableRetry();
+
+            currentStage = PluginOperationStage.Loading;
+            handle.UpdateStage(currentStage);
+
+            var installed = await this.LoadPluginAsync(finalDllFile, finalManifest, reason);
+            if (installed.State == PluginState.LoadError)
+                handle.MarkFailed(PluginErrorCategory.LoadFailed, "插件已安装，但加载失败，请查看日志");
+            else
+                handle.MarkCompleted();
+
+            return installed;
+        }
+        catch (Exception ex)
+        {
+            var (category, message) = ClassifyOperationException(currentStage, ex);
+            if (category == PluginErrorCategory.Canceled)
+                handle.MarkCanceled();
+            else
+                handle.MarkFailed(category, message);
+
+            throw;
+        }
+        finally
+        {
+            TryDeleteFile(partFilePath);
+            TryDeleteDirectory(stagedDir);
+
+            if (ownsHandle)
+                handle.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Unload (if active), dispose, and remove a dev plugin from runtime and configuration without deleting its DLL on disk.
+    /// </summary>
+    /// <param name="devPlugin">The dev plugin to remove.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    public async Task RemoveDevPluginAsync(LocalDevPlugin devPlugin)
+    {
+        await this.devPluginOpLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (devPlugin.State is PluginState.Loading or PluginState.Unloading)
+                throw new InvalidPluginOperationException($"无法移除正在加载或卸载的本地插件：{devPlugin.Name}");
+
+            if (devPlugin.IsLoaded || devPlugin.State is PluginState.LoadError or PluginState.DependencyResolutionFailed)
+                await devPlugin.UnloadAsync().ConfigureAwait(false);
+
+            using (this.pluginListLock.EnterScope())
+                this.installedPluginsList.Remove(devPlugin);
+
+            await devPlugin.DisposeAsync().ConfigureAwait(false);
+
+            var targetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                NormalizeDevPluginPath(devPlugin.DllFile.FullName),
+            };
+            if (!string.IsNullOrWhiteSpace(devPlugin.ConfiguredLocationPath))
+                targetPaths.Add(NormalizeDevPluginPath(devPlugin.ConfiguredLocationPath));
+
+            var removedCount = this.configuration.DevPluginLoadLocations.RemoveAll(
+                loc => !string.IsNullOrWhiteSpace(loc.Path) && targetPaths.Contains(NormalizeDevPluginPath(loc.Path)));
+            if (removedCount > 0)
+                this.configuration.QueueSave();
+
+            this.NotifyInstalledPluginsChanged();
+            this.NotifyAvailablePluginsChanged();
+        }
+        finally
+        {
+            this.devPluginOpLock.Release();
+        }
+    }
+
+    private static string NormalizeDevPluginPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path.Trim());
+        }
+        catch
+        {
+            return path.Trim();
+        }
     }
 
     /// <summary>
@@ -952,6 +1470,12 @@ internal class PluginManager : IInternalDisposableService
         {
             try
             {
+                if (string.Equals(pluginDir.Name, StagingDirectoryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    CleanupStaleStagingEntries(pluginDir);
+                    continue;
+                }
+
                 if (File.Exists(Path.Combine(pluginDir.FullName, BrokenMarkerFileName)))
                 {
                     Log.Warning("Cleaning up broken plugin {Name}", pluginDir.Name);
@@ -959,7 +1483,19 @@ internal class PluginManager : IInternalDisposableService
                     continue;
                 }
 
-                var versionDirs = pluginDir.GetDirectories();
+                // Remove partially installed versions first, so that they don't cause an older working version to be cleaned up.
+                foreach (var versionDir in pluginDir.GetDirectories())
+                {
+                    if (!File.Exists(Path.Combine(versionDir.FullName, BrokenMarkerFileName)))
+                        continue;
+
+                    Log.Warning("Cleaning up broken plugin version {Path}", versionDir.FullName);
+                    TryDeleteBrokenVersion(versionDir.FullName);
+                }
+
+                var versionDirs = pluginDir.GetDirectories()
+                                           .Where(dir => !File.Exists(Path.Combine(dir.FullName, BrokenMarkerFileName)))
+                                           .ToArray();
 
                 versionDirs = versionDirs
                               .OrderByDescending
@@ -1063,8 +1599,8 @@ internal class PluginManager : IInternalDisposableService
     {
         Log.Information("Starting plugin update");
 
-        var updateTasks      = new List<Task<PluginUpdateStatus>>();
-        var totalPlugins     = toUpdate.Count;
+        var batchId          = Guid.NewGuid();
+        var pendingEntries   = new List<(AvailablePluginUpdate Update, PluginOperationTracker.OperationHandle? Handle)>();
         var processedPlugins = 0;
 
         foreach (var plugin in toUpdate)
@@ -1076,59 +1612,125 @@ internal class PluginManager : IInternalDisposableService
             if (plugin.InstalledPlugin.Manifest.ScheduledForDeletion)
                 continue;
 
-            updateTasks.Add(UpdateSinglePluginWithProgressAsync(plugin));
+            var lockKey = PluginOperationKeys.GetLockKeyForRegular(plugin.InstalledPlugin.InternalName);
+            if (this.OperationTracker.IsPluginBusy(lockKey))
+            {
+                Log.Information("Skipping update for busy plugin {Name}", plugin.InstalledPlugin.Name);
+                continue;
+            }
+
+            if (dryRun)
+            {
+                pendingEntries.Add((plugin, null));
+                continue;
+            }
+
+            var workingPluginId = plugin.InstalledPlugin.EffectiveWorkingPluginId;
+            var pluginKey = PluginOperationKeys.GetInstalledPluginKey(workingPluginId);
+            if (!this.OperationTracker.TryBegin
+                (
+                    lockKey,
+                    pluginKey,
+                    plugin.InstalledPlugin.Name,
+                    PluginOperationKind.Update,
+                    batchId,
+                    ct => this.UpdatePluginByIdAsync(workingPluginId, true, false, ct),
+                    out var handle
+                ))
+            {
+                Log.Information("Skipping update for busy plugin {Name}", plugin.InstalledPlugin.Name);
+                continue;
+            }
+
+            pendingEntries.Add((plugin, handle));
         }
+
+        var totalPlugins = pendingEntries.Count;
+        var updateTasks  = pendingEntries.Select(entry => UpdateSinglePluginWithProgressAsync(entry.Update, entry.Handle)).ToList();
 
         var updatedList = await Task.WhenAll(updateTasks);
 
-        this.NotifyInstalledPluginsChanged();
-        this.NotifyPluginsForStateChange
-        (
-            autoUpdate ?
-                PluginListInvalidationKind.AutoUpdate :
-                PluginListInvalidationKind.Update,
-            updatedList.Select(x => x.AffectedPlugin)
-        );
+        var succeededUpdates = dryRun
+            ? []
+            : updatedList
+              .Where(x => x.Status == PluginUpdateStatus.StatusKind.Success)
+              .Select(x => x.AffectedPlugin)
+              .ToList();
 
-        Log.Information("Plugin update OK. {UpdateCount} plugins updated", updatedList.Length);
+        if (!dryRun && updatedList.Length > 0)
+            this.NotifyInstalledPluginsChanged();
+
+        if (succeededUpdates.Count > 0)
+        {
+            this.NotifyPluginsForStateChange
+            (
+                autoUpdate ?
+                    PluginListInvalidationKind.AutoUpdate :
+                    PluginListInvalidationKind.Update,
+                succeededUpdates
+            );
+        }
+
+        Log.Information("Plugin update OK. {UpdateCount} plugins updated", succeededUpdates.Count);
 
         return updatedList;
 
-        async Task<PluginUpdateStatus> UpdateSinglePluginWithProgressAsync(AvailablePluginUpdate plugin)
+        async Task<PluginUpdateStatus> UpdateSinglePluginWithProgressAsync(
+            AvailablePluginUpdate                   plugin,
+            PluginOperationTracker.OperationHandle? handle)
         {
-            var result = await this.UpdateSinglePluginAsync(plugin, false, dryRun);
-
-            // Update the progress
-            if (progress != null)
+            try
             {
-                var newProcessedAmount = Interlocked.Increment(ref processedPlugins);
-                progress.Report
-                (
-                    new PluginUpdateProgress
-                    (
-                        newProcessedAmount,
-                        totalPlugins,
-                        plugin.InstalledPlugin.Manifest
-                    )
-                );
-            }
+                var result = await this.UpdateSinglePluginAsync(plugin, false, dryRun, handle);
 
-            return result;
+                // Update the progress
+                if (progress != null && totalPlugins > 0)
+                {
+                    var newProcessedAmount = Interlocked.Increment(ref processedPlugins);
+                    progress.Report
+                    (
+                        new PluginUpdateProgress
+                        (
+                            newProcessedAmount,
+                            totalPlugins,
+                            plugin.InstalledPlugin.Manifest
+                        )
+                    );
+                }
+
+                return result;
+            }
+            finally
+            {
+                handle?.Dispose();
+            }
         }
     }
 
     /// <summary>
     /// Update a single plugin, provided a valid <see cref="AvailablePluginUpdate"/>.
+    /// Downloads and verifies the new package before unloading the running plugin.
     /// </summary>
     /// <param name="metadata">The available plugin update.</param>
     /// <param name="notify">Whether to notify that installed plugins have changed afterwards.</param>
     /// <param name="dryRun">Whether to actually perform the update, or just indicate success.</param>
+    /// <param name="handle">Optional pre-acquired operation handle.</param>
+    /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <param name="enableAfterUpdate">When <see langword="true"/>, loads the updated plugin and persists enabled state only if loading succeeds.</param>
     /// <returns>The status of the update.</returns>
-    public async Task<PluginUpdateStatus> UpdateSinglePluginAsync(AvailablePluginUpdate metadata, bool notify, bool dryRun)
+    public async Task<PluginUpdateStatus> UpdateSinglePluginAsync
+    (
+        AvailablePluginUpdate                   metadata,
+        bool                                    notify,
+        bool                                    dryRun,
+        PluginOperationTracker.OperationHandle? handle            = null,
+        CancellationToken                       cancellationToken = default,
+        bool                                    enableAfterUpdate = false
+    )
     {
         var plugin = metadata.InstalledPlugin;
 
-        var workingPluginId = metadata.InstalledPlugin.EffectiveWorkingPluginId;
+        var workingPluginId = plugin.EffectiveWorkingPluginId;
         if (workingPluginId == Guid.Empty)
             throw new Exception("Existing plugin had no WorkingPluginId");
 
@@ -1142,65 +1744,249 @@ internal class PluginManager : IInternalDisposableService
             HasChangelog   = !metadata.UpdateManifest.Changelog.IsNullOrWhitespace(),
         };
 
+        var isUpToDate  = false;
+        var isInstalled = false;
+
         // Check if this plugin is already up to date (=> AvailablePluginUpdate was stale)
-        lock (this.installedPluginsList)
+        using (this.pluginListLock.EnterScope())
         {
             var matchedPlugin = this.installedPluginsList.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
 
-            if (matchedPlugin?.EffectiveVersion == metadata.EffectiveVersion)
+            if (matchedPlugin != null)
             {
-                Log.Information("Plugin {Name} is already up to date", plugin.Manifest.Name);
-                updateStatus.Status = PluginUpdateStatus.StatusKind.AlreadyUpToDate;
+                isInstalled = true;
+                isUpToDate  = matchedPlugin.EffectiveVersion >= metadata.EffectiveVersion;
+
+                // The plugin may have been updated since the update was detected, so make sure to replace the current instance.
+                plugin = matchedPlugin;
+            }
+        }
+
+        // Operation handles raise events, so they must not be touched while holding the plugin list lock.
+        if (!isInstalled)
+        {
+            Log.Warning("Plugin {Name} is no longer installed, skipping update", plugin.Manifest.Name);
+            updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
+            handle?.DisableRetry();
+            handle?.MarkFailed(PluginErrorCategory.PreconditionFailed, "插件已被删除，无法更新");
+            return updateStatus;
+        }
+
+        if (isUpToDate)
+        {
+            Log.Information("Plugin {Name} is already up to date", plugin.Manifest.Name);
+            updateStatus.Status = PluginUpdateStatus.StatusKind.AlreadyUpToDate;
+            handle?.MarkCompleted();
+            return updateStatus;
+        }
+
+        if (dryRun)
+        {
+            handle?.MarkCompleted();
+            if (notify && updateStatus.Status == PluginUpdateStatus.StatusKind.Success)
+                this.NotifyInstalledPluginsChanged();
+
+            return updateStatus;
+        }
+
+        var ownsHandle = handle == null;
+        if (ownsHandle)
+        {
+            var lockKey   = PluginOperationKeys.GetLockKeyForRegular(plugin.InternalName);
+            var pluginKey = PluginOperationKeys.GetInstalledPluginKey(workingPluginId);
+            if (!this.OperationTracker.TryBegin
+                (
+                    lockKey,
+                    pluginKey,
+                    plugin.Name,
+                    PluginOperationKind.Update,
+                    null,
+                    ct => this.UpdatePluginByIdAsync(workingPluginId, notify, dryRun, ct),
+                    out handle
+                ))
+            {
+                Log.Warning("Plugin {Name} is already busy with another operation, skipping update", plugin.Name);
+                updateStatus.Status = PluginUpdateStatus.StatusKind.Pending;
                 return updateStatus;
             }
         }
 
-        if (!dryRun)
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(handle!.Token, cancellationToken);
+        var ct = linkedCts.Token;
+
+        string? partFilePath = null;
+        string? stagedDir    = null;
+        var     currentStage = PluginOperationStage.Queued;
+
+        try
         {
-            // Download the update before unloading
-            Stream updateStream;
+            // 1. Download and verify completely before unloading the running plugin.
+            FileInfo            tempManifestFile;
+            LocalPluginManifest tempManifest;
+            Version             targetVersion;
 
             try
             {
-                updateStream = await this.DownloadPluginAsync(metadata.UpdateManifest, metadata.UseTesting);
+                handle.UpdateStage(PluginOperationStage.Queued);
+
+                using (await this.OperationTracker.AcquireDownloadSlotAsync(ct))
+                {
+                    currentStage = PluginOperationStage.Downloading;
+                    handle.UpdateStage(currentStage);
+
+                    partFilePath = Path.Combine(this.StagingRootDirectory, $"{plugin.InternalName}_{Guid.NewGuid():N}.zip.part");
+                    var downloadUrl = metadata.UseTesting ?
+                                          metadata.UpdateManifest.DownloadLinkTesting :
+                                          metadata.UpdateManifest.DownloadLinkInstall;
+                    await this.Downloader.DownloadToFileAsync
+                    (
+                        downloadUrl,
+                        partFilePath,
+                        new Progress<DownloadProgress>(handle.ReportDownload),
+                        ct
+                    );
+                }
+
+                currentStage = PluginOperationStage.Extracting;
+                handle.UpdateStage(currentStage);
+
+                (stagedDir, tempManifestFile, tempManifest, targetVersion) =
+                    await this.StageAndVerifyPluginAsync(metadata.UpdateManifest, metadata.UseTesting, partFilePath, ct);
+
+                ct.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                handle.MarkCanceled();
+                updateStatus.Status = PluginUpdateStatus.StatusKind.Canceled;
+                return updateStatus;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Error during download (update)");
+                Log.Error(ex, "Error during download/verification (update) for {Name}", plugin.Name);
+                var (category, message) = ClassifyOperationException(currentStage, ex);
+                handle.MarkFailed(category, message);
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedDownload;
                 return updateStatus;
             }
 
-            // Unload if loaded
-            if (plugin.State is PluginState.Loaded or PluginState.LoadError or PluginState.DependencyResolutionFailed)
+            // 2. Non-cancellable critical section: unload old -> commit staged -> load new.
+            if (plugin.IsDev)
+            {
+                handle.MarkFailed(PluginErrorCategory.PreconditionFailed, "无法更新开发版插件");
+                updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
+                return updateStatus;
+            }
+
+            var wasLoaded   = plugin.IsLoaded;
+            var isCommitted = false;
+            var needsUnload = plugin.State is PluginState.Loaded or PluginState.LoadError or PluginState.DependencyResolutionFailed;
+            var commitStage = needsUnload ? PluginOperationStage.Unloading : PluginOperationStage.Installing;
+            currentStage = commitStage;
+            if (!handle.TryBeginCommit(commitStage))
+            {
+                handle.MarkCanceled();
+                updateStatus.Status = PluginUpdateStatus.StatusKind.Canceled;
+                return updateStatus;
+            }
+
+            if (needsUnload)
             {
                 try
                 {
                     await plugin.UnloadAsync();
                 }
+                catch (OperationCanceledException)
+                {
+                    handle.MarkCanceled();
+                    updateStatus.Status = PluginUpdateStatus.StatusKind.Canceled;
+                    return updateStatus;
+                }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "Error during unload (update)");
+                    Log.Error(ex, "Error during unload (update) for {Name}", plugin.Name);
+                    var (category, message) = ClassifyOperationException(currentStage, ex);
+                    handle.MarkFailed(category, message);
                     updateStatus.Status = PluginUpdateStatus.StatusKind.FailedUnload;
                     return updateStatus;
                 }
             }
 
-            if (plugin.IsDev)
-            {
-                throw new Exception("We should never update a dev plugin");
-            }
-
             try
             {
-                await this.InstallPluginInternalAsync(metadata.UpdateManifest, metadata.UseTesting, PluginLoadReason.Update, updateStream, plugin);
+                if (metadata.UseTesting)
+                    this.EnsureTestingOptIn(metadata.UpdateManifest.InternalName);
+
+                if (needsUnload)
+                {
+                    currentStage = PluginOperationStage.Installing;
+                    handle.UpdateStage(currentStage);
+                }
+
+                var (finalDllFile, finalManifest) = this.CommitStagedPlugin
+                (
+                    metadata.UpdateManifest,
+                    metadata.UseTesting,
+                    stagedDir,
+                    tempManifestFile,
+                    tempManifest,
+                    targetVersion,
+                    plugin
+                );
+                stagedDir   = null;
+                isCommitted = true;
+                handle.DisableRetry();
+
+                currentStage = PluginOperationStage.Loading;
+                handle.UpdateStage(currentStage);
+
+                var loadedPlugin = await this.LoadPluginAsync(
+                    finalDllFile,
+                    finalManifest,
+                    PluginLoadReason.Update,
+                    pluginToReplace: plugin,
+                    forceLoad: enableAfterUpdate);
+
+                if (enableAfterUpdate)
+                {
+                    if (loadedPlugin.IsLoaded)
+                    {
+                        await this.profileManager.SetPluginEnabledStateAsync(
+                            loadedPlugin.EffectiveWorkingPluginId,
+                            loadedPlugin.Manifest.InternalName,
+                            true,
+                            apply: false).ConfigureAwait(false);
+                        updateStatus.EnabledAfterUpdate = true;
+                    }
+                    else
+                    {
+                        updateStatus.EnableAfterUpdateFailed = true;
+                    }
+                }
+
+                handle.MarkCompleted();
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Error during install (update)");
+                Log.Error(ex, "Error during install/load (update) for {Name}", plugin.Name);
+                var (category, message) = ClassifyOperationException(currentStage, ex);
+
+                // The old version is still installed and untouched, so don't leave the user without the plugin.
+                if (wasLoaded && !isCommitted && await TryRestorePluginAsync(plugin))
+                    message = $"{message}（已恢复运行旧版本）";
+
+                handle.MarkFailed(category, message);
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
                 return updateStatus;
             }
+        }
+        finally
+        {
+            TryDeleteFile(partFilePath);
+            TryDeleteDirectory(stagedDir);
+
+            if (ownsHandle)
+                handle.Dispose();
         }
 
         if (notify && updateStatus.Status == PluginUpdateStatus.StatusKind.Success)
@@ -1224,15 +2010,18 @@ internal class PluginManager : IInternalDisposableService
         if (isReloading)
             await plugin.UnloadAsync();
 
+        ExceptionDispatchInfo? deleteError = null;
         for (var waitUntil = Environment.TickCount64 + 1000; Environment.TickCount64 < waitUntil;)
         {
             try
             {
                 this.PluginConfigs.Delete(plugin.Manifest.InternalName);
+                deleteError = null;
                 break;
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                deleteError = ExceptionDispatchInfo.Capture(ex);
                 await Task.Delay(100);
             }
         }
@@ -1242,6 +2031,9 @@ internal class PluginManager : IInternalDisposableService
             // Let's indicate "installer" here since this is supposed to be a fresh install
             await plugin.LoadAsync(PluginLoadReason.Installer);
         }
+
+        // The plugin is running again at this point, but the configuration was not (fully) deleted.
+        deleteError?.Throw();
     }
 
     /// <summary>
@@ -1338,16 +2130,21 @@ internal class PluginManager : IInternalDisposableService
     /// <param name="affectedPlugins">The affected plugins.</param>
     public void NotifyPluginsForStateChange(PluginListInvalidationKind kind, IEnumerable<IActivePluginsChangedEventArgs.IAffectedPlugin> affectedPlugins)
     {
+        DalamudPluginInterface[] targets;
         using (this.pluginListLock.EnterScope())
         {
-            foreach (var installedPlugin in this.installedPluginsList)
-            {
-                if (!installedPlugin.IsLoaded || installedPlugin.DalamudInterface == null)
-                    continue;
-
-                installedPlugin.DalamudInterface.NotifyActivePluginsChanged(new ActivePluginsChangedEventArgs(kind, affectedPlugins));
-            }
+            targets = this.installedPluginsList
+                          .Where(p => p.IsLoaded && p.DalamudInterface != null)
+                          .Select(p => p.DalamudInterface!)
+                          .ToArray();
         }
+
+        if (targets.Length == 0)
+            return;
+
+        var args = new ActivePluginsChangedEventArgs(kind, affectedPlugins);
+        foreach (var target in targets)
+            target.NotifyActivePluginsChanged(args);
     }
 
     /// <summary>
@@ -1430,115 +2227,212 @@ internal class PluginManager : IInternalDisposableService
         this.profileManager.ParanoiaValidateProfiles();
     }
 
-    private async Task<Stream> DownloadPluginAsync(RemotePluginManifest repoManifest, bool useTesting)
-    {
-        var downloadUrl = useTesting ?
-                              repoManifest.DownloadLinkTesting :
-                              repoManifest.DownloadLinkInstall;
-        var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl)
-        {
-            Headers =
-            {
-                Accept =
-                {
-                    new MediaTypeWithQualityHeaderValue("application/zip"),
-                },
-            },
-        };
-        var response = await this.happyHttpClient.SharedHttpClient.SendAsync(request);
-        response.EnsureSuccessStatusCode();
+    private string StagingRootDirectory => Path.Combine(this.pluginDirectory.FullName, StagingDirectoryName);
 
-        return await response.Content.ReadAsStreamAsync();
+    private static (PluginErrorCategory Category, string Message) ClassifyOperationException(PluginOperationStage stage, Exception ex)
+    {
+        if (ex is OperationCanceledException)
+            return (PluginErrorCategory.Canceled, "已取消");
+
+        if (ex is PluginPreconditionFailedException)
+            return (PluginErrorCategory.PreconditionFailed, ex.Message);
+
+        if (stage == PluginOperationStage.Unloading)
+        {
+            return (
+                PluginErrorCategory.UnloadFailed,
+                string.IsNullOrWhiteSpace(ex.Message) ? "卸载旧版本插件失败" : $"卸载失败：{ex.Message}");
+        }
+
+        if (stage == PluginOperationStage.Loading)
+        {
+            if (ex is IOException)
+                return PluginOperationTracker.ClassifyException(ex, stage);
+
+            return (
+                PluginErrorCategory.LoadFailed,
+                string.IsNullOrWhiteSpace(ex.Message) ? "加载插件失败" : $"加载失败：{ex.Message}");
+        }
+
+        return PluginOperationTracker.ClassifyException(ex, stage);
     }
 
-    /// <summary>
-    /// Install a plugin from a repository and load it.
-    /// </summary>
-    /// <param name="repoManifest">The plugin definition.</param>
-    /// <param name="useTesting">If the testing version should be used.</param>
-    /// <param name="reason">The reason this plugin was loaded.</param>
-    /// <param name="zipStream">Stream of the ZIP archive containing the plugin that is about to be installed.</param>
-    /// <param name="pluginToReplace">The plugin that is being replaced by this installation (used during an update).</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    private async Task<LocalPlugin> InstallPluginInternalAsync
-    (
-        RemotePluginManifest repoManifest,
-        bool                 useTesting,
-        PluginLoadReason     reason,
-        Stream               zipStream,
-        LocalPlugin?         pluginToReplace = null
-    )
+    private static void CleanupStaleStagingEntries(DirectoryInfo stagingDir)
     {
-        var version = useTesting ?
-                          repoManifest.TestingAssemblyVersion :
-                          repoManifest.AssemblyVersion;
-        Log.Debug($"Installing plugin {repoManifest.Name} (testing={useTesting}, version={version}, reason={reason})");
-
-        // If this plugin is in the default profile for whatever reason, delete the state
-        // If it was in multiple profiles and is still, the user uninstalled it and chose to keep it in there,
-        // or the user removed the plugin manually in which case we don't care
-        if (reason == PluginLoadReason.Installer)
+        var cutoff = DateTime.UtcNow - TimeSpan.FromHours(24);
+        try
         {
-            try
+            foreach (var partFile in stagingDir.EnumerateFiles("*.zip.part"))
             {
-                // Only remove entries from the default profile that are NOT currently tied to an active LocalPlugin
-                var guidsToRemove = this.profileManager.DefaultProfile.Plugins
-                                        .Where(x => this.InstalledPlugins.All(y => y.EffectiveWorkingPluginId != x.WorkingPluginId))
-                                        .Select(x => x.WorkingPluginId)
-                                        .ToArray();
-
-                if (guidsToRemove.Length != 0)
+                if (partFile.LastWriteTimeUtc < cutoff)
                 {
-                    Log.Verbose("Removing {Cnt} orphaned entries from default profile", guidsToRemove.Length);
-
-                    foreach (var guid in guidsToRemove)
-                    {
-                        // We don't need to apply, it doesn't matter
-                        await this.profileManager.DefaultProfile.RemoveAsync(guid, false, false);
-                    }
+                    Log.Debug("Cleaning up stale staging file {Path}", partFile.FullName);
+                    TryDeleteFile(partFile.FullName);
                 }
             }
-            catch (ProfileOperationException ex)
+
+            foreach (var subDir in stagingDir.EnumerateDirectories())
             {
-                Log.Error(ex, "Error during default profile cleanup");
+                if (subDir.LastWriteTimeUtc < cutoff)
+                {
+                    Log.Debug("Cleaning up stale staging directory {Path}", subDir.FullName);
+                    TryDeleteDirectory(subDir.FullName);
+                }
             }
         }
-        else
+        catch (Exception ex)
         {
-            // If we are doing anything other than a fresh install, not having a workingPluginId is an error that must be fixed
-            if (pluginToReplace == null)
-                throw new ArgumentNullException(nameof(pluginToReplace), "Must be replacing a plugin when updating");
+            Log.Debug(ex, "Failed while cleaning stale staging directory {Path}", stagingDir.FullName);
         }
+    }
 
-        // Ensure that we have a testing opt-in for this plugin if we are installing a testing version
-        if (useTesting && this.configuration.PluginTestingOptIns!.All(x => x.InternalName != repoManifest.InternalName))
-        {
-            // TODO: this isn't safe
-            this.configuration.PluginTestingOptIns.Add(new PluginTestingOptIn(repoManifest.InternalName));
-            this.configuration.QueueSave();
-        }
+    private bool HasInstalledRegularPlugin(string internalName) =>
+        this.InstalledPlugins.Any(p => !p.IsDev && string.Equals(p.Manifest.InternalName, internalName, StringComparison.OrdinalIgnoreCase));
 
-        var pluginVersionsDir = new DirectoryInfo(Path.Combine(this.pluginDirectory.FullName, repoManifest.InternalName));
-        var tempOutputDir     = new DirectoryInfo(FilesystemUtil.GetTempFileName());
-        var outputDir         = new DirectoryInfo(Path.Combine(pluginVersionsDir.FullName, version?.ToString() ?? string.Empty));
-
-        FilesystemUtil.DeleteAndRecreateDirectory(tempOutputDir);
-        FilesystemUtil.DeleteAndRecreateDirectory(outputDir);
-
-        Log.Debug("Extracting plugin to {TempOutputDir}", tempOutputDir);
+    private static void TryDeleteFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return;
 
         try
         {
-            using var archive = new ZipArchive(zipStream);
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private static void TryDeleteDirectory(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return;
+
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private static void TryDeleteBrokenVersion(string path)
+    {
+        try
+        {
+            foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+            {
+                if (entry.Name == BrokenMarkerFileName)
+                    continue;
+
+                if (entry is DirectoryInfo directory)
+                    directory.Delete(true);
+                else
+                    entry.Delete();
+            }
+
+            // Delete the marker last, so that an interrupted cleanup doesn't make the remains look like a valid version.
+            Directory.Delete(path, true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not clean up broken plugin version {Path}", path);
+        }
+    }
+
+    private static async Task<bool> TryRestorePluginAsync(LocalPlugin plugin)
+    {
+        try
+        {
+            await plugin.LoadAsync(PluginLoadReason.Reload);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not load previous version of {Name} after a failed update", plugin.Name);
+            return false;
+        }
+    }
+
+    private void EnsureTestingOptIn(string internalName)
+    {
+        lock (this.testingOptInLock)
+        {
+            if (this.configuration.PluginTestingOptIns!.All(x => x.InternalName != internalName))
+            {
+                this.configuration.PluginTestingOptIns.Add(new PluginTestingOptIn(internalName));
+                this.configuration.QueueSave();
+            }
+        }
+    }
+
+    private void CleanupOrphanedPluginStateEntries()
+    {
+        // Plugins that are still waiting to be loaded on boot are not in the installed list yet.
+        // Dropping their entries would lose their disabled state.
+        if (!this.PluginsReady)
+            return;
+
+        try
+        {
+            // Only remove entries from the plugin state store that are NOT currently tied to an active LocalPlugin
+            var installedIds = this.InstalledPlugins.Select(y => y.EffectiveWorkingPluginId).ToHashSet();
+            var guidsToRemove = this.profileManager.GetStoredPluginStateIds()
+                                    .Where(id => !installedIds.Contains(id))
+                                    .ToArray();
+
+            if (guidsToRemove.Length != 0)
+            {
+                Log.Verbose("Removing {Cnt} orphaned entries from plugin state store", guidsToRemove.Length);
+
+                foreach (var guid in guidsToRemove)
+                {
+                    this.profileManager.RemovePluginEnabledState(guid);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Error during plugin state store cleanup");
+        }
+    }
+
+    private async Task<(string StagedDir, FileInfo TempManifestFile, LocalPluginManifest TempManifest, Version TargetVersion)> StageAndVerifyPluginAsync
+    (
+        RemotePluginManifest repoManifest,
+        bool                 useTesting,
+        string               zipFilePath,
+        CancellationToken    ct
+    )
+    {
+        var targetVersion = (useTesting ? repoManifest.TestingAssemblyVersion : repoManifest.AssemblyVersion)
+                            ?? throw new InvalidDataException("仓库清单缺少版本号");
+
+        var stagedDir = Path.Combine(this.StagingRootDirectory, $"{repoManifest.InternalName}_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagedDir);
+
+        var normalizedRoot = Path.GetFullPath(stagedDir);
+        if (!normalizedRoot.EndsWith(Path.DirectorySeparatorChar))
+            normalizedRoot += Path.DirectorySeparatorChar;
+
+        Log.Debug("Extracting plugin to staging directory {StagedDir}", stagedDir);
+
+        try
+        {
+            await using var zipStream = new FileStream(zipFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+            using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
 
             foreach (var zipFile in archive.Entries)
             {
-                var outputFile = new FileInfo
-                (
-                    Path.GetFullPath(Path.Combine(tempOutputDir.FullName, zipFile.FullName))
-                );
+                ct.ThrowIfCancellationRequested();
 
-                if (!outputFile.FullName.StartsWith(tempOutputDir.FullName, StringComparison.OrdinalIgnoreCase))
+                var outputFile = new FileInfo(Path.GetFullPath(Path.Combine(normalizedRoot, zipFile.FullName)));
+                if (!outputFile.FullName.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new IOException
                     (
@@ -1547,111 +2441,134 @@ internal class PluginManager : IInternalDisposableService
                 }
 
                 if (outputFile.Directory == null)
-                {
                     throw new IOException("Output directory invalid.");
-                }
 
                 if (zipFile.Name.IsNullOrEmpty())
                 {
-                    // Assuming Empty for Directory
-                    Log.Verbose
-                    (
-                        "ZipFile name is null or empty, treating as a directory: {Path}",
-                        outputFile.Directory.FullName
-                    );
                     Directory.CreateDirectory(outputFile.Directory.FullName);
                     continue;
                 }
 
-                // Ensure directory is created
                 Directory.CreateDirectory(outputFile.Directory.FullName);
                 zipFile.ExtractToFile(outputFile.FullName, true);
             }
 
-            var tempDllFile      = LocalPluginManifest.GetPluginFile(tempOutputDir, repoManifest);
+            ct.ThrowIfCancellationRequested();
+
+            var stagedDirInfo    = new DirectoryInfo(stagedDir);
+            var tempDllFile      = LocalPluginManifest.GetPluginFile(stagedDirInfo, repoManifest);
+            if (!tempDllFile.Exists || tempDllFile.Length == 0)
+                throw new InvalidDataException("插件包缺少有效的主 DLL");
+
             var tempManifestFile = LocalPluginManifest.GetManifestFile(tempDllFile);
 
-            // Reload as a local manifest, add some attributes, and save again.
-            var tempManifest = LocalPluginManifest.Load(tempManifestFile) ?? throw new Exception("Plugin had no valid manifest");
+            var tempManifest = LocalPluginManifest.Load(tempManifestFile)
+                               ?? throw new InvalidDataException("Plugin had no valid manifest");
 
             if (tempManifest.InternalName != repoManifest.InternalName)
             {
-                throw new Exception
+                throw new InvalidDataException
                 (
                     $"Distributed internal name does not match repo internal name, distributed: {tempManifest.InternalName} repo: {repoManifest.InternalName}"
                 );
             }
 
-            if (tempManifest.AssemblyVersion != version)
+            if (tempManifest.AssemblyVersion != targetVersion)
             {
-                throw new Exception
+                throw new InvalidDataException
                 (
-                    $"Distributed plugin version does not match repo version, distributed: {tempManifest.AssemblyVersion} repo: {version}"
+                    $"Distributed plugin version does not match repo version, distributed: {tempManifest.AssemblyVersion} repo: {targetVersion}"
                 );
             }
 
             if (tempManifest.WorkingPluginId != Guid.Empty)
-                throw new Exception("Plugin shall not specify a WorkingPluginId");
+                throw new InvalidDataException("Plugin shall not specify a WorkingPluginId");
 
-            Guid? newWorkingPluginId;
-
-            if (pluginToReplace != null)
-            {
-                newWorkingPluginId = pluginToReplace.EffectiveWorkingPluginId;
-                Log.Verbose("WorkingPluginId: Replace {Name} as {WorkingPluginId}", pluginToReplace.InternalName, newWorkingPluginId);
-            }
-            else
-            {
-                newWorkingPluginId = Guid.NewGuid();
-                Log.Verbose("WorkingPluginId: New {Name} as {WorkingPluginId}", tempManifest.InternalName, newWorkingPluginId);
-            }
-
-            tempManifest.WorkingPluginId = newWorkingPluginId ?? throw new Exception("Failed to pick a new WorkingPluginId");
-
-            if (useTesting)
-            {
-                tempManifest.Testing = true;
-            }
-
-            // Document the url the plugin was installed from
-            tempManifest.InstalledFromUrl = repoManifest.SourceRepo.PluginMasterUrl;
-
-            // HACK: We need to do this at the moment so that D17 plugins can load their assets.
-            // Goat should get off his ass and fix the pipeline in Plogon to specify correct URLs
-            tempManifest.Dip17Channel = repoManifest.Dip17Channel;
-
-            tempManifest.Save(tempManifestFile, "installation");
-
-            // Copy the directory to the final location
-            Log.Debug("Copying plugin from {TempOutputDir} to {OutputDir}", tempOutputDir, outputDir);
-            FilesystemUtil.CopyFilesRecursively(tempOutputDir, outputDir);
-
-            var finalDllFile      = LocalPluginManifest.GetPluginFile(outputDir, repoManifest);
-            var finalManifestFile = LocalPluginManifest.GetManifestFile(finalDllFile);
-            var finalManifest = LocalPluginManifest.Load(finalManifestFile) ??
-                                throw new Exception("Plugin had no valid manifest after copy");
-
-            Log.Information("Staged plugin {InternalName} (testing={UseTesting})", tempManifest.Name, useTesting);
-            return await this.LoadPluginAsync(finalDllFile, finalManifest, reason, pluginToReplace: pluginToReplace);
+            return (stagedDir, tempManifestFile, tempManifest, targetVersion);
         }
         catch
         {
-            // Attempt to clean up if we can
+            TryDeleteDirectory(stagedDir);
+            throw;
+        }
+    }
+
+    private (FileInfo FinalDllFile, LocalPluginManifest FinalManifest) CommitStagedPlugin
+    (
+        RemotePluginManifest repoManifest,
+        bool                 useTesting,
+        string               stagedDir,
+        FileInfo             tempManifestFile,
+        LocalPluginManifest  tempManifest,
+        Version              targetVersion,
+        LocalPlugin?         pluginToReplace = null
+    )
+    {
+        if (pluginToReplace != null)
+        {
+            tempManifest.WorkingPluginId = pluginToReplace.EffectiveWorkingPluginId;
+            Log.Verbose("WorkingPluginId: Replace {Name} as {WorkingPluginId}", pluginToReplace.InternalName, tempManifest.WorkingPluginId);
+        }
+        else
+        {
+            tempManifest.WorkingPluginId = Guid.NewGuid();
+            Log.Verbose("WorkingPluginId: New {Name} as {WorkingPluginId}", tempManifest.InternalName, tempManifest.WorkingPluginId);
+        }
+
+        if (useTesting)
+            tempManifest.Testing = true;
+
+        // Document the url the plugin was installed from
+        tempManifest.InstalledFromUrl = repoManifest.SourceRepo.PluginMasterUrl;
+
+        // HACK: We need to do this at the moment so that D17 plugins can load their assets.
+        tempManifest.Dip17Channel = repoManifest.Dip17Channel;
+
+        tempManifest.Save(tempManifestFile, "installation");
+
+        var pluginVersionsDir = Path.Combine(this.pluginDirectory.FullName, repoManifest.InternalName);
+        Directory.CreateDirectory(pluginVersionsDir);
+
+        var outputDir = Path.Combine(pluginVersionsDir, targetVersion.ToString());
+
+        try
+        {
+            if (Directory.Exists(outputDir))
+                Directory.Delete(outputDir, true);
+
+            Log.Debug("Moving staged plugin from {StagedDir} to {OutputDir}", stagedDir, outputDir);
+            Directory.Move(stagedDir, outputDir);
+
+            var finalDllFile      = LocalPluginManifest.GetPluginFile(new DirectoryInfo(outputDir), repoManifest);
+            var finalManifestFile = LocalPluginManifest.GetManifestFile(finalDllFile);
+            var finalManifest     = LocalPluginManifest.Load(finalManifestFile)
+                                    ?? throw new InvalidDataException("Plugin had no valid manifest after commit");
+
+            Log.Information("Staged plugin {InternalName} (testing={UseTesting})", tempManifest.Name, useTesting);
+            return (finalDllFile, finalManifest);
+        }
+        catch
+        {
             try
             {
-                outputDir.Delete(true);
+                if (Directory.Exists(outputDir))
+                    Directory.Delete(outputDir, true);
             }
             catch
             {
-                // Write marker file if we can't, we'll try to do it at the next start
-                File.WriteAllText(Path.Combine(pluginVersionsDir.FullName, BrokenMarkerFileName), string.Empty);
+                try
+                {
+                    // Only mark this version. The directory may contain an older version that still works.
+                    File.WriteAllText(Path.Combine(outputDir, BrokenMarkerFileName), string.Empty);
+                }
+                catch
+                {
+                    // Best-effort broken marker write.
+                }
             }
 
+            TryDeleteDirectory(stagedDir);
             throw;
-        }
-        finally
-        {
-            tempOutputDir.Delete(true);
         }
     }
 
@@ -1670,6 +2587,7 @@ internal class PluginManager : IInternalDisposableService
     /// added to the loaded plugins list. This is done to avoid having plugins "disappear" after an update, if the update
     /// fails for whatever reason.
     /// </param>
+    /// <param name="forceLoad">When <see langword="true"/>, loads the plugin even if not currently wanted by persisted state.</param>
     /// <returns>The loaded plugin.</returns>
     private async Task<LocalPlugin> LoadPluginAsync
     (
@@ -1679,7 +2597,8 @@ internal class PluginManager : IInternalDisposableService
         DevPluginLocationSettings? devPluginLocation = null,
         bool                       isBoot            = false,
         bool                       doNotLoad         = false,
-        LocalPlugin?               pluginToReplace   = null
+        LocalPlugin?               pluginToReplace   = null,
+        bool                       forceLoad         = false
     )
     {
         // TODO: Split this function - it should only take care of adding the plugin to the list, not loading itself, that should be done through the plugin instance
@@ -1729,10 +2648,11 @@ internal class PluginManager : IInternalDisposableService
             }
 
             this.installedPluginsList.Add(plugin);
-            this.NotifyInstalledPluginsChanged();
 
             Log.Verbose("Added plugin {Name} v{Version} to loaded plugins list", manifest.InternalName, manifest.AssemblyVersion);
         }
+
+        this.NotifyInstalledPluginsChanged();
 
         // Dispose old plugin instance
         await (pluginToReplace?.DisposeAsync() ?? ValueTask.CompletedTask);
@@ -1755,49 +2675,36 @@ internal class PluginManager : IInternalDisposableService
             var devPlugin = (LocalDevPlugin)plugin;
             loadPlugin &= !isBoot;
 
-            var wantsInDefaultProfile =
-                this.profileManager.DefaultProfile.WantsPlugin(plugin.EffectiveWorkingPluginId);
+            var storedEnabledState =
+                this.profileManager.TryGetPluginEnabledState(plugin.EffectiveWorkingPluginId);
 
-            if (wantsInDefaultProfile == null)
+            if (storedEnabledState == null)
             {
-                // We don't know about this plugin, so we don't want to do anything here.
-                // The code below will take care of it and add it with the default value.
-                Log.Verbose("DevPlugin {Name} not wanted in default plugin", plugin.Manifest.InternalName);
-
-                // Check if any profile wants this plugin. We need to do this here, since we want to allow loading a dev plugin if a non-default profile wants it active.
-                // Note that this will not add the plugin to the default profile. That's done below in any other case.
-                wantedByAnyProfile = await this.profileManager.GetWantStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
-
-                // If it is wanted by any other profile, we do want to load it.
-                if (wantedByAnyProfile)
-                    loadPlugin = true;
+                // We don't know about this plugin yet. The code below will initialize it with defaultState.
+                Log.Verbose("DevPlugin {Name} not yet recorded in plugin state store", plugin.Manifest.InternalName);
             }
-            else if (wantsInDefaultProfile == false && devPlugin.StartOnBoot)
+            else if (storedEnabledState == false && devPlugin.StartOnBoot)
             {
-                // We didn't want this plugin, and StartOnBoot is on. That means we don't want it and it should stay off until manually enabled.
                 Log.Verbose("DevPlugin {Name} disabled and StartOnBoot => disable", plugin.Manifest.InternalName);
-                await this.profileManager.DefaultProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
+                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
                 loadPlugin = false;
             }
-            else if (wantsInDefaultProfile == true && devPlugin.StartOnBoot)
+            else if (storedEnabledState == true && devPlugin.StartOnBoot)
             {
-                // We wanted this plugin, and StartOnBoot is on. That means we actually do want it.
                 Log.Verbose("DevPlugin {Name} enabled and StartOnBoot => enable", plugin.Manifest.InternalName);
-                await this.profileManager.DefaultProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, false);
+                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, apply: false);
                 loadPlugin = !doNotLoad;
             }
-            else if (wantsInDefaultProfile == true && !devPlugin.StartOnBoot)
+            else if (storedEnabledState == true && !devPlugin.StartOnBoot)
             {
-                // We wanted this plugin, but StartOnBoot is off. This means we don't want it anymore.
                 Log.Verbose("DevPlugin {Name} enabled and !StartOnBoot => disable", plugin.Manifest.InternalName);
-                await this.profileManager.DefaultProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
+                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
                 loadPlugin = false;
             }
-            else if (wantsInDefaultProfile == false && !devPlugin.StartOnBoot)
+            else if (storedEnabledState == false && !devPlugin.StartOnBoot)
             {
-                // We didn't want this plugin, and StartOnBoot is off. We don't want it.
                 Log.Verbose("DevPlugin {Name} disabled and !StartOnBoot => disable", plugin.Manifest.InternalName);
-                await this.profileManager.DefaultProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
+                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
                 loadPlugin = false;
             }
 
@@ -1832,14 +2739,15 @@ internal class PluginManager : IInternalDisposableService
         {
             try
             {
-                if (wantedByAnyProfile && !plugin.IsOrphaned)
+                var shouldLoad = wantedByAnyProfile || forceLoad;
+                if (shouldLoad && !plugin.IsOrphaned)
                 {
                     await plugin.LoadAsync(reason);
                 }
                 else
                 {
                     Log.Verbose
-                        ("{Name} not loaded, wantToLoad:{WantedByAnyProfile} orphaned:{IsOrphaned}", manifest.InternalName, wantedByAnyProfile, plugin.IsOrphaned);
+                        ("{Name} not loaded, wantToLoad:{WantedByAnyProfile} forceLoad:{ForceLoad} orphaned:{IsOrphaned}", manifest.InternalName, wantedByAnyProfile, forceLoad, plugin.IsOrphaned);
                 }
             }
             catch (InvalidPluginException)
@@ -1896,99 +2804,132 @@ internal class PluginManager : IInternalDisposableService
     {
         Log.Debug("Starting plugin update check...");
 
+        var assemblyVersion = Versioning.GetAssemblyVersionParsed();
+
         using var scope = this.pluginListLock.EnterScope();
 
         this.updatablePluginsList.Clear();
 
+        var availableLookup = new Dictionary<(string RepoUrl, string InternalName), List<RemotePluginManifest>>(RepoPluginKeyComparer.Instance);
+        foreach (var remoteManifest in this.availablePluginsList)
+        {
+            var repoUrl = remoteManifest.SourceRepo.PluginMasterUrl;
+            var key     = (repoUrl, remoteManifest.InternalName);
+            if (!availableLookup.TryGetValue(key, out var list))
+            {
+                list = [];
+                availableLookup[key] = list;
+            }
+
+            list.Add(remoteManifest);
+        }
+
         foreach (var plugin in this.installedPluginsList)
         {
+            if (plugin.Manifest.InstalledFromUrl == null)
+                continue;
+
+            if (!availableLookup.TryGetValue((plugin.Manifest.InstalledFromUrl, plugin.Manifest.InternalName), out var candidates))
+                continue;
+
             var installedVersion = plugin.Manifest.AssemblyVersion;
 
-            var updates = this.AvailablePlugins
-                              .Where(remoteManifest => plugin.Manifest.InternalName == remoteManifest.InternalName)
-                              .Where
-                              (remoteManifest => string.Equals
-                                   (plugin.Manifest.InstalledFromUrl, remoteManifest.SourceRepo.PluginMasterUrl, StringComparison.OrdinalIgnoreCase)
-                              )
-                              .Where
-                              (remoteManifest => remoteManifest.MinimumDalamudVersion  == null ||
-                                                 Versioning.GetAssemblyVersionParsed() >= remoteManifest.MinimumDalamudVersion
-                              )
-                              .Where(remoteManifest => !remoteManifest.IsTestingExclusive || this.UseTesting(remoteManifest))
-                              .Where
-                              (remoteManifest =>
-                                  {
-                                      var useTesting = this.UseTesting(remoteManifest);
-                                      var candidateApiLevel = useTesting && remoteManifest.TestingDalamudApiLevel != null ?
-                                                                  remoteManifest.TestingDalamudApiLevel.Value :
-                                                                  remoteManifest.DalamudApiLevel;
+            RemotePluginManifest? bestManifest    = null;
+            var                   bestUseTesting  = false;
+            Version?              bestVersion     = null;
 
-                                      return candidateApiLevel == DalamudApiLevel;
-                                  }
-                              )
-                              .Select
-                              (remoteManifest =>
-                                  {
-                                      var useTesting = this.UseTesting(remoteManifest);
-                                      var candidateVersion = useTesting ?
-                                                                 remoteManifest.TestingAssemblyVersion :
-                                                                 remoteManifest.AssemblyVersion;
-                                      var isUpdate = candidateVersion > installedVersion;
-
-                                      return (isUpdate, useTesting, candidateVersion, remoteManifest);
-                                  }
-                              )
-                              .Where(tpl => tpl.isUpdate)
-                              .ToList();
-
-            if (updates.Count > 0)
+            foreach (var remoteManifest in candidates)
             {
-                var update = updates.Aggregate
-                ((t1, t2) => t1.candidateVersion > t2.candidateVersion ?
-                                 t1 :
-                                 t2
-                );
-                this.updatablePluginsList.Add(new AvailablePluginUpdate(plugin, update.remoteManifest, update.useTesting));
+                if (remoteManifest.MinimumDalamudVersion != null && assemblyVersion < remoteManifest.MinimumDalamudVersion)
+                    continue;
+
+                var useTesting = this.UseTesting(remoteManifest);
+                if (remoteManifest.IsTestingExclusive && !useTesting)
+                    continue;
+
+                var candidateApiLevel = useTesting && remoteManifest.TestingDalamudApiLevel != null ?
+                                            remoteManifest.TestingDalamudApiLevel.Value :
+                                            remoteManifest.DalamudApiLevel;
+                if (candidateApiLevel != DalamudApiLevel)
+                    continue;
+
+                var candidateVersion = useTesting ?
+                                           remoteManifest.TestingAssemblyVersion :
+                                           remoteManifest.AssemblyVersion;
+                if (candidateVersion == null || candidateVersion <= installedVersion)
+                    continue;
+
+                if (bestVersion == null || candidateVersion > bestVersion)
+                {
+                    bestVersion    = candidateVersion;
+                    bestManifest   = remoteManifest;
+                    bestUseTesting = useTesting;
+                }
             }
+
+            if (bestManifest != null)
+                this.updatablePluginsList.Add(new AvailablePluginUpdate(plugin, bestManifest, bestUseTesting));
         }
 
         Log.Debug("Update check found {updateCount} available updates.", this.updatablePluginsList.Count);
     }
 
-    /// <summary>
-    /// Reload the PluginMaster for each repo, filter, and event that the list has updated.
-    /// </summary>
-    /// <param name="repository">The repository to refresh, or null to refresh all repositories.</param>
-    /// <param name="notify">Whether to notify that available plugins have changed afterward.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    private async Task ReloadReposInternalAsync(PluginRepository? repository = null, bool notify = true)
+    private Task GetOrStartRepoReloadAsync(PluginRepository repo)
     {
-        Log.Information("Reloading plugin repositories: {Repository}", repository?.PluginMasterUrl ?? "all");
+        while (true)
+        {
+            if (this.activeRepoTasks.TryGetValue(repo, out var existing) && !existing.IsCompleted)
+                return existing;
 
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (this.activeRepoTasks.TryAdd(repo, tcs.Task))
+            {
+                _ = this.ReloadSingleRepoAndRefilterAsync(repo, tcs);
+                return tcs.Task;
+            }
+        }
+    }
+
+    private async Task ReloadSingleRepoAndRefilterAsync(PluginRepository repo, TaskCompletionSource tcs)
+    {
+        var completed = false;
         try
         {
-            if (repository != null)
+            await this.repoReloadSemaphore.WaitAsync().ConfigureAwait(false);
+            try
             {
-                await repository.ReloadAsync();
+                await repo.ReloadAsync().ConfigureAwait(false);
             }
-            else
+            catch (Exception ex)
             {
-                await Task.WhenAll(this.Repos.Select(repo => repo.ReloadAsync()));
+                Log.Error(ex, "Could not reload plugin repository: {Repository}", repo.PluginMasterUrl);
+            }
+            finally
+            {
+                this.repoReloadSemaphore.Release();
             }
 
-            Log.Information("Repos reloaded, now refiltering...");
-
-            this.RefilterAvailablePlugins(notify);
             this.HasLoadedRepos = true;
+            this.RefilterAvailablePlugins(notify: false);
+            this.DetectAvailablePluginUpdates();
+
+            this.activeRepoTasks.TryRemove(new KeyValuePair<PluginRepository, Task>(repo, tcs.Task));
+            tcs.TrySetResult();
+            completed = true;
+
+            this.OnAvailablePluginsChanged?.InvokeSafely();
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Could not reload plugin repositories");
+            Log.Error(ex, "Unexpected error while reloading plugin repository: {Repository}", repo.PluginMasterUrl);
         }
         finally
         {
-            if (repository == null)
-                this.lastRepoRefresh = DateTimeOffset.UtcNow;
+            if (!completed)
+            {
+                this.activeRepoTasks.TryRemove(new KeyValuePair<PluginRepository, Task>(repo, tcs.Task));
+                tcs.TrySetResult();
+            }
         }
     }
 
@@ -1998,16 +2939,17 @@ internal class PluginManager : IInternalDisposableService
     /// <param name="notify">Whether to notify that available plugins have changed afterwards.</param>
     private void RefilterAvailablePlugins(bool notify = true)
     {
-        using var scope = this.pluginListLock.EnterScope();
-
-        this.availablePluginsList.Clear();
-        this.availablePluginsList.AddRange
-        (
-            this.Repos
-                .SelectMany(repo => repo.PluginMaster)
-                .Where(this.IsManifestEligible)
-                .Where(IsManifestVisible)
-        );
+        using (this.pluginListLock.EnterScope())
+        {
+            this.availablePluginsList.Clear();
+            this.availablePluginsList.AddRange
+            (
+                this.Repos
+                    .SelectMany(repo => repo.PluginMaster)
+                    .Where(this.IsManifestEligible)
+                    .Where(IsManifestVisible)
+            );
+        }
 
         if (notify)
         {
@@ -2025,9 +2967,12 @@ internal class PluginManager : IInternalDisposableService
     private void NotifyInstalledPluginsChanged()
     {
         this.DetectAvailablePluginUpdates();
+        this.profileManager.NotifyProfileDataChanged();
 
         this.OnInstalledPluginsChanged?.InvokeSafely();
     }
+
+    internal void NotifyPluginRuntimeStateChanged() => this.OnPluginRuntimeStateChanged?.InvokeSafely();
 
     private void LoadAndStartLoadSyncPlugins()
     {
@@ -2146,6 +3091,22 @@ internal class PluginManager : IInternalDisposableService
                        publicName :
                        null;
         }
+    }
+
+    private sealed class RepoPluginKeyComparer : IEqualityComparer<(string RepoUrl, string InternalName)>
+    {
+        public static readonly RepoPluginKeyComparer Instance = new();
+
+        public bool Equals((string RepoUrl, string InternalName) x, (string RepoUrl, string InternalName) y) =>
+            string.Equals(x.RepoUrl, y.RepoUrl, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(x.InternalName, y.InternalName, StringComparison.Ordinal);
+
+        public int GetHashCode((string RepoUrl, string InternalName) obj) =>
+            HashCode.Combine
+            (
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.RepoUrl ?? string.Empty),
+                StringComparer.Ordinal.GetHashCode(obj.InternalName ?? string.Empty)
+            );
     }
 
     private static class Locs

@@ -176,6 +176,16 @@ internal class AutoUpdateManager : IServiceType
         }
     }
 
+    private static void ShowUpdatesSkipped(IActiveNotification notification)
+    {
+        notification.Title           = "自动更新";
+        notification.MinimizedText   = "已跳过自动更新";
+        notification.Type            = NotificationType.Info;
+        notification.Content         = "部分插件正在操作中，已跳过本次自动更新";
+        notification.UserDismissable = true;
+        notification.HardExpiry      = DateTime.Now.AddSeconds(30);
+    }
+
     private void OnUpdate(IFramework framework)
     {
         // If not logged in and the initial update has already completed, nothing more to do.
@@ -331,12 +341,24 @@ internal class AutoUpdateManager : IServiceType
     {
         Log.Information("Found {UpdatablePluginsCount} plugins to update", updatablePlugins.Count);
 
-        if (updatablePlugins.Count == 0)
+        var filteredPlugins = updatablePlugins
+                              .Where(p => !this.pluginManager.OperationTracker.IsPluginBusy(
+                                              PluginOperationKeys.GetLockKeyForRegular(p.InstalledPlugin.InternalName)))
+                              .ToList();
+
+        if (filteredPlugins.Count == 0)
+        {
+            this.nextUpdateCheckTime = DateTime.Now + TimeBetweenUpdateChecks;
+
+            if (notification != null)
+                ShowUpdatesSkipped(notification);
+
             return;
+        }
 
         notification                             ??= this.GetBaseNotification(new Notification());
         notification.Title                       =   Locs.NotificationTitleUpdatingPlugins;
-        notification.Content                     =   Locs.NotificationContentPreparingToUpdate(updatablePlugins.Count);
+        notification.Content                     =   Locs.NotificationContentPreparingToUpdate(filteredPlugins.Count);
         notification.Type                        =   NotificationType.Info;
         notification.InitialDuration             =   TimeSpan.MaxValue;
         notification.ShowIndeterminateIfNoExpiry =   false;
@@ -352,7 +374,23 @@ internal class AutoUpdateManager : IServiceType
             notification.Progress = (float)updateProgress.PluginsProcessed / updateProgress.TotalPlugins;
         };
 
-        var pluginStates = (await this.pluginManager.UpdatePluginsAsync(updatablePlugins, this.isDryRun.Value, true, progress)).ToList();
+        List<PluginUpdateStatus> pluginStates;
+        try
+        {
+            pluginStates = (await this.pluginManager.UpdatePluginsAsync(filteredPlugins, this.isDryRun.Value, true, progress)).ToList();
+        }
+        catch
+        {
+            // Don't leave an undismissable progress notification behind.
+            notification.Title           = Locs.NotificationTitleUpdatesFailed;
+            notification.MinimizedText   = Locs.NotificationContentUpdatesFailedMinimized;
+            notification.Type            = NotificationType.Error;
+            notification.Content         = Locs.NotificationContentUpdatesFailed;
+            notification.UserDismissable = true;
+            notification.HardExpiry      = DateTime.Now.AddSeconds(30);
+            throw;
+        }
+
         this.pluginManager.PrintUpdatedPlugins(pluginStates, "自动更新了插件。");
 
         notification.Progress        = 1;
@@ -366,17 +404,50 @@ internal class AutoUpdateManager : IServiceType
         };
 
         // Update the notification to show the final state
-        if (pluginStates.All(x => x.Status == PluginUpdateStatus.StatusKind.Success))
+        var failedPlugins = pluginStates
+                            .Where(x => x.Status is not (PluginUpdateStatus.StatusKind.Success
+                                                     or PluginUpdateStatus.StatusKind.AlreadyUpToDate
+                                                     or PluginUpdateStatus.StatusKind.Canceled))
+                            .Select(x => x.AffectedPlugin.Name)
+                            .ToList();
+
+        if (filteredPlugins.Count > 0 && pluginStates.Count == 0)
         {
+            ShowUpdatesSkipped(notification);
+            return;
+        }
+
+        if (failedPlugins.Count == 0)
+        {
+            var hasCanceled = pluginStates.Any(x => x.Status == PluginUpdateStatus.StatusKind.Canceled);
+            var hasSucceeded = pluginStates.Any(x => x.Status == PluginUpdateStatus.StatusKind.Success);
+
             notification.Minimized = true;
 
             // Janky way to make sure the notification does not change before it's minimized...
             await Task.Delay(500);
 
-            notification.Title         = Locs.NotificationTitleUpdatesSuccessful;
-            notification.MinimizedText = Locs.NotificationContentUpdatesSuccessfulMinimized;
-            notification.Type          = NotificationType.Success;
-            notification.Content       = Locs.NotificationContentUpdatesSuccessful;
+            if (hasCanceled && !hasSucceeded)
+            {
+                notification.Title         = Locs.NotificationTitleUpdatesCanceled;
+                notification.MinimizedText = Locs.NotificationContentUpdatesCanceledMinimized;
+                notification.Type          = NotificationType.Info;
+                notification.Content       = Locs.NotificationContentUpdatesCanceled;
+            }
+            else if (hasCanceled)
+            {
+                notification.Title         = Locs.NotificationTitleUpdatesCompleted;
+                notification.MinimizedText = Locs.NotificationContentUpdatesPartiallyCanceledMinimized;
+                notification.Type          = NotificationType.Info;
+                notification.Content       = Locs.NotificationContentUpdatesPartiallyCanceled;
+            }
+            else
+            {
+                notification.Title         = Locs.NotificationTitleUpdatesSuccessful;
+                notification.MinimizedText = Locs.NotificationContentUpdatesSuccessfulMinimized;
+                notification.Type          = NotificationType.Success;
+                notification.Content       = Locs.NotificationContentUpdatesSuccessful;
+            }
         }
         else
         {
@@ -384,12 +455,7 @@ internal class AutoUpdateManager : IServiceType
             notification.MinimizedText = Locs.NotificationContentUpdatesFailedMinimized;
             notification.Type          = NotificationType.Error;
             notification.Content       = Locs.NotificationContentUpdatesFailed;
-
-            var failedPlugins = pluginStates
-                                .Where(x => x.Status != PluginUpdateStatus.StatusKind.Success)
-                                .Select(x => x.AffectedPlugin.Name).ToList();
-
-            notification.Content += "\n" + Locs.NotificationContentFailedPlugins(failedPlugins);
+            notification.Content      += "\n" + Locs.NotificationContentFailedPlugins(failedPlugins);
         }
     }
 
@@ -540,11 +606,27 @@ internal class AutoUpdateManager : IServiceType
 
         public static string NotificationTitleUpdatesFailed => Loc.Localize("AutoUpdateUpdatesFailed", "Updates failed!");
 
+        public static string NotificationTitleUpdatesCanceled => Loc.Localize("AutoUpdateUpdatesCanceled", "Updates canceled");
+
+        public static string NotificationTitleUpdatesCompleted => Loc.Localize("AutoUpdateUpdatesCompleted", "Updates completed");
+
         public static string NotificationContentUpdatesSuccessful => Loc.Localize
             ("AutoUpdateUpdatesSuccessfulContent", "All plugins have been updated successfully.");
 
         public static string NotificationContentUpdatesSuccessfulMinimized => Loc.Localize
             ("AutoUpdateUpdatesSuccessfulContentMinimized", "Plugins updated successfully.");
+
+        public static string NotificationContentUpdatesCanceled => Loc.Localize
+            ("AutoUpdateUpdatesCanceledContent", "Plugin updates were canceled.");
+
+        public static string NotificationContentUpdatesCanceledMinimized => Loc.Localize
+            ("AutoUpdateUpdatesCanceledContentMinimized", "Updates canceled.");
+
+        public static string NotificationContentUpdatesPartiallyCanceled => Loc.Localize
+            ("AutoUpdateUpdatesPartiallyCanceledContent", "Updates completed. Some plugin updates were canceled.");
+
+        public static string NotificationContentUpdatesPartiallyCanceledMinimized => Loc.Localize
+            ("AutoUpdateUpdatesPartiallyCanceledContentMinimized", "Updates completed (some canceled).");
 
         public static string NotificationContentUpdatesFailed => Loc.Localize
             ("AutoUpdateUpdatesFailedContent", "Some plugins failed to update. Please check the plugin installer for more information.");
