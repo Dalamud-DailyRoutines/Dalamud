@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -20,6 +21,7 @@ using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
+using Dalamud.Plugin.Services;
 using Dalamud.Storage;
 using Dalamud.Utility;
 using Newtonsoft.Json;
@@ -88,6 +90,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether to group plugins by repository in the installer.
     /// </summary>
     public bool UseSoilPluginManager { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the sidebar of the plugin installer shows labels instead of icons only.
+    /// </summary>
+    public bool PluginInstallerSidebarExpanded { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the plugin installer uses its compact layout.
+    /// </summary>
+    public bool PluginInstallerCompact { get; set; }
 
     /// <summary>
     /// Gets or sets a list of muted words.
@@ -402,6 +414,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool ProfilesEnabled { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the activation state of legacy collections was already migrated
+    /// into the plugin state store. The legacy state can only be interpreted once, as it is reset by the migration.
+    /// </summary>
+    public bool LegacyCollectionStateMigrated { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the user has seen the profiles tutorial.
     /// </summary>
     public bool ProfilesHasSeenTutorial { get; set; }
@@ -495,6 +513,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public List<AutoUpdatePreference> PluginAutoUpdatePreferences { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets a list of plugins with their own audio settings.
+    /// </summary>
+    public List<PluginAudioPreference> PluginAudioPreferences { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.
     /// </summary>
     public bool WindowIsImmersive { get; set; }
@@ -576,6 +599,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public string? DalamudBetaKind { get; set; }
 #pragma warning restore SA1516
 #pragma warning restore SA1600
+
+    /// <summary>
+    /// Gets or sets the order of plugins using the <see cref="ITooltip"/> service (internal name).
+    /// </summary>
+    public List<string> TooltipOrder { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the list of plugins that the user has disabled custom tooltips for (internal name).
+    /// </summary>
+    public List<string> TooltipIgnore { get; set; } = [];
 
     /// <summary>
     /// Load a configuration from the provided path.
@@ -739,7 +772,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
             var merged = new List<PluginRepoSettings>();
             var seen   = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            void TryAddRepo(string? url, bool isEnabled)
+            void TryAddRepo(string? url, bool isEnabled, string? name = null)
             {
                 if (url.IsNullOrWhitespace())
                     return;
@@ -753,20 +786,21 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                     new PluginRepoSettings
                     {
                         Url       = trimmed,
+                        Name      = name,
                         IsEnabled = isEnabled
                     }
                 );
             }
 
             foreach (var repo in this.RepoList)
-                TryAddRepo(repo.Url, repo.IsEnabled);
+                TryAddRepo(repo.Url, repo.IsEnabled, repo.Name);
 
             TryAddRepo(effectiveLegacyMainRepo, true);
 
             if (this.LegacyThirdRepoList != null)
             {
                 foreach (var repo in this.LegacyThirdRepoList)
-                    TryAddRepo(repo.Url, repo.IsEnabled);
+                    TryAddRepo(repo.Url, repo.IsEnabled, repo.Name);
             }
 
             this.RepoList = merged;

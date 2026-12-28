@@ -67,7 +67,10 @@ internal class DtrBarWidget : IDataWindowWidget, IDisposable
                         var n = $"DtrBarWidgetTest{Random.Shared.NextInt64(8)}_";
                         dbar.Get(n, n[^6..]);
                     },
-                    () => { dbar.Remove($"DtrBarWidgetTest{Random.Shared.NextInt64(8)}_"); }
+                    () =>
+                    {
+                        dbar.Remove($"DtrBarWidgetTest{Random.Shared.NextInt64(8)}_");
+                    }
                 ];
 
                 ThreadStart RunLoop(Action work)
@@ -160,6 +163,10 @@ internal class DtrBarWidget : IDataWindowWidget, IDisposable
             var shown = entry.Shown;
             if (ImGui.Checkbox($"显示###{entry.Title}s", ref shown))
                 entry.Shown = shown;
+
+            var userHidden = entry.UserHidden;
+            if (ImGui.Checkbox($"用户隐藏###{entry.Title}h", ref userHidden))
+                entry.UserHidden = userHidden;
 
             if (ImGui.Button($"移除###{entry.Title}r"))
             {

@@ -11,6 +11,11 @@ internal sealed class PluginRepoSettings
     public string Url { get; set; } = string.Empty;
 
     /// <summary>
+    /// 用户为仓库设置的名称；未设置时为 <see langword="null"/>，界面直接显示仓库地址。
+    /// </summary>
+    public string? Name { get; set; }
+
+    /// <summary>
     /// 仓库是否启用。
     /// </summary>
     public bool IsEnabled { get; set; }

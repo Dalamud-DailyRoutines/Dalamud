@@ -71,5 +71,15 @@ public enum SettingsOpenKind
     /// <summary>
     /// Open to the "About" page.
     /// </summary>
-    About
+    About,
+
+    /// <summary>
+    /// Open to the "Game Tooltips" page.
+    /// </summary>
+    Tooltips,
+
+    /// <summary>
+    /// Open to the "Audio" page.
+    /// </summary>
+    Audio
 }

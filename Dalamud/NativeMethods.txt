@@ -35,6 +35,7 @@ VirtualAlloc
 VirtualProtect
 VirtualFree
 VirtualQuery
+FlushInstructionCache
 
 SetUnhandledExceptionFilter
 

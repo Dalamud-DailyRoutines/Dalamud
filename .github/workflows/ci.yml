@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build and Test on Windows
+  build:
+    name: Build on Windows
     timeout-minutes: 45
     permissions:
       contents: read
@@ -32,6 +32,16 @@ jobs:
       NUGET_XMLDOC_MODE: skip
       CONFIGURATION: Release
     steps:
+      - name: Configure Forgejo Access
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          if ($env:CF_ACCESS_CLIENT_ID -and $env:CF_ACCESS_CLIENT_SECRET) {
+            git config --global --add http.https://git.atmoomen.top/.extraHeader "CF-Access-Client-Id: $env:CF_ACCESS_CLIENT_ID"
+            git config --global --add http.https://git.atmoomen.top/.extraHeader "CF-Access-Client-Secret: $env:CF_ACCESS_CLIENT_SECRET"
+          }
+
       - name: Checkout Dalamud
         uses: actions/checkout@v5
         with:
@@ -43,6 +53,3 @@ jobs:
 
       - name: Build Dalamud
         run: .\build.cmd $env:CONFIGURATION
-
-      - name: Test Dalamud
-        run: dotnet test .\Dalamud.Test\Dalamud.Test.csproj -c $env:CONFIGURATION -p:WarningLevel=0

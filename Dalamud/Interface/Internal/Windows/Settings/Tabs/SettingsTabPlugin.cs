@@ -37,11 +37,6 @@ internal class SettingsTabPlugin : SettingsTab
 
     private static DalamudConfiguration Config => Service<DalamudConfiguration>.Get();
 
-    private List<PluginRepoSettings> repoList = [];
-    private bool                     repoListChanged;
-    private string                   repoTempUrl  = string.Empty;
-    private string                   repoAddError = string.Empty;
-
     private List<DevPluginLocationSettings> devPluginLocations = [];
     private bool                            devPluginLocationsChanged;
     private string                          devPluginTempLocation     = string.Empty;
@@ -58,15 +53,11 @@ internal class SettingsTabPlugin : SettingsTab
 
     public override void OnClose()
     {
-        repoList           = [.. Service<DalamudConfiguration>.Get().RepoList.Select(x => x.Clone())];
         devPluginLocations = [.. Service<DalamudConfiguration>.Get().DevPluginLoadLocations.Select(x => x.Clone())];
     }
 
     public override void Load()
     {
-        repoList        = [.. Service<DalamudConfiguration>.Get().RepoList.Select(x => x.Clone())];
-        repoListChanged = false;
-
         devPluginLocations        = [.. Service<DalamudConfiguration>.Get().DevPluginLoadLocations.Select(x => x.Clone())];
         devPluginLocationsChanged = false;
 
@@ -80,20 +71,11 @@ internal class SettingsTabPlugin : SettingsTab
 
     public override void Save()
     {
-        Config.RepoList = [.. repoList.Select(x => x.Clone())];
-
-        if (repoListChanged)
-        {
-            _               = Service<PluginManager>.Get().SetPluginReposFromConfigAsync(true);
-            repoListChanged = false;
-        }
-
-        Config.DevPluginLoadLocations = [.. devPluginLocations.Select(x => x.Clone())];
-
         if (devPluginLocationsChanged)
         {
-            _                         = Service<PluginManager>.Get().ScanDevPluginsAsync();
-            devPluginLocationsChanged = false;
+            Config.DevPluginLoadLocations = [.. devPluginLocations.Select(x => x.Clone())];
+            _                             = Service<PluginManager>.Get().ScanDevPluginsAsync();
+            devPluginLocationsChanged     = false;
         }
 
         Config.AutoUpdateBehavior                  = behavior;
@@ -134,10 +116,6 @@ internal class SettingsTabPlugin : SettingsTab
                 DrawLocalPluginTabItem();
         }
     }
-
-    private static bool ValidRepoUrl(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out var uriResult) &&
-           (uriResult.Scheme == Uri.UriSchemeHttps || uriResult.Scheme == Uri.UriSchemeHttp);
 
     private static bool ValidDevPluginPath(string path)
         => Path.IsPathRooted(path) && Path.GetExtension(path) == ".dll";
@@ -182,7 +160,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.UseSoilPluginManager = true;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         if (ImGui.RadioButton("使用默认分类", !useSoilPluginManager))
@@ -190,7 +168,7 @@ internal class SettingsTabPlugin : SettingsTab
             Config.UseSoilPluginManager = false;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         ImGuiHelpers.ScaledDummy(15f);
@@ -206,14 +184,13 @@ internal class SettingsTabPlugin : SettingsTab
             Config.DoPluginTest = receiveTest;
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
 
         ImGui.TextColoredWrapped
         (
             ImGuiColors.DalamudGrey,
-            "接收选定插件的测试版本。启用后, 当选定插件有可用的测试版更新时, 会提示更新。\n" +
-            "在插件安装器中右键选定插件, 选择 \"接收插件测试版\" 即可为该插件启用接收测试版。"
+            "启用后，可在插件安装器中为单个插件开启“接收测试版”。"
         );
 
         ImGuiHelpers.ScaledDummy(15f);
@@ -235,10 +212,8 @@ internal class SettingsTabPlugin : SettingsTab
             Config.HiddenPluginInternalName.Clear();
             Config.QueueSave();
 
-            _ = Service<PluginManager>.Get().ReloadAllReposAsync();
+            Service<PluginManager>.Get().NotifyLocalCatalogChanged();
         }
-
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "清除插件安装器中所有已被隐藏的插件。");
 
         ImGuiHelpers.ScaledDummy(15f);
 
@@ -261,200 +236,91 @@ internal class SettingsTabPlugin : SettingsTab
 
         ImGui.Text("插件仓库");
 
-        if (repoListChanged)
-        {
-            ImGui.SameLine();
-            ImGui.TextColored(ImGuiColors.HealerGreen, "[已修改]");
-        }
-
         ImGui.TextColoredWrapped
         (
             ImGuiColors.DalamudGrey,
-            "管理所有插件仓库链接，可自由添加、启用、禁用或删除任意仓库。"
+            "插件仓库已迁至插件安装器内管理。"
         );
 
-        ImGuiHelpers.ScaledDummy(15f);
+        ImGuiHelpers.ScaledDummy(12f);
 
-        PluginRepoSettings? repoToRemove = null;
-
-        using (var table = ImRaii.Table
-               (
-                   "PluginRepoTable",
-                   4,
-                   ImGuiTableFlags.Borders   |
-                   ImGuiTableFlags.RowBg     |
-                   ImGuiTableFlags.Resizable |
-                   ImGuiTableFlags.NoKeepColumnsVisible
-               ))
+        var configuredCount = 0;
+        var enabledCount    = 0;
+        foreach (var repo in Config.RepoList)
         {
-            if (table)
+            if (string.IsNullOrWhiteSpace(repo.Url))
+                continue;
+
+            configuredCount++;
+            if (repo.IsEnabled)
+                enabledCount++;
+        }
+
+        var failedCount = 0;
+        var pm = Service<PluginManager>.GetNullable();
+        if (pm != null)
+        {
+            var repos = pm.Repos;
+            foreach (var repo in repos)
             {
-                ImGui.TableSetupColumn("#",  ImGuiTableColumnFlags.WidthFixed, 30 * ImGuiHelpers.GlobalScale);
-                ImGui.TableSetupColumn("链接", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("启用", ImGuiTableColumnFlags.WidthFixed, 60 * ImGuiHelpers.GlobalScale);
-                ImGui.TableSetupColumn("操作", ImGuiTableColumnFlags.WidthFixed, 40 * ImGuiHelpers.GlobalScale);
-
-                ImGui.TableHeadersRow();
-
-                var repoNumber = 1;
-
-                foreach (var repoSetting in repoList)
-                {
-                    ImGui.TableNextRow();
-                    using var repoId = ImRaii.PushId(repoSetting.Url);
-
-                    ImGui.TableNextColumn();
-                    var repoNumberStr = repoNumber.ToString();
-                    var posX          = ImGui.GetCursorPosX() + ((ImGui.GetColumnWidth() - ImGui.CalcTextSize(repoNumberStr).X) / 2f);
-                    ImGui.SetCursorPosX(posX);
-                    ImGui.Text(repoNumberStr);
-
-                    ImGui.TableNextColumn();
-                    ImGui.SetNextItemWidth(-1);
-                    var url = repoSetting.Url;
-
-                    if (ImGui.InputText("##repoInput", ref url, 65535, ImGuiInputTextFlags.EnterReturnsTrue))
-                    {
-                        url = url.Trim();
-                        var contains = repoList.Any
-                        (repo => !ReferenceEquals(repo, repoSetting) &&
-                                 string.Equals(repo.Url, url, StringComparison.OrdinalIgnoreCase)
-                        );
-
-                        if (string.Equals(repoSetting.Url, url, StringComparison.Ordinal))
-                        {
-                            // 无变化
-                        }
-                        else if (contains)
-                        {
-                            repoAddError = "[仓库已经存在]";
-                            Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
-                        }
-                        else if (!ValidRepoUrl(url))
-                        {
-                            repoAddError = "[仓库链接无效]";
-                            Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
-                        }
-                        else
-                        {
-                            repoSetting.Url = url;
-                            repoListChanged = true;
-                        }
-                    }
-
-                    ImGui.TableNextColumn();
-                    var isEnabled = repoSetting.IsEnabled;
-                    var checkPosX = ImGui.GetCursorPosX() + ((ImGui.GetContentRegionAvail().X - (24 * ImGuiHelpers.GlobalScale)) / 2);
-                    ImGui.SetCursorPosX(checkPosX);
-
-                    if (ImGui.Checkbox("##repoCheck", ref isEnabled))
-                    {
-                        repoSetting.IsEnabled = isEnabled;
-                        repoListChanged       = true;
-                    }
-
-                    ImGui.TableNextColumn();
-                    if (ImGuiComponents.IconButton(FontAwesomeIcon.Trash))
-                        repoToRemove = repoSetting;
-
-                    repoNumber++;
-                }
-
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGuiHelpers.CenteredText(repoNumber.ToString());
-
-                ImGui.TableNextColumn();
-                ImGui.SetNextItemWidth(-1);
-                ImGui.InputText("##repoUrlInput", ref repoTempUrl, 300);
-
-                ImGui.TableNextColumn();
-
-                ImGui.TableNextColumn();
-
-                if (!string.IsNullOrEmpty(repoTempUrl) &&
-                    ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
-                {
-                    repoTempUrl = repoTempUrl.Trim();
-
-                    if (repoList.Any(r => string.Equals(r.Url, repoTempUrl, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        repoAddError = "[仓库已经存在]";
-                        Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
-                    }
-                    else if (!ValidRepoUrl(repoTempUrl))
-                    {
-                        repoAddError = "[仓库链接无效]";
-                        Task.Delay(5000).ContinueWith(_ => repoAddError = string.Empty);
-                    }
-                    else
-                    {
-                        repoList.Add
-                        (
-                            new PluginRepoSettings
-                            {
-                                Url       = repoTempUrl,
-                                IsEnabled = true
-                            }
-                        );
-                        repoListChanged = true;
-                        repoTempUrl     = string.Empty;
-                    }
-                }
+                if (repo.IsEnabled && repo.State == PluginRepositoryState.Fail)
+                    failedCount++;
             }
         }
 
-        if (repoToRemove != null)
+        var scale = ImGuiHelpers.GlobalScale;
+        using (var card = ImRaii.Child("##RepoSummaryCard"u8, new Vector2(-1, 76f * scale), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            repoList.Remove(repoToRemove);
-            repoListChanged = true;
-        }
-
-        if (!string.IsNullOrEmpty(repoAddError))
-            ImGui.TextColoredWrapped(ImGuiColors.DalamudRed, repoAddError);
-
-        ImGuiHelpers.ScaledDummy(15f);
-
-        ImGui.Separator();
-
-        ImGuiHelpers.ScaledDummy(15f);
-
-        if (ImGui.Button("补充预置插件仓库"))
-        {
-            var addedAny = false;
-
-            foreach (var presetUrl in PluginRepository.PresetRepos)
+            if (card)
             {
-                if (repoList.Any(r => string.Equals(r.Url, presetUrl, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-
-                repoList.Add
-                (
-                    new PluginRepoSettings
-                    {
-                        Url       = presetUrl,
-                        IsEnabled = true
-                    }
-                );
-                addedAny = true;
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (4f * scale));
+                ImGui.Text($"已配置仓库：{configuredCount}");
+                ImGui.SameLine(0, 24f * scale);
+                ImGui.TextColored(ImGuiColors.HealerGreen, $"已启用：{enabledCount}");
+                ImGui.SameLine(0, 24f * scale);
+                ImGui.TextColored(failedCount > 0 ? ImGuiColors.DalamudRed : ImGuiColors.DalamudGrey, $"当前刷新失败：{failedCount}");
             }
-
-            if (addedAny)
-                repoListChanged = true;
         }
 
-        ImGui.TextColoredWrapped
-        (
-            ImGuiColors.DalamudGrey,
-            "将缺失的预置插件仓库重新添加到上方列表中，保存后生效。"
-        );
+        ImGuiHelpers.ScaledDummy(12f);
 
-        ImGuiHelpers.ScaledDummy(15f);
+        using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.TankBlue.WithAlpha(0.75f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonHovered, ImGuiColors.TankBlue.WithAlpha(0.9f)))
+        using (ImRaii.PushColor(ImGuiCol.ButtonActive, ImGuiColors.TankBlue))
+        {
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ExternalLinkAlt, "打开插件仓库管理"))
+            {
+                Service<DalamudInterface>.Get().OpenPluginInstallerToRepositories();
+            }
+        }
+
+        ImGuiHelpers.ScaledDummy(12f);
     }
 
     private void DrawLocalPluginTabItem()
     {
         using var id = ImRaii.PushId("devPluginLocation"u8);
+
+        if (!devPluginLocationsChanged)
+        {
+            var latest = Config.DevPluginLoadLocations;
+            var needSync = devPluginLocations.Count != latest.Count;
+            if (!needSync)
+            {
+                for (var i = 0; i < latest.Count; i++)
+                {
+                    if (!string.Equals(devPluginLocations[i].Path, latest[i].Path, StringComparison.Ordinal) ||
+                        devPluginLocations[i].IsEnabled != latest[i].IsEnabled)
+                    {
+                        needSync = true;
+                        break;
+                    }
+                }
+            }
+
+            if (needSync)
+                devPluginLocations = [.. latest.Select(x => x.Clone())];
+        }
 
         ImGui.Text("本地插件");
 
@@ -602,14 +468,6 @@ internal class SettingsTabPlugin : SettingsTab
 
     private void DrawAutoUpdateTabItem()
     {
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, "Dalamud 支持自动更新插件, 确保用户能及时获取最新功能和错误修复. 可在此设置自动更新的时机和方式");
-        ImGuiHelpers.ScaledDummy(2);
-
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "用户始终可通过插件列表中的更新按钮手动更新插件. 也可右键单击插件并选择\"始终自动更新\"为特定插件启用自动更新");
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "Dalamud 仅在处于空闲状态时通知更新");
-
-        ImGuiHelpers.ScaledDummy(8);
-
         ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, "当游戏启动时...");
         var behaviorInt = (int)behavior;
         ImGui.RadioButton("不自动检查更新",  ref behaviorInt, (int)AutoUpdateBehavior.None);
@@ -623,7 +481,7 @@ internal class SettingsTabPlugin : SettingsTab
         ImGui.Checkbox("手动更新插件时, 自动更新其他已禁用的插件", ref updateDisabledPluginsOnManualUpdate);
         ImGui.Checkbox("在聊天栏显示可用更新通知",          ref chatNotification);
         ImGui.Checkbox("游戏运行时定期检查更新",           ref checkPeriodically);
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "启动后不会自动更新插件, 仅在用户未活跃游戏时接收通知");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "仅在空闲时检查并通知更新");
 
         ImGuiHelpers.ScaledDummy(5);
         ImGui.Separator();
@@ -631,7 +489,7 @@ internal class SettingsTabPlugin : SettingsTab
 
         ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, "插件单独设置");
 
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, "在此可为特定插件单独设置是否接收更新, 此设置将覆盖上述全局设置");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, "为指定插件单独设置更新策略（覆盖全局设置）。");
 
         if (autoUpdatePreferences.Count == 0)
         {

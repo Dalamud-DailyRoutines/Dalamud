@@ -73,7 +73,7 @@ internal class PluginLoader : IDisposable
             throw new InvalidOperationException("Reload cannot be used because IsUnloadable is false");
         }
 
-        this.context.Unload();
+        this.UnloadContext();
         this.context = (ManagedLoadContext)this.contextBuilder.Build();
 
         GC.Collect();
@@ -113,7 +113,7 @@ internal class PluginLoader : IDisposable
         this.disposed = true;
 
         if (this.context.IsCollectible)
-            this.context.Unload();
+            this.UnloadContext();
     }
 
     private static AssemblyLoadContextBuilder CreateLoadContextBuilder(LoaderConfig config)
@@ -154,6 +154,21 @@ internal class PluginLoader : IDisposable
         // See there for more details.
 
         return builder;
+    }
+
+    private void UnloadContext()
+    {
+        var old = this.context;
+
+        try
+        {
+            old.Unload();
+        }
+        finally
+        {
+            // 插件可能在卸载通知中自行退订或仍需解析资源，因此放在通知之后。
+            StaleResolveHandlers.Isolate(old);
+        }
     }
 
     private void EnsureNotDisposed()
