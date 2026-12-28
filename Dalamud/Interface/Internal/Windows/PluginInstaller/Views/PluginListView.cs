@@ -310,7 +310,7 @@ internal sealed class PluginListView
         var textY = centerY - (ImGui.GetTextLineHeight() * 0.5f);
         var menuSize = InstallerWidgets.IconButtonSize;
         var menuX = max.X - menuSize - (6f * scale);
-        var isDevGroup = string.Equals(group.RepoUrl, PluginInstallerBackend.DevPluginRepoKey, StringComparison.Ordinal);
+        var isDevGroup = string.Equals(group.RepoUrl, PluginInstallerBackend.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
         this.repoStatusByUrl.TryGetValue(group.RepoUrl, out var status);
 
         ImGui.SetCursorScreenPos(min);
@@ -793,7 +793,7 @@ internal sealed class PluginListView
             this.collapsedVersion++;
         }
 
-        var isDevGroup = string.Equals(repoUrl, PluginInstallerBackend.DevPluginRepoKey, StringComparison.Ordinal);
+        var isDevGroup = string.Equals(repoUrl, PluginInstallerBackend.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
         var repoRefreshing = false;
         if (!isDevGroup)
         {

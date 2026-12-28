@@ -46,7 +46,7 @@ internal sealed class RepoDisplayNames
 
         var trimmed = repoUrl.Trim();
         if (string.Equals(trimmed, SpecialPluginSource.DevPlugin, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(trimmed, PluginInstallerBackend.DevPluginRepoKey, StringComparison.OrdinalIgnoreCase))
+            string.Equals(trimmed, PluginInstallerBackend.DEV_PLUGIN_REPO_KEY, StringComparison.OrdinalIgnoreCase))
         {
             return "本地插件";
         }

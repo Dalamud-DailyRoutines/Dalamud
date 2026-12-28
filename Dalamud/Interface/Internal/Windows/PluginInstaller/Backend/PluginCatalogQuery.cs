@@ -695,7 +695,7 @@ internal sealed class PluginCatalogQuery
         var installedByRepo = new Dictionary<string, List<LocalPlugin>>(StringComparer.OrdinalIgnoreCase);
         foreach (var plugin in catalog.Installed)
         {
-            var repoKey = plugin.IsDev ? PluginInstallerBackend.DevPluginRepoKey : plugin.Manifest.InstalledFromUrl;
+            var repoKey = plugin.IsDev ? PluginInstallerBackend.DEV_PLUGIN_REPO_KEY : plugin.Manifest.InstalledFromUrl;
             if (!installedByRepo.TryGetValue(repoKey, out var list))
             {
                 list = [];
@@ -709,7 +709,7 @@ internal sealed class PluginCatalogQuery
                       .GroupBy(row => row.RepoUrl, StringComparer.Ordinal)
                       .OrderBy(group => group.Key switch
                       {
-                          SpecialPluginSource.DevPlugin or PluginInstallerBackend.DevPluginRepoKey => -1,
+                          SpecialPluginSource.DevPlugin or PluginInstallerBackend.DEV_PLUGIN_REPO_KEY => -1,
                           _ when bottomOrder.ContainsKey(group.Key)                                => 2,
                           _ when pinnedOrder.ContainsKey(group.Key)                                => 0,
                           _                                                                        => 1,
@@ -731,7 +731,7 @@ internal sealed class PluginCatalogQuery
             var updatable = 0;
 
             var lookupKey = group.Key == SpecialPluginSource.DevPlugin
-                ? PluginInstallerBackend.DevPluginRepoKey
+                ? PluginInstallerBackend.DEV_PLUGIN_REPO_KEY
                 : group.Key;
 
             if (installedByRepo.TryGetValue(lookupKey, out var repoPlugins))
@@ -796,7 +796,7 @@ internal sealed class PluginCatalogQuery
             : null;
 
         var uiBuilder = plugin.State == PluginState.Loaded ? plugin.DalamudInterface?.LocalUiBuilder : null;
-        var repoKey = plugin.IsDev ? PluginInstallerBackend.DevPluginRepoKey : plugin.Manifest.InstalledFromUrl;
+        var repoKey = plugin.IsDev ? PluginInstallerBackend.DEV_PLUGIN_REPO_KEY : plugin.Manifest.InstalledFromUrl;
 
         var recentUpdate = RecentUpdateOutcome.None;
         if (!plugin.IsDev && recentUpdateResults.TryGetValue(plugin.InternalName, out var recentSucceeded))
