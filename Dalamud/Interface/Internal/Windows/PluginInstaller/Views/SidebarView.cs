@@ -643,7 +643,8 @@ internal sealed class SidebarView
                     InstallerTheme.AccentText :
                     null,
                 isHighlighted,
-                amount
+                amount,
+                !compact
             ))
         {
             ImGui.OpenPopup(MORE_POPUP_ID);
@@ -652,19 +653,6 @@ internal sealed class SidebarView
         var scale = InstallerTheme.Scale;
         var min   = ImGui.GetItemRectMin();
         var max   = ImGui.GetItemRectMax();
-
-        if (!compact)
-        {
-            using var alpha = InstallerWidgets.PushAlpha(amount);
-            InstallerWidgets.DrawIcon
-            (
-                ImGui.GetWindowDrawList(),
-                FontAwesomeIcon.ChevronRight,
-                new Vector2(max.X - (13f * InstallerTheme.GlyphScale), (min.Y + max.Y) * 0.5f),
-                InstallerTheme.TextMuted,
-                0.7f
-            );
-        }
 
         ImGui.SetNextWindowPos
         (

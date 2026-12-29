@@ -204,7 +204,7 @@ internal static class InstallerWidgets
     }
 
     /// <summary>
-    /// 绘制带说明文字的开关。
+    /// 绘制带说明文字的开关，点击开关或文字均可切换。
     /// </summary>
     /// <param name="id">控件标识。</param>
     /// <param name="label">说明文字。</param>
@@ -212,9 +212,30 @@ internal static class InstallerWidgets
     /// <returns>是否被点击；调用方据此切换取值。</returns>
     public static bool ToggleRow(string id, string label, bool value)
     {
+        var scale   = InstallerTheme.Scale;
         var clicked = Toggle(id, value);
-        ImGui.SameLine(0f, 10f * InstallerTheme.Scale);
-        InlineText(label, InstallerTheme.TextSecondary);
+        ImGui.SameLine(0f, 10f * scale);
+
+        var labelStart = ImGui.GetCursorScreenPos();
+        var labelSize  = new Vector2(ImGui.CalcTextSize(label).X, InstallerTheme.ControlHeight);
+        clicked |= ImGui.InvisibleButton($"{id}_label", labelSize);
+
+        var hovered = ImGui.IsItemHovered();
+        if (hovered)
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+        var textColor = hovered ?
+                            InstallerTheme.Text :
+                            InstallerTheme.TextSecondary;
+        ImGui.GetWindowDrawList().AddText
+        (
+            labelStart with
+            {
+                Y = labelStart.Y + ((labelSize.Y - ImGui.GetTextLineHeight()) * 0.5f)
+            },
+            InstallerTheme.U32(textColor),
+            label
+        );
         return clicked;
     }
 
@@ -499,6 +520,7 @@ internal static class InstallerWidgets
     /// <param name="trailingColor">右侧文本颜色；为空时使用弱化色。</param>
     /// <param name="emphasized">是否强调文本，用于标记命中搜索的分类。</param>
     /// <param name="expansion">展开程度：1 显示完整内容；0 仅显示图标，文本与计数改由悬停提示给出；其间为过渡。</param>
+    /// <param name="hasChevron">是否在右侧绘制展开箭头并为其预留宽度。</param>
     /// <returns>是否被点击。</returns>
     public static bool NavItem
     (
@@ -509,7 +531,8 @@ internal static class InstallerWidgets
         bool            selected,
         Vector4?        trailingColor = null,
         bool            emphasized    = false,
-        float           expansion     = 1f
+        float           expansion     = 1f,
+        bool            hasChevron    = false
     )
     {
         var scale = InstallerTheme.Scale;
@@ -570,6 +593,13 @@ internal static class InstallerWidgets
         using var alpha = PushAlpha(expansion);
         var       right = min.X + size.X - (NAV_PADDING_RIGHT * scale);
 
+        if (hasChevron)
+        {
+            var chevronCenterX = min.X + size.X - (13f * InstallerTheme.GlyphScale);
+            DrawIcon(drawList, FontAwesomeIcon.ChevronRight, new Vector2(chevronCenterX, centerY), InstallerTheme.TextMuted, 0.7f);
+            right = chevronCenterX - (8f * InstallerTheme.GlyphScale);
+        }
+
         if (!string.IsNullOrEmpty(trailing))
         {
             right -= ImGui.CalcTextSize(trailing).X;
@@ -601,35 +631,45 @@ internal static class InstallerWidgets
     /// <param name="maxWidth">可用宽度（像素）。</param>
     public static void PageTitle(string title, string? detail, float maxWidth)
     {
+        const float TITLE_SCALE = 1.25f;
+
         var start         = ImGui.GetCursorScreenPos();
         var height        = InstallerTheme.ControlHeight;
         var drawList      = ImGui.GetWindowDrawList();
         var fontSize      = ImGui.GetFontSize();
-        var titleFontSize = fontSize * 1.25f;
+        var titleFontSize = fontSize * TITLE_SCALE;
+        var clampedWidth  = MathF.Max(1f, maxWidth);
 
-        var titleWidth = ImGui.CalcTextSize(title).X * 1.25f;
-        var titleY     = start.Y + ((height - titleFontSize) * 0.5f);
-        drawList.AddText
-        (
-            ImGui.GetFont(),
-            titleFontSize,
-            start with
-            {
-                Y = titleY
-            },
-            InstallerTheme.U32(InstallerTheme.Text),
-            title
-        );
+        var fittedTitle = InstallerText.Fit(title, clampedWidth / TITLE_SCALE);
+        var titleWidth  = fittedTitle.Width * TITLE_SCALE;
+        var titleY      = start.Y + ((height - titleFontSize) * 0.5f);
+
+        if (fittedTitle.Text != null)
+        {
+            drawList.AddText
+            (
+                ImGui.GetFont(),
+                titleFontSize,
+                start with
+                {
+                    Y = titleY
+                },
+                InstallerTheme.U32(InstallerTheme.Text),
+                fittedTitle.Text
+            );
+        }
 
         if (!string.IsNullOrEmpty(detail))
         {
             var x      = start.X + titleWidth + (9f * InstallerTheme.Scale);
-            var fitted = InstallerText.Fit(detail, maxWidth - (x - start.X));
+            var fitted = InstallerText.Fit(detail, clampedWidth - (x - start.X));
             if (fitted.Text != null)
                 drawList.AddText(new Vector2(x, titleY + ((titleFontSize - fontSize) * 0.75f)), InstallerTheme.U32(InstallerTheme.TextMuted), fitted.Text);
         }
 
-        ImGui.Dummy(new Vector2(MathF.Max(1f, maxWidth), height));
+        ImGui.Dummy(new Vector2(clampedWidth, height));
+        if (fittedTitle.IsTruncated)
+            Tooltip(title);
     }
 
     /// <summary>
@@ -639,38 +679,74 @@ internal static class InstallerWidgets
     public static void SectionTitle(string title)
     {
         ImGui.TextColored(InstallerTheme.Text, title);
-        ImGuiHelpers.ScaledDummy(1f);
+        ImGuiHelpers.ScaledDummy(2f);
     }
 
     /// <summary>
-    /// 绘制“名称 / 值”信息行；提供复制标签时点击即可复制。
+    /// 绘制“名称 / 值”纵向信息项；提供提示文本时点击即可复制。
     /// </summary>
     /// <param name="label">名称。</param>
     /// <param name="value">值。</param>
-    /// <param name="tooltip">悬停提示；为空时在截断后显示完整值。</param>
+    /// <param name="tooltip">悬停提示；非空时表示可点击复制。</param>
     /// <returns>值是否被点击。</returns>
     public static bool KeyValue(string label, string value, string? tooltip = null)
     {
-        var scale = InstallerTheme.Scale;
-        ImGui.TextColored(InstallerTheme.TextMuted, label);
-        ImGui.SameLine(ImGui.GetCursorStartPos().X + (84f * scale));
+        var scale     = InstallerTheme.Scale;
+        var availW    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var labelPos  = ImGui.GetCursorScreenPos();
+        var lineH     = ImGui.GetTextLineHeight();
+        var drawList  = ImGui.GetWindowDrawList();
+        var clickable = tooltip != null;
 
-        var fitted = InstallerText.Fit(value, ImGui.GetContentRegionAvail().X);
-        ImGui.TextColored(InstallerTheme.TextSecondary, fitted.Text ?? string.Empty);
+        drawList.AddText(labelPos, InstallerTheme.U32(InstallerTheme.TextMuted), label);
 
-        if (ImGui.IsItemHovered() && (tooltip != null || fitted.IsTruncated))
+        var valueY = labelPos.Y + lineH + (1f * scale);
+        var valueMin = labelPos with
         {
-            if (tooltip != null)
-                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip
+            Y = valueY
+        };
+        ImGui.SetCursorScreenPos(valueMin);
+
+        var valueSize = ImGui.CalcTextSize(value, false, availW);
+        var valueMax  = new Vector2(labelPos.X + MathF.Min(availW, valueSize.X + (4f * scale)), valueY + valueSize.Y);
+        var isHovered = clickable && ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(valueMin, valueMax);
+
+        if (isHovered)
+        {
+            drawList.AddRectFilled
             (
-                fitted.IsTruncated && tooltip != null ?
-                    $"{value}\n{tooltip}" :
-                    tooltip ?? value
+                valueMin - new Vector2(3f * scale, scale),
+                valueMax + new Vector2(3f * scale, scale),
+                InstallerTheme.U32(InstallerTheme.RowHover),
+                MathF.Min(InstallerTheme.Rounding, 4f * scale)
             );
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         }
 
-        return ImGui.IsItemClicked();
+        using (ImRaii.PushColor
+               (
+                   ImGuiCol.Text,
+                   isHovered ?
+                       InstallerTheme.Text :
+                       InstallerTheme.TextSecondary
+               ))
+        {
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + availW);
+            ImGui.TextUnformatted(value);
+            ImGui.PopTextWrapPos();
+        }
+
+        var clicked = false;
+
+        if (clickable && ImGui.IsItemHovered())
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip(tooltip);
+            clicked = ImGui.IsItemClicked();
+        }
+
+        ImGuiHelpers.ScaledDummy(4f);
+        return clicked;
     }
 
     /// <summary>

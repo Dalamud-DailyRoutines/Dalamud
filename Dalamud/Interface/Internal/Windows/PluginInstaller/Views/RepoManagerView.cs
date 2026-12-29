@@ -311,8 +311,8 @@ internal sealed class RepoManagerView : IDisposable
 
     private void DrawToolbar()
     {
-        var gap       = 6f   * InstallerTheme.Scale;
-        var sortWidth = 130f * InstallerTheme.Scale;
+        var gap       = 6f * InstallerTheme.Scale;
+        var sortWidth = GetSortSelectorWidth();
         if (InstallerWidgets.SearchBox("##repo_search", "按名称或链接筛选", ref this.searchFilter, ImGui.GetContentRegionAvail().X - sortWidth - gap))
             this.visibleReposDirty = true;
 
@@ -332,6 +332,14 @@ internal sealed class RepoManagerView : IDisposable
                 this.visibleReposDirty = true;
             }
         }
+    }
+
+    private static float GetSortSelectorWidth()
+    {
+        var textWidth = 0f;
+        foreach (var option in SortOptions)
+            textWidth = MathF.Max(textWidth, ImGui.CalcTextSize(option.Label).X);
+        return textWidth + InstallerTheme.ControlHeight + (14f * InstallerTheme.Scale);
     }
 
     private void DrawFailureNotice(RepoManagementOverview overview)
@@ -476,8 +484,9 @@ internal sealed class RepoManagerView : IDisposable
             this.overviewDirty = true;
         }
 
-        // 数量：右对齐成一列，便于上下比较
-        var statsRight = x - (14f * scale);
+        // 数量：右对齐成一列，便于上下比较；行过窄时隐藏以保证仓库名可读
+        var textLeft   = min.X + (12f * scale);
+        var statsRight = x     - (14f * scale);
         var statsWidth = 0f;
 
         if (repo.IsEnabled)
@@ -488,12 +497,16 @@ internal sealed class RepoManagerView : IDisposable
                                 "未安装";
             var totalWidth     = ImGui.CalcTextSize(total).X;
             var installedWidth = ImGui.CalcTextSize(installed).X;
-            statsWidth = MathF.Max(130f * scale, MathF.Max(totalWidth, installedWidth) + (12f * scale));
-            drawList.AddText(new Vector2(statsRight - totalWidth,     line1Y), InstallerTheme.U32(InstallerTheme.TextSecondary), total);
-            drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted),     installed);
+            var candidateWidth = MathF.Max(130f * scale, MathF.Max(totalWidth, installedWidth) + (12f * scale));
+
+            if (statsRight - candidateWidth - (10f * scale) - textLeft >= 180f * scale)
+            {
+                statsWidth = candidateWidth;
+                drawList.AddText(new Vector2(statsRight - totalWidth,     line1Y), InstallerTheme.U32(InstallerTheme.TextSecondary), total);
+                drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted),     installed);
+            }
         }
 
-        var textLeft = min.X                    + (12f              * scale);
         DrawRepoText(repo, textLeft, statsRight - statsWidth - (10f * scale), line1Y, line2Y, drawList);
 
         ImGui.SetCursorScreenPos(min);
