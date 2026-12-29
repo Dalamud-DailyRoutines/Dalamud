@@ -246,9 +246,10 @@ internal sealed class SidebarView
 
     private static string FormatFailedCount(int count) => $"{count}失败";
 
-    private static string GetDensityLabel(bool isCompactLayout) => isCompactLayout ?
-                                                                       "切换为宽松" :
-                                                                       "切换为紧凑";
+    private static string GetDensityLabel(bool isCompactLayout) =>
+        isCompactLayout ?
+            "切换至宽松视图" :
+            "切换至紧凑视图";
 
     private static float GetSectionHeight(float expansion) =>
         float.Lerp(9f * InstallerTheme.Scale, ImGui.GetTextLineHeight() + (12f * InstallerTheme.Scale), expansion);
