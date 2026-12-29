@@ -518,7 +518,6 @@ internal static class InstallerWidgets
     /// <param name="trailing">右侧计数或状态；可为空。</param>
     /// <param name="selected">是否为当前页。</param>
     /// <param name="trailingColor">右侧文本颜色；为空时使用弱化色。</param>
-    /// <param name="emphasized">是否强调文本，用于标记命中搜索的分类。</param>
     /// <param name="expansion">展开程度：1 显示完整内容；0 仅显示图标，文本与计数改由悬停提示给出；其间为过渡。</param>
     /// <param name="hasChevron">是否在右侧绘制展开箭头并为其预留宽度。</param>
     /// <returns>是否被点击。</returns>
@@ -530,7 +529,6 @@ internal static class InstallerWidgets
         string?         trailing,
         bool            selected,
         Vector4?        trailingColor = null,
-        bool            emphasized    = false,
         float           expansion     = 1f,
         bool            hasChevron    = false
     )
@@ -609,12 +607,9 @@ internal static class InstallerWidgets
 
         var textX  = min.X + (NAV_TEXT_LEFT * InstallerTheme.GlyphScale);
         var fitted = InstallerText.Fit(label, right - textX);
-        var color = (emphasized, selected) switch
-        {
-            (true, _) => InstallerTheme.AccentText,
-            (_, true) => InstallerTheme.Text,
-            _         => InstallerTheme.TextSecondary
-        };
+        var color = selected ?
+                        InstallerTheme.Text :
+                        InstallerTheme.TextSecondary;
         if (fitted.Text != null)
             drawList.AddText(new Vector2(textX, textY), InstallerTheme.U32(color), fitted.Text);
         if (fitted.IsTruncated)

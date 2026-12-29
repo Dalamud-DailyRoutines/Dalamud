@@ -24,25 +24,6 @@ internal sealed class CatalogQueryService
     public bool IsReady => this.runtime.IsReady;
 
     /// <summary>
-    /// 获取分组元数据列表（只读视图）。
-    /// </summary>
-    /// <returns>分组定义集合。</returns>
-    public IReadOnlyList<PluginCategoryManager.GroupInfo> GetGroups()
-    {
-        var pm = this.runtime.GetPluginManager();
-
-        return this.runtime.WithLock
-        (() =>
-            {
-                if (pm != null)
-                    this.runtime.EnsureCatalogLocked(pm);
-
-                return this.runtime.CatalogQuery.GetGroups();
-            }
-        );
-    }
-
-    /// <summary>
     /// 获取分类元数据列表（只读视图）。
     /// </summary>
     /// <returns>分类定义集合。</returns>
@@ -94,7 +75,6 @@ internal sealed class CatalogQueryService
                 [],
                 [],
                 null,
-                [],
                 false,
                 false,
                 false,

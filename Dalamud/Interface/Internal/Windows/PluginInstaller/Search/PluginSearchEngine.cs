@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
@@ -125,9 +124,6 @@ internal sealed class PluginSearchEngine
 
         var tagSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddTags(fields, tagSeen, manifest.Tags);
-
-        if (manifest is PluginManifest pluginManifest)
-            AddTags(fields, tagSeen, pluginManifest.CategoryTags);
 
         AddField
         (

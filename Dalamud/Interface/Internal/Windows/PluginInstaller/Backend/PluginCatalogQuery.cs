@@ -69,8 +69,6 @@ internal sealed class PluginCatalogQuery
         return list;
     }
 
-    public IReadOnlyList<PluginCategoryManager.GroupInfo> GetGroups() => categoryManager.GroupList;
-
     public IReadOnlyList<PluginCategoryManager.CategoryInfo> GetCategories() => categoryManager.CategoryList;
 
     public PluginCategoryManager.CategoryKind GetDefaultCategory(PluginCategoryManager.GroupKind groupKind) =>
@@ -80,7 +78,7 @@ internal sealed class PluginCatalogQuery
         categoryManager.IsSelectionValid(groupKind, categoryKind);
 
     /// <summary>
-    ///     当底层目录被整体替换时，重建搜索索引与分类映射并清空列表与详情缓存。
+    ///     当底层目录被整体替换时，重建搜索索引并清空列表与详情缓存。
     /// </summary>
     /// <param name="catalog">新的只读目录实例。</param>
     public void OnCatalogReplaced(PluginCatalog catalog)
@@ -92,8 +90,6 @@ internal sealed class PluginCatalogQuery
             catalog.Available.Cast<IPluginManifest>()
                    .Concat(catalog.Installed.Select(p => p.Manifest))
         );
-
-        categoryManager.BuildCategories(catalog.Available);
 
         hasLastQuery = false;
         lastResult   = null;
@@ -159,7 +155,6 @@ internal sealed class PluginCatalogQuery
         var seenNames     = config.SeenPluginInternalName.ToHashSet(StringComparer.Ordinal);
 
         searchEngine.SetQuery(query.SearchText);
-        var highlightedCategories = ComputeHighlightedCategories(catalog, pm, query, hiddenNames);
 
         var                       rows       = new List<PluginRow>();
         IReadOnlyList<RepoGroup>? repoGroups = null;
@@ -253,7 +248,6 @@ internal sealed class PluginCatalogQuery
             repos,
             rows,
             repoGroups,
-            highlightedCategories,
             counts.HasDevPlugins,
             counts.HasHiddenPlugins,
             pm.SafeMode,
@@ -979,34 +973,6 @@ internal sealed class PluginCatalogQuery
         }
 
         return counts;
-    }
-
-    private PluginCategoryManager.CategoryKind[] ComputeHighlightedCategories
-    (
-        PluginCatalog      catalog,
-        PluginManager      pm,
-        in PluginListQuery query,
-        HashSet<string>    hiddenNames
-    )
-    {
-        if (!searchEngine.HasActiveSearch)
-            return [];
-
-        var matched = new List<RemotePluginManifest>();
-
-        foreach (var rm in catalog.Available)
-        {
-            if (hiddenNames.Contains(rm.InternalName) || !searchEngine.IsMatch(rm))
-                continue;
-
-            var installed = catalog.InstalledBySource.GetValueOrDefault(new PluginSourceKey(rm.SourceRepo.PluginMasterUrl, rm.InternalName));
-            if (IsAvailableProxyFiltered(pm, rm, installed, query.ShowInstalled, query.ShowUnsupported))
-                continue;
-
-            matched.Add(rm);
-        }
-
-        return categoryManager.ComputeCategoryHighlights(matched);
     }
 
     private List<(RemotePluginManifest? RemoteManifest, LocalPlugin? LocalPlugin)> GatherAvailableProxies

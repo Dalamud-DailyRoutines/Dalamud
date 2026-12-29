@@ -39,7 +39,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private readonly Dictionary<string, PluginOperationSnapshot> operationsByPluginKey = new(StringComparer.Ordinal);
     private readonly HashSet<string>                             busyLockKeys          = new(StringComparer.Ordinal);
-    private readonly HashSet<PluginCategoryManager.CategoryKind> highlightedCategories = [];
     private readonly HashSet<string>                             retryingRepoURLs      = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RepoStatus>                            failedRepos           = [];
     private readonly InstallerTransition                         windowWidth;
@@ -73,12 +72,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private float    shownDetailWidth;
     private PageKey? shownPage;
 
-    private int                                                selectionResolveDirty;
-    private int                                                operationsDirty  = 1;
-    private IReadOnlyList<PluginOperationSnapshot>             cachedOperations = [];
-    private IReadOnlyList<PluginCategoryManager.CategoryKind>? lastHighlightedRef;
-    private IReadOnlyList<RepoStatus>?                         lastReposRef;
-    private bool                                               disposed;
+    private int                                    selectionResolveDirty;
+    private int                                    operationsDirty  = 1;
+    private IReadOnlyList<PluginOperationSnapshot> cachedOperations = [];
+    private IReadOnlyList<RepoStatus>?             lastReposRef;
+    private bool                                   disposed;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="PluginInstallerWindow" /> class.
@@ -371,7 +369,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             configuration.UseSoilPluginManager
         );
         var result = backend.Catalog.QueryPlugins(in query);
-        UpdateHighlightedCategories(result.HighlightedCategories);
 
         RefreshOperationsIfDirty();
 
@@ -563,17 +560,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         if (!backend.Catalog.IsSelectionValid(currentGroupKind, currentCategoryKind))
             currentCategoryKind = backend.Catalog.GetDefaultCategory(currentGroupKind);
-    }
-
-    private void UpdateHighlightedCategories(IReadOnlyList<PluginCategoryManager.CategoryKind> source)
-    {
-        if (ReferenceEquals(lastHighlightedRef, source))
-            return;
-
-        lastHighlightedRef = source;
-        highlightedCategories.Clear();
-        foreach (var category in source)
-            highlightedCategories.Add(category);
     }
 
     private void RefreshOperationsIfDirty()
@@ -795,7 +781,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                         result,
                         currentGroupKind,
                         currentCategoryKind,
-                        highlightedCategories,
                         failedRepos.Count,
                         sidebarHasRoom,
                         min,

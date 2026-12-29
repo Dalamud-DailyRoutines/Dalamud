@@ -10,7 +10,6 @@ internal sealed record PluginListResult
     IReadOnlyList<RepoStatus>                                     Repos,
     IReadOnlyList<PluginRow>                                      Rows,
     IReadOnlyList<RepoGroup>?                                     RepoGroups,
-    IReadOnlyList<PluginCategoryManager.CategoryKind>             HighlightedCategories,
     bool                                                          HasDevPlugins,
     bool                                                          HasHiddenPlugins,
     bool                                                          SafeMode,
