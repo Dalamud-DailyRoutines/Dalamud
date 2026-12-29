@@ -634,8 +634,28 @@ internal sealed class PluginCatalogQuery
                 plugin.DllFile.DirectoryName :
                 null,
             pm.HasTestingOptIn(plugin.Manifest),
-            caps.CanStopAutoLoad
+            caps.CanStopAutoLoad,
+            plugin.EffectiveWorkingPluginId,
+            ResolveAutoUpdateOverride(config, plugin)
         );
+    }
+
+    private static AutoUpdatePreference.OptKind? ResolveAutoUpdateOverride(DalamudConfiguration config, LocalPlugin plugin)
+    {
+        if (plugin.IsDev)
+            return null;
+
+        var id = plugin.EffectiveWorkingPluginId;
+        if (id == Guid.Empty)
+            return null;
+
+        foreach (var pref in config.PluginAutoUpdatePreferences)
+        {
+            if (pref.WorkingPluginId == id)
+                return pref.Kind;
+        }
+
+        return null;
     }
 
     private static PluginRow BuildRemoteRow

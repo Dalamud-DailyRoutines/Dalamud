@@ -397,6 +397,14 @@ internal sealed class PluginDetailPane
                           $"（{detail.ChannelLabel}）";
         InstallerWidgets.KeyValue("版本", $"{row.VersionText}{channel}");
 
+        if (row is { IsInstalled: true, IsDev: false, AutoUpdateOverride: { } autoUpdateOverride })
+        {
+            var policyText = autoUpdateOverride == AutoUpdatePreference.OptKind.AlwaysUpdate ?
+                                 "总是更新" :
+                                 "从不更新";
+            InstallerWidgets.KeyValue("自动更新", policyText);
+        }
+
         if (row.IsDev)
         {
             if (!string.IsNullOrEmpty(detail.DLLPath) && InstallerWidgets.KeyValue("路径", detail.DLLPath, "点击复制"))

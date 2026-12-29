@@ -209,18 +209,21 @@ internal static class InstallerWidgets
     /// <param name="id">控件标识。</param>
     /// <param name="label">说明文字。</param>
     /// <param name="value">当前值。</param>
+    /// <param name="enabled">是否可用。</param>
+    /// <param name="tooltip">悬停提示；禁用时同样显示。</param>
     /// <returns>是否被点击；调用方据此切换取值。</returns>
-    public static bool ToggleRow(string id, string label, bool value)
+    public static bool ToggleRow(string id, string label, bool value, bool enabled = true, string? tooltip = null)
     {
-        var scale   = InstallerTheme.Scale;
-        var clicked = Toggle(id, value);
+        using var disabled = ImRaii.Disabled(!enabled);
+        var       scale    = InstallerTheme.Scale;
+        var       clicked  = Toggle(id, value, enabled, tooltip);
         ImGui.SameLine(0f, 10f * scale);
 
         var labelStart = ImGui.GetCursorScreenPos();
         var labelSize  = new Vector2(ImGui.CalcTextSize(label).X, InstallerTheme.ControlHeight);
         clicked |= ImGui.InvisibleButton($"{id}_label", labelSize);
 
-        var hovered = ImGui.IsItemHovered();
+        var hovered = enabled && ImGui.IsItemHovered();
         if (hovered)
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
 
@@ -236,7 +239,202 @@ internal static class InstallerWidgets
             InstallerTheme.U32(textColor),
             label
         );
+        Tooltip(tooltip);
         return clicked;
+    }
+
+    /// <summary>
+    /// 绘制横向分段选择控件。
+    /// </summary>
+    /// <param name="id">控件标识。</param>
+    /// <param name="selectedIndex">当前选中索引。</param>
+    /// <param name="labels">选项标签列表。</param>
+    /// <param name="newIndex">输出变更后的选中索引。</param>
+    /// <param name="width">总宽度；为 0 时按内容自适应。</param>
+    /// <returns>选中项是否发生变化。</returns>
+    public static bool SegmentedControl
+    (
+        string               id,
+        int                  selectedIndex,
+        ReadOnlySpan<string> labels,
+        out int              newIndex,
+        float                width = 0f
+    )
+    {
+        newIndex = selectedIndex;
+        if (labels.Length == 0)
+            return false;
+
+        using var scope    = ImRaii.PushId(id);
+        var       scale    = InstallerTheme.Scale;
+        var       pad      = 2f * scale;
+        var       height   = InstallerTheme.ControlHeight;
+        var       innerH   = height - (pad * 2f);
+        var       rounding = InstallerTheme.Rounding;
+        var       drawList = ImGui.GetWindowDrawList();
+        var       start    = ImGui.GetCursorScreenPos();
+
+        var maxLabelW = 0f;
+        foreach (var label in labels)
+            maxLabelW = MathF.Max(maxLabelW, ImGui.CalcTextSize(label).X);
+
+        var minSegW = maxLabelW + (18f * scale);
+        var totalW = width > 0f ?
+                         width :
+                         (minSegW * labels.Length) + (pad * 2f);
+        var segW = (totalW - (pad * 2f)) / labels.Length;
+
+        drawList.AddRectFilled(start, start + new Vector2(totalW, height), InstallerTheme.U32(InstallerTheme.Control), rounding);
+
+        var changed = false;
+
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var segMin = new Vector2(start.X  + pad + (i * segW), start.Y  + pad);
+            var segMax = new Vector2(segMin.X + segW,             segMin.Y + innerH);
+
+            ImGui.SetCursorScreenPos(segMin);
+
+            if (ImGui.InvisibleButton($"##seg{i}", new Vector2(segW, innerH)) && i != selectedIndex)
+            {
+                newIndex = i;
+                changed  = true;
+            }
+
+            var hovered  = ImGui.IsItemHovered();
+            var selected = i == selectedIndex;
+
+            if (hovered)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+            if (selected)
+            {
+                drawList.AddRectFilled(segMin, segMax, InstallerTheme.U32(InstallerTheme.Selected), MathF.Max(2f, rounding - (1f * scale)));
+            }
+            else if (hovered)
+            {
+                drawList.AddRectFilled(segMin, segMax, InstallerTheme.U32(InstallerTheme.Hover), MathF.Max(2f, rounding - (1f * scale)));
+            }
+
+            var fitted = InstallerText.Fit(labels[i], MathF.Max(1f, segW - (8f * scale)));
+            var textPos = new Vector2
+            (
+                segMin.X + ((segW   - fitted.Width)              * 0.5f),
+                segMin.Y + ((innerH - ImGui.GetTextLineHeight()) * 0.5f)
+            );
+            drawList.AddText
+            (
+                textPos,
+                InstallerTheme.U32
+                (
+                    selected ?
+                        InstallerTheme.AccentText :
+                        hovered ?
+                            InstallerTheme.Text :
+                            InstallerTheme.TextSecondary
+                ),
+                fitted.Text ?? string.Empty
+            );
+        }
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(totalW, height));
+        return changed;
+    }
+
+    /// <summary>
+    /// 绘制下划线式轻量分页栏。
+    /// </summary>
+    /// <param name="id">控件标识。</param>
+    /// <param name="selectedIndex">当前选中索引。</param>
+    /// <param name="labels">分页标签列表。</param>
+    /// <param name="newIndex">输出变更后的选中索引。</param>
+    /// <returns>是否切换了分页。</returns>
+    public static bool UnderlineTabs
+    (
+        string               id,
+        int                  selectedIndex,
+        ReadOnlySpan<string> labels,
+        out int              newIndex
+    )
+    {
+        newIndex = selectedIndex;
+        if (labels.Length == 0)
+            return false;
+
+        using var scope    = ImRaii.PushId(id);
+        var       scale    = InstallerTheme.Scale;
+        var       drawList = ImGui.GetWindowDrawList();
+        var       start    = ImGui.GetCursorScreenPos();
+        var       availW   = ImGui.GetContentRegionAvail().X;
+        var       height   = InstallerTheme.ControlHeight;
+        var       x        = start.X;
+        var       changed  = false;
+
+        drawList.AddLine
+        (
+            start with
+            {
+                Y = start.Y + height
+            },
+            new Vector2(start.X + availW, start.Y + height),
+            InstallerTheme.U32(InstallerTheme.Divider),
+            1f
+        );
+
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var label = labels[i];
+            var textW = ImGui.CalcTextSize(label).X;
+            var tabW  = textW + (16f * scale);
+            var tabMin = start with
+            {
+                X = x
+            };
+
+            ImGui.SetCursorScreenPos(tabMin);
+
+            if (ImGui.InvisibleButton($"##tab{i}", new Vector2(tabW, height)) && i != selectedIndex)
+            {
+                newIndex = i;
+                changed  = true;
+            }
+
+            var hovered  = ImGui.IsItemHovered();
+            var selected = i == selectedIndex;
+
+            if (hovered)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+            var color = selected ?
+                            InstallerTheme.AccentText :
+                            hovered ?
+                                InstallerTheme.Text :
+                                InstallerTheme.TextSecondary;
+            drawList.AddText
+            (
+                new Vector2(x + (8f * scale), start.Y + ((height - ImGui.GetTextLineHeight()) * 0.5f)),
+                InstallerTheme.U32(color),
+                label
+            );
+
+            if (selected)
+            {
+                drawList.AddRectFilled
+                (
+                    new Vector2(x + (4f * scale), start.Y + height - (2f * scale)),
+                    new Vector2(x                         + tabW   - (4f * scale), start.Y + height),
+                    InstallerTheme.U32(InstallerTheme.AccentText),
+                    1f
+                );
+            }
+
+            x += tabW + (4f * scale);
+        }
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(availW, height + (2f * scale)));
+        return changed;
     }
 
     /// <summary>

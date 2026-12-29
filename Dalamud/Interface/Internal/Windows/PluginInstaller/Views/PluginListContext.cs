@@ -18,6 +18,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// <param name="BusyLockKeys">有进行中操作的锁键集合。</param>
 /// <param name="SearchAllPlugins">切换到“全部插件”并保留搜索文本。</param>
 /// <param name="OpenRepositories">打开插件仓库页。</param>
+/// <param name="OpenLocalPluginSettings">打开本地插件路径设置页。</param>
 internal readonly record struct PluginListContext
 (
     PluginListResult                                     Result,
@@ -30,5 +31,6 @@ internal readonly record struct PluginListContext
     IReadOnlyDictionary<string, PluginOperationSnapshot> OperationsByPluginKey,
     IReadOnlySet<string>                                 BusyLockKeys,
     Action                                               SearchAllPlugins,
-    Action                                               OpenRepositories
+    Action                                               OpenRepositories,
+    Action                                               OpenLocalPluginSettings
 );

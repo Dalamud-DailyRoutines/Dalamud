@@ -17,13 +17,14 @@ internal sealed class PluginActions
 {
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
-    private readonly PluginOperationService  operations;
-    private readonly CatalogQueryService     catalog;
-    private readonly PluginPreferenceService preferences;
-    private readonly PluginHostService       host;
-    private readonly ProfilePresetService    profiles;
-    private readonly DalamudConfiguration    configuration;
-    private readonly InstallerModalsView     modalsView;
+    private readonly PluginOperationService      operations;
+    private readonly CatalogQueryService         catalog;
+    private readonly PluginPreferenceService     preferences;
+    private readonly AutoUpdatePreferenceService autoUpdate;
+    private readonly PluginHostService           host;
+    private readonly ProfilePresetService        profiles;
+    private readonly DalamudConfiguration        configuration;
+    private readonly InstallerModalsView         modalsView;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginActions"/> class.
@@ -31,24 +32,27 @@ internal sealed class PluginActions
     /// <param name="operations">插件操作服务。</param>
     /// <param name="catalog">插件目录查询服务。</param>
     /// <param name="preferences">插件偏好服务。</param>
+    /// <param name="autoUpdate">自动更新偏好服务。</param>
     /// <param name="host">宿主交互服务。</param>
     /// <param name="profiles">合集管理服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="modalsView">弹窗视图。</param>
     public PluginActions
     (
-        PluginOperationService  operations,
-        CatalogQueryService     catalog,
-        PluginPreferenceService preferences,
-        PluginHostService       host,
-        ProfilePresetService    profiles,
-        DalamudConfiguration    configuration,
-        InstallerModalsView     modalsView
+        PluginOperationService      operations,
+        CatalogQueryService         catalog,
+        PluginPreferenceService     preferences,
+        AutoUpdatePreferenceService autoUpdate,
+        PluginHostService           host,
+        ProfilePresetService        profiles,
+        DalamudConfiguration        configuration,
+        InstallerModalsView         modalsView
     )
     {
         this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
         this.catalog       = catalog     ?? throw new ArgumentNullException(nameof(catalog));
         this.preferences   = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        this.autoUpdate    = autoUpdate  ?? throw new ArgumentNullException(nameof(autoUpdate));
         this.host          = host        ?? throw new ArgumentNullException(nameof(host));
         this.profiles      = profiles    ?? throw new ArgumentNullException(nameof(profiles));
         this.configuration = configuration;
@@ -299,6 +303,9 @@ internal sealed class PluginActions
                 this.SetTestingOptIn(row, !optIn);
         }
 
+        if (!row.IsDev && row.WorkingPluginID != Guid.Empty)
+            this.DrawAutoUpdateMenu(row);
+
         if (detail is { SupportsProfiles: true } && this.configuration.ProfilesEnabled)
             this.DrawProfileMenu(detail);
 
@@ -367,6 +374,22 @@ internal sealed class PluginActions
                 ))
                 this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
+    }
+
+    private void DrawAutoUpdateMenu(PluginRow row)
+    {
+        using var menu = ImRaii.Menu("自动更新");
+        if (!menu)
+            return;
+
+        if (ImGui.MenuItem("跟随全局", row.AutoUpdateOverride == null))
+            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, null);
+
+        if (ImGui.MenuItem("总是更新", row.AutoUpdateOverride == AutoUpdatePreference.OptKind.AlwaysUpdate))
+            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, AutoUpdatePreference.OptKind.AlwaysUpdate);
+
+        if (ImGui.MenuItem("从不更新", row.AutoUpdateOverride == AutoUpdatePreference.OptKind.NeverUpdate))
+            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, AutoUpdatePreference.OptKind.NeverUpdate);
     }
 
     private void DrawProfileMenu(PluginDetail detail)

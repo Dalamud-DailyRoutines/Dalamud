@@ -108,7 +108,7 @@ internal sealed class SidebarView
         width = MathF.Max(width, this.MeasureLabels(result, LibraryExtraItems));
         width = MathF.Max(width, this.MeasureLabels(result, MyPluginItems));
         width = MathF.Max(width, this.MeasureLabels(result, ManagementItems));
-        if (this.configuration.DevMode == true)
+        if (this.configuration.DevMode == true || result.DevCount > 0)
             width = MathF.Max(width, this.MeasureLabels(result, DevToolItems));
 
         this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * InstallerTheme.Scale, width + (INSET * 2f * InstallerTheme.Scale)));
@@ -186,6 +186,7 @@ internal sealed class SidebarView
         (_, CategoryKind.PluginProfiles)        => FontAwesomeIcon.LayerGroup,
         (_, CategoryKind.Repositories)          => FontAwesomeIcon.Database,
         (_, CategoryKind.PluginChangelogs)      => FontAwesomeIcon.History,
+        (_, CategoryKind.Settings)              => FontAwesomeIcon.SlidersH,
         (_, CategoryKind.DevInstalled)          => FontAwesomeIcon.Wrench,
         (_, CategoryKind.IconTester)            => FontAwesomeIcon.Image,
         (_, CategoryKind.Hidden)                => FontAwesomeIcon.EyeSlash,
@@ -432,7 +433,7 @@ internal sealed class SidebarView
         if (this.collapsedItems.Count > 0)
             selected |= this.DrawMoreMenu(in context, amount);
 
-        if (this.configuration.DevMode == true)
+        if (this.configuration.DevMode == true || context.Result.DevCount > 0)
             selected |= this.DrawGroup(in context, "开发工具", DevToolItems, amount);
 
         return selected;
@@ -485,7 +486,7 @@ internal sealed class SidebarView
                 required += itemHeight;
         }
 
-        if (this.configuration.DevMode == true)
+        if (this.configuration.DevMode == true || context.Result.DevCount > 0)
             required += this.MeasureGroup(in context, DevToolItems, itemHeight, sectionHeight);
 
         if (required <= available)
@@ -500,10 +501,10 @@ internal sealed class SidebarView
 
             var group = category switch
             {
-                CategoryKind.AvailableForTesting or CategoryKind.Hidden      => GroupKind.Available,
-                CategoryKind.IconTester or CategoryKind.DevInstalled         => GroupKind.DevTools,
-                CategoryKind.PluginChangelogs or CategoryKind.PluginProfiles => GroupKind.Management,
-                _                                                            => GroupKind.Installed
+                CategoryKind.AvailableForTesting or CategoryKind.Hidden                               => GroupKind.Available,
+                CategoryKind.IconTester or CategoryKind.DevInstalled                                  => GroupKind.DevTools,
+                CategoryKind.PluginChangelogs or CategoryKind.PluginProfiles or CategoryKind.Settings => GroupKind.Management,
+                _                                                                                     => GroupKind.Installed
             };
             if (!this.IsVisible(in context, group, category))
                 continue;
@@ -622,6 +623,8 @@ internal sealed class SidebarView
         CategoryKind.Hidden              => context.Result.HasHiddenPlugins,
         CategoryKind.IsTesting           => this.configuration.DoPluginTest,
         CategoryKind.IncompatiblePlugins => GetCount(context.Result, group, category) > 0,
+        CategoryKind.IconTester          => this.configuration.DevMode                == true,
+        CategoryKind.DevInstalled        => this.configuration.DevMode == true || context.Result.DevCount > 0,
         _                                => !string.IsNullOrEmpty(this.GetTitle(group, category))
     };
 
@@ -741,7 +744,8 @@ internal sealed class SidebarView
     [
         (GroupKind.Management, CategoryKind.PluginProfiles),
         (GroupKind.Management, CategoryKind.Repositories),
-        (GroupKind.Management, CategoryKind.PluginChangelogs)
+        (GroupKind.Management, CategoryKind.PluginChangelogs),
+        (GroupKind.Management, CategoryKind.Settings)
     ];
 
     private static readonly (GroupKind Group, CategoryKind Category)[] DevToolItems =
@@ -762,7 +766,8 @@ internal sealed class SidebarView
         CategoryKind.IsTesting,
         CategoryKind.PluginChangelogs,
         CategoryKind.FavoritePlugins,
-        CategoryKind.PluginProfiles
+        CategoryKind.PluginProfiles,
+        CategoryKind.Settings
     ];
 
     #endregion

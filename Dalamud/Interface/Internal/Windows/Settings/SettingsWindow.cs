@@ -43,7 +43,6 @@ internal sealed class SettingsWindow : Window
         [
             new SettingsTabGeneral(),
             new SettingsTabLook(),
-            new SettingsTabPlugin(), // REGION TODO: 国服修改
             new SettingsTabAudio(),
             new SettingsTabDtr(),
             new SettingsTabTooltips(),
@@ -62,7 +61,7 @@ internal sealed class SettingsWindow : Window
     public void OpenTo(SettingsOpenKind kind)
     {
         this.IsOpen       = true;
-        this.setActiveTab = this.tabs.Single(tab => tab.Kind == kind);
+        this.setActiveTab = this.tabs.FirstOrDefault(tab => tab.Kind == kind);
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
+using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
@@ -35,6 +36,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly OperationBarView       operationBarView;
     private readonly ProfileManagerWidget   profileManagerWidget;
     private readonly RepoManagerView        repoManagerView;
+    private readonly PluginSettingsView     settingsView;
+    private readonly FileDialogManager      fileDialogManager = new();
     private readonly DateTime               timeLoaded;
 
     private readonly Dictionary<string, PluginOperationSnapshot> operationsByPluginKey = new(StringComparer.Ordinal);
@@ -47,6 +50,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly Action                                      closeDetail;
     private readonly Action                                      searchAllPlugins;
     private readonly Action                                      openRepositories;
+    private readonly Action                                      openLocalPluginSettings;
 
     private PluginCategoryManager.GroupKind    currentGroupKind    = PluginCategoryManager.GroupKind.Available;
     private PluginCategoryManager.CategoryKind currentCategoryKind = PluginCategoryManager.CategoryKind.All;
@@ -120,6 +124,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             backend.Operations,
             backend.Catalog,
             backend.Preferences,
+            backend.AutoUpdate,
             backend.Host,
             backend.Profiles,
             this.configuration,
@@ -150,11 +155,20 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         operationBarView     = new OperationBarView(backend.Operations);
         profileManagerWidget = new ProfileManagerWidget(backend.Profiles, modalsView.ShowError);
         repoManagerView      = new RepoManagerView(backend.Repos);
+        settingsView = new PluginSettingsView
+        (
+            backend.AutoUpdate,
+            backend.Preferences,
+            backend.Host,
+            this.configuration,
+            fileDialogManager
+        );
 
-        closeDetail      = CloseDetailAndRestoreScroll;
-        searchAllPlugins = SearchAllPlugins;
-        openRepositories = OpenToRepositories;
-        timeLoaded       = DateTime.Now;
+        closeDetail             = CloseDetailAndRestoreScroll;
+        searchAllPlugins        = SearchAllPlugins;
+        openRepositories        = OpenToRepositories;
+        openLocalPluginSettings = () => OpenToSettings(PluginSettingsView.SettingsTab.LocalPlugins);
+        timeLoaded              = DateTime.Now;
     }
 
     /// <inheritdoc />
@@ -190,6 +204,17 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     {
         IsOpen = true;
         Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Repositories);
+    }
+
+    /// <summary>
+    ///     打开安装器并切换到插件设置视图。
+    /// </summary>
+    /// <param name="tab">目标子分页。</param>
+    public void OpenToSettings(PluginSettingsView.SettingsTab tab = PluginSettingsView.SettingsTab.General)
+    {
+        IsOpen = true;
+        settingsView.OpenTab(tab);
+        Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Settings);
     }
 
     /// <summary>
@@ -242,6 +267,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         backend.Operations.ResetRecentUpdateResults();
         profileManagerWidget.Reset();
         repoManagerView.Reset();
+        settingsView.Reset();
         backend.Changelogs.CheckDalamudUpdateAsync();
     }
 
@@ -384,6 +410,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         DrawLayout(result);
         modalsView.Draw();
     }
+
+    /// <inheritdoc />
+    public override void PostDraw() => fileDialogManager.Draw();
 
     private void OnBackendStateChanged(InstallerStateChangeKind changeKind)
     {
@@ -551,7 +580,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void EnsureValidCategorySelection()
     {
-        if (currentGroupKind      == PluginCategoryManager.GroupKind.DevTools &&
+        if (currentGroupKind      == PluginCategoryManager.GroupKind.DevTools      &&
+            currentCategoryKind   == PluginCategoryManager.CategoryKind.IconTester &&
             configuration.DevMode != true)
         {
             currentGroupKind    = PluginCategoryManager.GroupKind.Installed;
@@ -876,6 +906,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 repoManagerView.Draw();
                 return;
 
+            case PluginCategoryManager.CategoryKind.Settings:
+                settingsView.Draw();
+                return;
+
             case PluginCategoryManager.CategoryKind.PluginChangelogs:
                 DrawPageTitle(null);
                 InstallerWidgets.SearchBox("##changelog_search", "搜索更新日志", ref searchText, ImGui.GetContentRegionAvail().X);
@@ -922,7 +956,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             operationsByPluginKey,
             busyLockKeys,
             searchAllPlugins,
-            openRepositories
+            openRepositories,
+            openLocalPluginSettings
         );
         if (listView.Draw(in context) is not { } clickedKey)
             return;
@@ -963,15 +998,36 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 ))
                 backend.Repos.RefreshAllRepos();
 
-            if (currentGroupKind == PluginCategoryManager.GroupKind.DevTools)
+            switch (currentGroupKind)
             {
-                const string SCAN_LABEL = "扫描本地插件";
-                Place(InstallerWidgets.GetButtonWidth(SCAN_LABEL));
-                if (InstallerWidgets.Button("##scan_dev", SCAN_LABEL))
-                    backend.Host.ScanDevPlugins(true);
+                case PluginCategoryManager.GroupKind.DevTools:
+                {
+                    const string SCAN_LABEL = "扫描本地插件";
+                    Place(InstallerWidgets.GetButtonWidth(SCAN_LABEL));
+
+                    if (InstallerWidgets.Button("##scan_dev", SCAN_LABEL))
+                        backend.Host.ScanDevPlugins(true);
+
+                    break;
+                }
+                case PluginCategoryManager.GroupKind.Available when currentCategoryKind == PluginCategoryManager.CategoryKind.Hidden && result.HasHiddenPlugins:
+                {
+                    const string RESTORE_LABEL = "全部恢复";
+                    Place(InstallerWidgets.GetButtonWidth(RESTORE_LABEL));
+
+                    if (InstallerWidgets.Button("##clear_hidden", RESTORE_LABEL))
+                        backend.Preferences.ClearHiddenPlugins();
+
+                    break;
+                }
+                default:
+                {
+                    if (backend.IsReady && !result.SafeMode)
+                        DrawUpdateAllButton(result, Place);
+
+                    break;
+                }
             }
-            else if (backend.IsReady && !result.SafeMode)
-                DrawUpdateAllButton(result, Place);
         }
 
         var title = sidebarView.GetTitle(currentGroupKind, currentCategoryKind) ?? string.Empty;

@@ -21,6 +21,53 @@ internal sealed class PluginPreferenceService
         this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 
     /// <summary>
+    /// 设置全局是否允许接收插件测试版更新。
+    /// </summary>
+    /// <param name="enabled">是否启用。</param>
+    public void SetGlobalTestingEnabled(bool enabled)
+    {
+        var changed = this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                if (config.DoPluginTest == enabled)
+                    return false;
+
+                config.DoPluginTest = enabled;
+                return true;
+            },
+            InstallerStateChangeKind.Catalog | InstallerStateChangeKind.Preferences,
+            markCatalogDirty: true
+        );
+
+        if (changed)
+            this.runtime.GetPluginManager()?.NotifyLocalCatalogChanged();
+    }
+
+    /// <summary>
+    /// 清空所有已隐藏的插件记录。
+    /// </summary>
+    public void ClearHiddenPlugins()
+    {
+        var changed = this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                if (config.HiddenPluginInternalName.Count == 0)
+                    return false;
+
+                config.HiddenPluginInternalName.Clear();
+                return true;
+            },
+            InstallerStateChangeKind.Catalog | InstallerStateChangeKind.Preferences,
+            markCatalogDirty: true
+        );
+
+        if (changed)
+            this.runtime.GetPluginManager()?.NotifyLocalCatalogChanged();
+    }
+
+    /// <summary>
     /// 设置指定插件是否接收测试版更新。仅触发本地目录重算，不发起全仓库网络刷新。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>

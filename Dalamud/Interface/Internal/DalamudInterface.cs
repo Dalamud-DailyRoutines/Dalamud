@@ -132,16 +132,43 @@ internal class DalamudInterface : IInternalDisposableService
 
         WindowSystem = new WindowSystem("DalamudCore");
 
-        colorDemoWindow     = new ColorDemoWindow { IsOpen          = false };
-        componentDemoWindow = new ComponentDemoWindow { IsOpen      = false };
-        dataWindow          = new DataWindow(WindowSystem) { IsOpen = false };
+        colorDemoWindow = new ColorDemoWindow
+        {
+            IsOpen = false
+        };
+        componentDemoWindow = new ComponentDemoWindow
+        {
+            IsOpen = false
+        };
+        dataWindow = new DataWindow(WindowSystem)
+        {
+            IsOpen = false
+        };
         gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
-        consoleWindow       = new ConsoleWindow(configuration) { IsOpen                           = configuration.LogOpenAtStartup };
-        pluginStatWindow    = new PluginStatWindow { IsOpen                                       = false };
-        pluginWindow        = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
-        settingsWindow      = new SettingsWindow { IsOpen                                         = false };
-        selfTestWindow      = new SelfTestWindow(selfTestRegistry) { IsOpen                       = false };
-        styleEditorWindow   = new StyleEditorWindow { IsOpen                                      = false };
+        consoleWindow = new ConsoleWindow(configuration)
+        {
+            IsOpen = configuration.LogOpenAtStartup
+        };
+        pluginStatWindow = new PluginStatWindow
+        {
+            IsOpen = false
+        };
+        pluginWindow = new PluginInstallerWindow(pluginImageCache, configuration)
+        {
+            IsOpen = false
+        };
+        settingsWindow = new SettingsWindow
+        {
+            IsOpen = false
+        };
+        selfTestWindow = new SelfTestWindow(selfTestRegistry)
+        {
+            IsOpen = false
+        };
+        styleEditorWindow = new StyleEditorWindow
+        {
+            IsOpen = false
+        };
         titleScreenMenuWindow = new TitleScreenMenuWindow
         (
             clientState,
@@ -158,8 +185,14 @@ internal class DalamudInterface : IInternalDisposableService
             IsOpen = false
         };
 
-        profilerWindow      = new ProfilerWindow { IsOpen      = false };
-        hitchSettingsWindow = new HitchSettingsWindow { IsOpen = false };
+        profilerWindow = new ProfilerWindow
+        {
+            IsOpen = false
+        };
+        hitchSettingsWindow = new HitchSettingsWindow
+        {
+            IsOpen = false
+        };
 
         WindowSystem.AddWindow(colorDemoWindow);
         WindowSystem.AddWindow(componentDemoWindow);
@@ -347,15 +380,6 @@ internal class DalamudInterface : IInternalDisposableService
     }
 
     /// <summary>
-    ///     Opens the <see cref="PluginInstallerWindow" /> on the repository manager page.
-    /// </summary>
-    internal void OpenPluginInstallerToRepositories()
-    {
-        pluginWindow.OpenToRepositories();
-        pluginWindow.BringToFront();
-    }
-
-    /// <summary>
     ///     Opens the <see cref="SettingsWindow" />.
     /// </summary>
     public void OpenSettings()
@@ -370,6 +394,13 @@ internal class DalamudInterface : IInternalDisposableService
     /// <param name="kind">The tab of the settings to open.</param>
     public void OpenSettingsTo(SettingsOpenKind kind)
     {
+        if (kind == SettingsOpenKind.Plugin)
+        {
+            pluginWindow.OpenToSettings();
+            pluginWindow.BringToFront();
+            return;
+        }
+
         settingsWindow.OpenTo(kind);
         settingsWindow.BringToFront();
     }

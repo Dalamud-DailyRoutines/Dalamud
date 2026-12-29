@@ -1,4 +1,8 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using Dalamud.Configuration;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Core;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
@@ -48,7 +52,7 @@ internal sealed class PluginHostService
                         InstallerRuntimeContext.NotifyUser
                         (
                             !result.HasConfiguredPaths ?
-                                "尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径。" :
+                                "尚未配置本地插件路径，请在“插件设置 → 本地插件”中添加 .dll 路径。" :
                                 "未发现新的本地插件。",
                             "扫描本地插件",
                             NotificationType.Info
@@ -68,6 +72,218 @@ internal sealed class PluginHostService
             }
         );
     }
+
+    /// <summary>
+    /// 获取所有已配置的本地开发版插件路径列表。
+    /// </summary>
+    /// <returns>本地插件路径投影列表。</returns>
+    public IReadOnlyList<DevPluginLocationItem> GetDevPluginLocations() =>
+        this.runtime.WithLock
+        (() =>
+            {
+                var locations = this.runtime.Configuration.DevPluginLoadLocations;
+                var items     = new List<DevPluginLocationItem>(locations.Count);
+
+                for (var i = 0; i < locations.Count; i++)
+                {
+                    var loc      = locations[i];
+                    var path     = loc.Path ?? string.Empty;
+                    var fileName = Path.GetFileName(path);
+
+                    items.Add
+                    (
+                        new DevPluginLocationItem
+                        (
+                            i,
+                            path,
+                            string.IsNullOrEmpty(fileName) ?
+                                path :
+                                fileName,
+                            loc.IsEnabled,
+                            !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+                        )
+                    );
+                }
+
+                return items;
+            }
+        );
+
+    /// <summary>
+    /// 添加一个本地开发版插件 .dll 路径并触发扫描。
+    /// </summary>
+    /// <param name="rawPath">输入的路径。</param>
+    /// <returns>操作结果。</returns>
+    public CommandResult AddDevPluginLocation(string rawPath)
+    {
+        var path = NormalizeDevPluginPath(rawPath);
+        if (!IsValidDevPluginPath(path))
+            return CommandResult.Fail("请输入有效的 .dll 文件绝对路径。");
+
+        var duplicate = false;
+        this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                if (config.DevPluginLoadLocations.Any(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    duplicate = true;
+                    return false;
+                }
+
+                config.DevPluginLoadLocations.Add
+                (
+                    new DevPluginLocationSettings
+                    {
+                        Path      = path,
+                        IsEnabled = true
+                    }
+                );
+                return true;
+            },
+            InstallerStateChangeKind.Preferences
+        );
+
+        if (duplicate)
+            return CommandResult.Fail("该路径已存在。");
+
+        this.ScanDevPlugins(false);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 修改指定索引处的本地开发版插件路径并触发扫描。
+    /// </summary>
+    /// <param name="index">列表索引。</param>
+    /// <param name="rawPath">新路径。</param>
+    /// <returns>操作结果。</returns>
+    public CommandResult UpdateDevPluginLocation(int index, string rawPath)
+    {
+        var path = NormalizeDevPluginPath(rawPath);
+        if (!IsValidDevPluginPath(path))
+            return CommandResult.Fail("请输入有效的 .dll 文件绝对路径。");
+
+        string? error = null;
+        var changed = this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                var list = config.DevPluginLoadLocations;
+
+                if (index < 0 || index >= list.Count)
+                {
+                    error = "目标路径不存在。";
+                    return false;
+                }
+
+                if (string.Equals(list[index].Path, path, StringComparison.Ordinal))
+                    return false;
+
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (i != index && string.Equals(list[i].Path, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "该路径已存在。";
+                        return false;
+                    }
+                }
+
+                list[index].Path = path;
+                return true;
+            },
+            InstallerStateChangeKind.Preferences
+        );
+
+        if (error != null)
+            return CommandResult.Fail(error);
+
+        if (changed)
+            this.ScanDevPlugins(false);
+
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 切换指定本地开发版插件路径的启用状态并触发扫描。
+    /// </summary>
+    /// <param name="index">列表索引。</param>
+    /// <param name="enabled">是否启用。</param>
+    public void SetDevPluginLocationEnabled(int index, bool enabled)
+    {
+        var changed = this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                var list = config.DevPluginLoadLocations;
+                if (index < 0 || index >= list.Count || list[index].IsEnabled == enabled)
+                    return false;
+
+                list[index].IsEnabled = enabled;
+                return true;
+            },
+            InstallerStateChangeKind.Preferences
+        );
+
+        if (changed)
+            this.ScanDevPlugins(false);
+    }
+
+    /// <summary>
+    /// 移除指定索引处的本地开发版插件路径并触发扫描。
+    /// </summary>
+    /// <param name="index">列表索引。</param>
+    public void RemoveDevPluginLocation(int index)
+    {
+        var changed = this.runtime.MutateConfiguration
+        (
+            config =>
+            {
+                var list = config.DevPluginLoadLocations;
+                if (index < 0 || index >= list.Count)
+                    return false;
+
+                list.RemoveAt(index);
+                return true;
+            },
+            InstallerStateChangeKind.Preferences
+        );
+
+        if (changed)
+            this.ScanDevPlugins(false);
+    }
+
+    /// <summary>
+    /// 打开指定本地插件路径所在的文件夹。
+    /// </summary>
+    /// <param name="path">本地插件 .dll 路径。</param>
+    /// <returns>是否成功发起打开。</returns>
+    public bool OpenDevPluginDirectory(string path)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(path);
+
+            if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+            {
+                Util.OpenLink(directory);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "打开本地插件目录失败：{Path}", path);
+        }
+
+        return false;
+    }
+
+    private static string NormalizeDevPluginPath(string rawPath) =>
+        (rawPath ?? string.Empty).Trim().Trim('"');
+
+    private static bool IsValidDevPluginPath(string path) =>
+        !string.IsNullOrEmpty(path) &&
+        Path.IsPathRooted(path)     &&
+        string.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 打开指定插件的主界面。

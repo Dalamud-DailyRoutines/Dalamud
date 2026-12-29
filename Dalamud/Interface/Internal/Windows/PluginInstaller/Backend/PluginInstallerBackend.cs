@@ -30,6 +30,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         Repos       = new RepoManagementService(runtime);
         Profiles    = new ProfilePresetService(runtime, Operations);
         Preferences = new PluginPreferenceService(runtime);
+        AutoUpdate  = new AutoUpdatePreferenceService(runtime);
         Host        = new PluginHostService(runtime);
         Changelogs  = new ChangelogUpdateService(runtime);
     }
@@ -76,6 +77,11 @@ internal sealed class PluginInstallerBackend : IDisposable
     ///     Gets 插件用户偏好与标记服务。
     /// </summary>
     public PluginPreferenceService Preferences { get; }
+
+    /// <summary>
+    ///     Gets 插件自动更新策略服务。
+    /// </summary>
+    public AutoUpdatePreferenceService AutoUpdate { get; }
 
     /// <summary>
     ///     Gets 本地开发插件扫描与宿主交互服务。

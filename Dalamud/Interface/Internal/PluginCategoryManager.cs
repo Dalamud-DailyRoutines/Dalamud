@@ -109,7 +109,12 @@ internal class PluginCategoryManager
         /// <summary>
         /// Plugin repositories management.
         /// </summary>
-        Repositories = 20
+        Repositories = 20,
+
+        /// <summary>
+        /// Plugin installer settings.
+        /// </summary>
+        Settings = 21
     }
 
     /// <summary>
@@ -130,7 +135,8 @@ internal class PluginCategoryManager
         new(CategoryKind.DisabledPlugins, "已禁用"),
         new(CategoryKind.IncompatiblePlugins, "不兼容"),
         new(CategoryKind.FavoritePlugins, "收藏"),
-        new(CategoryKind.Repositories, "插件仓库")
+        new(CategoryKind.Repositories, "插件仓库"),
+        new(CategoryKind.Settings, "插件设置")
     ];
 
     /// <summary>
@@ -165,7 +171,8 @@ internal class PluginCategoryManager
             "管理",
             CategoryKind.PluginProfiles,
             CategoryKind.Repositories,
-            CategoryKind.PluginChangelogs
+            CategoryKind.PluginChangelogs,
+            CategoryKind.Settings
         )
 
         // order important, used for drawing

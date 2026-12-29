@@ -243,7 +243,7 @@ internal sealed class PluginListView
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DisabledPlugins) =>
                 new EmptyStateInfo(FontAwesomeIcon.PowerOff, "没有禁用的插件", null),
             (PluginCategoryManager.GroupKind.DevTools, _) =>
-                new EmptyStateInfo(FontAwesomeIcon.Wrench, "没有本地插件", "可在 Dalamud 设置中添加本地插件路径。"),
+                new EmptyStateInfo(FontAwesomeIcon.Wrench, "没有本地插件", null),
             _ => new EmptyStateInfo
             (
                 FontAwesomeIcon.BoxOpen,
@@ -254,17 +254,28 @@ internal sealed class PluginListView
             )
         };
 
-        var isInstalledRoot = context is { Group: PluginCategoryManager.GroupKind.Installed, Category: PluginCategoryManager.CategoryKind.All };
+        var     isInstalledRoot = context is { Group: PluginCategoryManager.GroupKind.Installed, Category: PluginCategoryManager.CategoryKind.All };
+        var     isDevTools      = context.Group == PluginCategoryManager.GroupKind.DevTools;
+        string? actionLabel     = null;
+
+        if (isInstalledRoot)
+            actionLabel = "浏览全部插件";
+        else if (isDevTools)
+            actionLabel = "配置本地路径";
+
         if (InstallerWidgets.EmptyState
             (
                 emptyState.Icon,
                 emptyState.Title,
                 emptyState.Hint,
-                isInstalledRoot ?
-                    "浏览全部插件" :
-                    null
+                actionLabel
             ))
-            context.SearchAllPlugins();
+        {
+            if (isInstalledRoot)
+                context.SearchAllPlugins();
+            else if (isDevTools)
+                context.OpenLocalPluginSettings();
+        }
     }
 
     private void EnsureDisplayEntries(IReadOnlyList<PluginRow> rows, IReadOnlyList<RepoGroup>? repoGroups)
