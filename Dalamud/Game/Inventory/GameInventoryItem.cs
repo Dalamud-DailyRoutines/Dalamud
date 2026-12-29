@@ -1,13 +1,10 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-
 using Dalamud.Data;
 using Dalamud.Game.Inventory.Records;
 using Dalamud.Utility;
-
 using FFXIVClientStructs.FFXIV.Client.Game;
-
 using Lumina.Excel.Sheets;
 
 namespace Dalamud.Game.Inventory;
@@ -33,10 +30,7 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
     /// <summary>
     /// Initializes a new instance of the <see cref="GameInventoryItem"/> struct.
     /// </summary>
-    public GameInventoryItem()
-    {
-        this.InternalItem.Ctor();
-    }
+    public GameInventoryItem() => this.InternalItem.Ctor();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GameInventoryItem"/> struct.
@@ -122,8 +116,8 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
             if (ItemUtil.IsEventItem(baseItemId) || this.IsMateriaUsedForDate)
                 return [];
 
-            Span<ushort> materiaIds = new ushort[this.InternalItem.Materia.Length];
-            var materiaRowCount = Service<DataManager>.Get().GetExcelSheet<Materia>().Count;
+            Span<ushort> materiaIds      = new ushort[this.InternalItem.Materia.Length];
+            var          materiaRowCount = Service<DataManager>.Get().GetExcelSheet<Materia>().Count;
 
             for (byte i = 0; i < this.InternalItem.Materia.Length; i++)
             {
@@ -148,8 +142,8 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
             if (ItemUtil.IsEventItem(baseItemId) || this.IsMateriaUsedForDate)
                 return [];
 
-            Span<byte> materiaGrades = new byte[this.InternalItem.MateriaGrades.Length];
-            var materiaGradeRowCount = Service<DataManager>.Get().GetExcelSheet<MateriaGrade>().Count;
+            Span<byte> materiaGrades        = new byte[this.InternalItem.MateriaGrades.Length];
+            var        materiaGradeRowCount = Service<DataManager>.Get().GetExcelSheet<MateriaGrade>().Count;
 
             for (byte i = 0; i < this.InternalItem.MateriaGrades.Length; i++)
             {
@@ -174,6 +168,7 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
                 return [];
 
             var result = new List<MateriaEntry>();
+
             for (byte i = 0; i < this.InternalItem.GetMateriaCount(); i++)
             {
                 var entry = new MateriaEntry(this.InternalItem.GetMateriaId(i), this.InternalItem.GetMateriaGrade(i));
@@ -226,8 +221,8 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
             if (!dataManager.GetExcelSheet<Item>().TryGetRow(baseItemId, out var item) || item.DyeCount == 0)
                 return [];
 
-            Span<byte> stainIds = new byte[item.DyeCount];
-            var stainRowCount = dataManager.GetExcelSheet<Stain>().Count;
+            Span<byte> stainIds      = new byte[item.DyeCount];
+            var        stainRowCount = dataManager.GetExcelSheet<Stain>().Count;
 
             for (byte i = 0; i < item.DyeCount; i++)
             {
@@ -247,25 +242,24 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
 
     /// <summary>
     /// Gets the items crafter's content id.
-    /// NOTE: I'm not sure if this is a good idea to include or not in the dalamud api. Marked internal for now.
     /// </summary>
-    internal ulong CrafterContentId => this.InternalItem.GetCrafterContentId();
+    public ulong CrafterContentId => this.InternalItem.GetCrafterContentId();
 
     /// <summary>
     /// Gets a value indicating whether the Materia fields are used to store a date.
     /// </summary>
     private bool IsMateriaUsedForDate => this.BaseItemId
-                // Race Chocobo related items
-                is 9560 // Proof of Covering
+                                             // Race Chocobo related items
+                                             is 9560 // Proof of Covering
 
-                // Wedding related items
-                or 8575 // Eternity Ring
-                or 8693 // Promise of Innocence
-                or 8694 // Promise of Passion
-                or 8695 // Promise of Devotion
-                or 8696 // (Unknown/unused)
-                or 8698 // Blank Invitation
-                or 8699; // Ceremony Invitation
+                                             // Wedding related items
+                                             or 8575  // Eternity Ring
+                                             or 8693  // Promise of Innocence
+                                             or 8694  // Promise of Passion
+                                             or 8695  // Promise of Devotion
+                                             or 8696  // (Unknown/unused)
+                                             or 8698  // Blank Invitation
+                                             or 8699; // Ceremony Invitation
 
     public static bool operator ==(in GameInventoryItem l, in GameInventoryItem r) => l.Equals(r);
 
@@ -302,9 +296,9 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
 
     /// <inheritdoc cref="object.ToString"/>
     public override string ToString() =>
-        this.IsEmpty
-            ? "empty"
-            : $"item({this.ItemId}@{this.ContainerType}#{this.InventorySlot})";
+        this.IsEmpty ?
+            "empty" :
+            $"item({this.ItemId}@{this.ContainerType}#{this.InventorySlot})";
 
     /// <summary>
     /// Gets a <see cref="Span{T}"/> view of <see cref="InventoryItem"/>s, wrapped as <see cref="GameInventoryItem"/>.
@@ -321,8 +315,8 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
 
         var inventory = inventoryManager->GetInventoryContainer((InventoryType)type);
         if (inventory is null) return default;
-        if (inventory->Items is null) return default;
-
-        return new ReadOnlySpan<GameInventoryItem>(inventory->Items, inventory->Size);
+        return inventory->Items is null ?
+                   default :
+                   new ReadOnlySpan<GameInventoryItem>(inventory->Items, inventory->Size);
     }
 }
