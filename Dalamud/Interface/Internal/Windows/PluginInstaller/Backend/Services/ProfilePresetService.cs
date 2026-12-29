@@ -712,8 +712,11 @@ internal sealed class ProfilePresetService : IDisposable
             var pluginItems           = new List<PresetPluginItem>(rawEntries.Count);
             var missingItems          = new List<MissingPresetPlugin>();
             var declaredEnabledCount  = 0;
+            var installedCount        = 0;
             var installedEnabledCount = 0;
+            var matchingCount         = 0;
             var matchingRunningCount  = 0;
+            var pendingRunningCount   = 0;
 
             foreach (var entry in rawEntries)
             {
@@ -725,11 +728,28 @@ internal sealed class ProfilePresetService : IDisposable
                 var isLoaded    = local?.IsLoaded ?? false;
                 var isWanted    = local != null && prof.GetWantStateFast(local.EffectiveWorkingPluginId);
 
-                if (entry.IsEnabled && isInstalled)
+                if (isInstalled)
                 {
-                    installedEnabledCount++;
-                    if (isLoaded)
-                        matchingRunningCount++;
+                    installedCount++;
+
+                    if (entry.IsEnabled)
+                    {
+                        installedEnabledCount++;
+
+                        if (isLoaded)
+                        {
+                            matchingRunningCount++;
+                            matchingCount++;
+                        }
+                        else if (isWanted)
+                        {
+                            pendingRunningCount++;
+                        }
+                    }
+                    else if (!isLoaded && !isWanted)
+                    {
+                        matchingCount++;
+                    }
                 }
 
                 List<RemotePluginManifest>? matchingRemotes = null;
@@ -783,7 +803,7 @@ internal sealed class ProfilePresetService : IDisposable
                         }
                     }
 
-                    missingItems.Add(new MissingPresetPlugin(entry.InternalName, entry.IsEnabled, candidates));
+                    missingItems.Add(new MissingPresetPlugin(entry.WorkingPluginId, entry.InternalName, entry.IsEnabled, candidates));
                 }
             }
 
@@ -797,8 +817,11 @@ internal sealed class ProfilePresetService : IDisposable
                     enabledCharacters,
                     pluginItems.Count,
                     declaredEnabledCount,
+                    installedCount,
                     installedEnabledCount,
+                    matchingCount,
                     matchingRunningCount,
+                    pendingRunningCount,
                     missingItems.Count,
                     pluginItems,
                     missingItems

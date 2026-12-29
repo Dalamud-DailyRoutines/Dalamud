@@ -13,8 +13,11 @@ internal sealed record PresetItem
     IReadOnlyList<(ulong ContentID, string Name)> EnabledCharacters,
     int                                           DeclaredCount,
     int                                           DeclaredEnabledCount,
+    int                                           InstalledCount,
     int                                           InstalledEnabledCount,
+    int                                           MatchingCount,
     int                                           MatchingRunningCount,
+    int                                           PendingRunningCount,
     int                                           MissingCount,
     IReadOnlyList<PresetPluginItem>               Plugins,
     IReadOnlyList<MissingPresetPlugin>            MissingPlugins

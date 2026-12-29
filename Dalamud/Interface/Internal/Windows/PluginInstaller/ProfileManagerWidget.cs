@@ -143,6 +143,111 @@ internal sealed class ProfileManagerWidget : IDisposable
         installedPluginsDirty   = true;
     }
 
+    private static PresetRunState GetPresetRunState(PresetItem preset)
+    {
+        if (preset.DeclaredCount == 0 || preset.InstalledCount == 0)
+            return PresetRunState.Inactive;
+
+        if (preset.MissingCount == 0 && preset.MatchingCount == preset.InstalledCount)
+            return PresetRunState.Active;
+
+        if (preset.MatchingRunningCount > 0 || preset.PendingRunningCount > 0)
+            return PresetRunState.Partial;
+
+        if (preset.DeclaredEnabledCount == 0 && preset.MatchingCount > 0)
+            return PresetRunState.Partial;
+
+        return PresetRunState.Inactive;
+    }
+
+    private static Vector4 GetRunStateColor(PresetRunState state) => state switch
+    {
+        PresetRunState.Active  => InstallerTheme.Success,
+        PresetRunState.Partial => InstallerTheme.Warning,
+        _                      => InstallerTheme.TextMuted
+    };
+
+    private static string GetPresetStatusSummary(PresetItem preset)
+    {
+        if (preset.DeclaredCount == 0)
+            return "空合集";
+
+        if (preset.DeclaredEnabledCount == preset.DeclaredCount)
+            return $"{preset.MatchingRunningCount}/{preset.DeclaredEnabledCount}运行中";
+
+        return preset.DeclaredEnabledCount == 0 ?
+                   $"{preset.MatchingCount}/{preset.DeclaredCount}已禁用" :
+                   $"{preset.MatchingCount}/{preset.DeclaredCount}已生效";
+    }
+
+    private static bool CanDeactivate(PresetItem preset) =>
+        preset.MatchingRunningCount > 0 || preset.PendingRunningCount > 0;
+
+    private static bool ShouldQuickDeactivate(PresetItem preset) =>
+        preset.InstalledEnabledCount > 0 && preset.MatchingRunningCount == preset.InstalledEnabledCount && CanDeactivate(preset);
+
+    private static bool DrawTargetStateButton(bool targetEnabled, bool hasPendingChange, Vector2 size)
+    {
+        var label = targetEnabled ?
+                        "启用" :
+                        "禁用";
+
+        Vector4 fill;
+        Vector4 hover;
+        Vector4 active;
+        Vector4 foreground;
+
+        if (hasPendingChange)
+        {
+            fill = InstallerTheme.AccentText with
+            {
+                W = 0.16f
+            };
+            hover = InstallerTheme.AccentText with
+            {
+                W = 0.24f
+            };
+            active = InstallerTheme.AccentText with
+            {
+                W = 0.32f
+            };
+            foreground = InstallerTheme.AccentText;
+        }
+        else
+        {
+            fill   = InstallerTheme.Control;
+            hover  = InstallerTheme.Hover;
+            active = InstallerTheme.Pressed;
+            foreground = targetEnabled ?
+                             InstallerTheme.TextSecondary :
+                             InstallerTheme.TextMuted;
+        }
+
+        bool clicked;
+
+        using (ImRaii.PushColor(ImGuiCol.Button, fill)
+                     .Push(ImGuiCol.ButtonHovered, hover)
+                     .Push(ImGuiCol.ButtonActive,  active))
+        using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f))
+            clicked = ImGui.Button("##target", size);
+
+        var min      = ImGui.GetItemRectMin();
+        var textSize = ImGui.CalcTextSize(label);
+        ImGui.GetWindowDrawList().AddText
+        (
+            min + ((size - textSize) * 0.5f),
+            InstallerTheme.U32(foreground),
+            label
+        );
+        InstallerWidgets.Tooltip
+        (
+            targetEnabled ?
+                "应用合集时启用，点击切换为禁用" :
+                "应用合集时禁用，点击切换为启用"
+        );
+        return clicked;
+    }
+
     private static void Notify(string message, string title, NotificationType type) =>
         Service<NotificationManager>.GetNullable()?.AddNotification(message, title, type);
 
@@ -312,6 +417,8 @@ internal sealed class ProfileManagerWidget : IDisposable
             var       isSelected = preset.GUID == selectedPresetGUID;
             var       buttonSize = InstallerWidgets.IconButtonSize;
             var       textRight  = min.X + width - buttonSize - (10f * scale);
+            var       runState   = GetPresetRunState(preset);
+            var       stateColor = GetRunStateColor(runState);
 
             if (ImGui.InvisibleButton("##select", new Vector2(MathF.Max(1f, textRight - min.X), height)))
                 SelectPreset(overview, preset);
@@ -332,7 +439,19 @@ internal sealed class ProfileManagerWidget : IDisposable
                 );
             }
 
-            var x       = min.X + (10f    * scale);
+            if (runState != PresetRunState.Inactive)
+            {
+                var barInsetY = 8f * scale;
+                drawList.AddRectFilled
+                (
+                    min + new Vector2(3f * scale, barInsetY),
+                    min + new Vector2(6f * scale, height - barInsetY),
+                    InstallerTheme.U32(stateColor),
+                    1.5f * scale
+                );
+            }
+
+            var x       = min.X + (12f    * scale);
             var centerY = min.Y + (height * 0.5f);
             var line1Y  = MathF.Round(centerY - ImGui.GetTextLineHeight() - scale);
             var line2Y  = MathF.Round(centerY + (2f * scale));
@@ -360,17 +479,33 @@ internal sealed class ProfileManagerWidget : IDisposable
             var missingWidth = missingText == null ?
                                    0f :
                                    ImGui.CalcTextSize(missingText).X + (8f * scale);
-            var summary = InstallerText.Fit($"{preset.MatchingRunningCount}/{preset.DeclaredEnabledCount}运行中", textRight - x - missingWidth);
-            drawList.AddText(new Vector2(x, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted), summary.Text ?? string.Empty);
+            var summary = InstallerText.Fit(GetPresetStatusSummary(preset), textRight - x - missingWidth);
+            drawList.AddText(new Vector2(x, line2Y), InstallerTheme.U32(stateColor), summary.Text ?? string.Empty);
             if (missingText != null)
                 drawList.AddText(new Vector2(x + summary.Width + (8f * scale), line2Y), InstallerTheme.U32(InstallerTheme.Warning), missingText);
 
             ImGui.SetCursorScreenPos(new Vector2(textRight + (4f * scale), centerY - (buttonSize * 0.5f)));
 
-            if (InstallerWidgets.IconButton("##quick_apply", FontAwesomeIcon.Play, "应用合集", enabled: !overview.IsBusy))
+            if (ShouldQuickDeactivate(preset))
             {
-                Report(profiles.Apply(preset.GUID));
-                overviewDirty = true;
+                if (InstallerWidgets.IconButton("##quick_deactivate", FontAwesomeIcon.Stop, "停用合集", enabled: !overview.IsBusy))
+                {
+                    Report(profiles.Deactivate(preset.GUID));
+                    overviewDirty = true;
+                }
+            }
+            else
+            {
+                var canApply = preset.InstalledCount > 0;
+                var tooltip = canApply ?
+                                  "应用合集" :
+                                  "合集中没有已安装的插件";
+
+                if (InstallerWidgets.IconButton("##quick_apply", FontAwesomeIcon.Play, tooltip, enabled: !overview.IsBusy && canApply))
+                {
+                    Report(profiles.Apply(preset.GUID));
+                    overviewDirty = true;
+                }
             }
 
             ImGui.SetCursorScreenPos(min);
@@ -404,14 +539,14 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private void DrawDetailHeader(PresetOverview overview, PresetItem preset)
     {
-        const string APPLY_LABEL     = "应用";
-        const string EXCLUSIVE_LABEL = "独占应用";
-        const string MENU_ID         = "##preset_menu";
+        const string APPLY_LABEL      = "应用";
+        const string DEACTIVATE_LABEL = "停用";
+        const string MENU_ID          = "##preset_menu";
 
         var gap = 6f * InstallerTheme.Scale;
-        var actionsWidth = InstallerWidgets.GetButtonWidth(APPLY_LABEL)     +
-                           InstallerWidgets.GetButtonWidth(EXCLUSIVE_LABEL) +
-                           InstallerWidgets.IconButtonSize                  +
+        var actionsWidth = InstallerWidgets.GetButtonWidth(APPLY_LABEL)      +
+                           InstallerWidgets.GetButtonWidth(DEACTIVATE_LABEL) +
+                           InstallerWidgets.IconButtonSize                   +
                            (gap * 3f);
 
         ImGui.SetNextItemWidth(MathF.Max(80f * InstallerTheme.Scale, ImGui.GetContentRegionAvail().X - actionsWidth));
@@ -434,14 +569,17 @@ internal sealed class ProfileManagerWidget : IDisposable
         }
 
         ImGui.SameLine(0f, gap);
+        var canApply = preset.InstalledCount > 0;
 
         if (InstallerWidgets.Button
             (
                 "##apply",
                 APPLY_LABEL,
                 ButtonKind.Primary,
-                enabled: !overview.IsBusy,
-                tooltip: "仅修改合集内插件的启用状态。"
+                enabled: !overview.IsBusy && canApply,
+                tooltip: canApply ?
+                             "仅修改合集内插件的启用状态。" :
+                             "合集中没有已安装的插件。"
             ))
         {
             Report(profiles.Apply(preset.GUID));
@@ -449,19 +587,19 @@ internal sealed class ProfileManagerWidget : IDisposable
         }
 
         ImGui.SameLine(0f, gap);
-        var canApplyExclusively = preset.InstalledEnabledCount > 0;
+        var canDeactivate = CanDeactivate(preset);
 
         if (InstallerWidgets.Button
             (
-                "##apply_exclusive",
-                EXCLUSIVE_LABEL,
-                enabled: !overview.IsBusy && canApplyExclusively,
-                tooltip: canApplyExclusively ?
-                             "应用此合集，并禁用其他插件。" :
-                             "合集中没有可启用的已安装插件。"
+                "##deactivate",
+                DEACTIVATE_LABEL,
+                enabled: !overview.IsBusy && canDeactivate,
+                tooltip: canDeactivate ?
+                             "禁用合集中设为启用的插件。" :
+                             "合集中没有正在运行的插件。"
             ))
         {
-            Report(profiles.Apply(preset.GUID, true));
+            Report(profiles.Deactivate(preset.GUID));
             overviewDirty = true;
         }
 
@@ -477,11 +615,20 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private void DrawPresetMenu(PresetOverview overview, PresetItem preset)
     {
-        if (ImGui.MenuItem("停用合集", false, !overview.IsBusy))
+        var canApplyExclusively = preset.InstalledEnabledCount > 0;
+
+        if (ImGui.MenuItem("仅启用此合集", false, !overview.IsBusy && canApplyExclusively))
         {
-            Report(profiles.Deactivate(preset.GUID));
+            Report(profiles.Apply(preset.GUID, true));
             overviewDirty = true;
         }
+
+        InstallerWidgets.Tooltip
+        (
+            canApplyExclusively ?
+                "启用此合集内的插件，并禁用其他所有插件。" :
+                "合集中没有可启用的已安装插件。"
+        );
 
         ImGui.Separator();
         if (ImGui.MenuItem("复制合集"))
@@ -580,7 +727,7 @@ internal sealed class ProfileManagerWidget : IDisposable
         if (InstallerWidgets.IconButton("##only_enabled", FontAwesomeIcon.PowerOff, "仅显示已启用的插件", selected: onlyShowEnabled, filled: true))
             onlyShowEnabled = !onlyShowEnabled;
 
-        var rows = FilterInstalledPlugins(preset);
+        var (rows, inPresetCount) = FilterInstalledPlugins(preset);
         ImGuiHelpers.ScaledDummy(2f);
 
         using var child = ImRaii.Child("##PresetPluginSelectorList"u8, new Vector2(-1, -1), false);
@@ -600,10 +747,10 @@ internal sealed class ProfileManagerWidget : IDisposable
             return;
         }
 
-        DrawPluginSelectorRows(preset, rows);
+        DrawPluginSelectorRows(preset, rows, inPresetCount);
     }
 
-    private List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)> FilterInstalledPlugins(PresetItem preset)
+    private (List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)> Rows, int InPresetCount) FilterInstalledPlugins(PresetItem preset)
     {
         var installedPlugins = GetInstalledPlugins();
         var search           = pluginSearch.Trim();
@@ -611,7 +758,8 @@ internal sealed class ProfileManagerWidget : IDisposable
         foreach (var entry in preset.Plugins)
             entriesByID.TryAdd(entry.WorkingPluginID, entry);
 
-        var rows = new List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)>(installedPlugins.Count);
+        var inPresetRows    = new List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)>();
+        var notInPresetRows = new List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)>();
 
         foreach (var plugin in installedPlugins)
         {
@@ -625,33 +773,56 @@ internal sealed class ProfileManagerWidget : IDisposable
             if ((onlyShowEnabled && !plugin.IsLoaded && !plugin.IsWanted) || (onlyShowInPreset && entry == null))
                 continue;
 
-            rows.Add((plugin, entry));
+            if (entry != null)
+                inPresetRows.Add((plugin, entry));
+            else
+                notInPresetRows.Add((plugin, null));
         }
 
-        return rows;
+        var inPresetCount = inPresetRows.Count;
+        inPresetRows.AddRange(notInPresetRows);
+        return (inPresetRows, inPresetCount);
     }
 
-    private void DrawPluginSelectorRows(PresetItem preset, List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)> rows)
+    private void DrawPluginSelectorRows(PresetItem preset, List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)> rows, int inPresetCount)
     {
-        var scale     = InstallerTheme.Scale;
-        var width     = ImGui.GetContentRegionAvail().X;
-        var targetX   = width                        - (70f * scale);
-        var stateX    = targetX                      - (76f * scale);
-        var nameX     = InstallerTheme.ControlHeight + (10f * scale);
-        var rowHeight = MathF.Max(InstallerTheme.ByDensity(36f, 28f) * scale, InstallerTheme.ControlHeight);
-        var drawList  = ImGui.GetWindowDrawList();
+        var scale             = InstallerTheme.Scale;
+        var width             = ImGui.GetContentRegionAvail().X;
+        var targetButtonWidth = 54f * scale;
+        var targetX           = width                        - targetButtonWidth - (4f * scale);
+        var stateX            = targetX                      - (76f                    * scale);
+        var nameX             = InstallerTheme.ControlHeight + (10f                    * scale);
+        var rowHeight         = MathF.Max(InstallerTheme.ByDensity(36f, 28f) * scale, InstallerTheme.ControlHeight);
+        var drawList          = ImGui.GetWindowDrawList();
 
         var header = ImGui.GetCursorScreenPos();
-        drawList.AddText(header + new Vector2(nameX,   0f), InstallerTheme.U32(InstallerTheme.TextMuted), "加入合集");
+        drawList.AddText(header + new Vector2(nameX,   0f), InstallerTheme.U32(InstallerTheme.TextMuted), "插件");
         drawList.AddText(header + new Vector2(stateX,  0f), InstallerTheme.U32(InstallerTheme.TextMuted), "当前");
         drawList.AddText(header + new Vector2(targetX, 0f), InstallerTheme.U32(InstallerTheme.TextMuted), "应用后");
         ImGui.Dummy(new Vector2(width, ImGui.GetTextLineHeight()));
 
-        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
-        using var colors  = InstallerWidgets.PushInputColors();
+        using var spacing    = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
+        using var colors     = InstallerWidgets.PushInputColors();
+        var       hasDivider = inPresetCount > 0 && inPresetCount < rows.Count;
 
-        foreach (var (plugin, entry) in rows)
+        for (var i = 0; i < rows.Count; i++)
         {
+            if (hasDivider && i == inPresetCount)
+            {
+                var divPos  = ImGui.GetCursorScreenPos();
+                var divPadY = 4f * scale;
+                var lineY   = MathF.Round(divPos.Y + divPadY);
+                drawList.AddLine
+                (
+                    new Vector2(divPos.X         + (4f * scale), lineY),
+                    new Vector2(divPos.X + width - (4f * scale), lineY),
+                    InstallerTheme.U32(InstallerTheme.Divider)
+                );
+                ImGui.Dummy(new Vector2(width, (divPadY * 2f) + 1f));
+            }
+
+            var (plugin, entry) = rows[i];
+
             using var id = ImRaii.PushId
             (
                 plugin.WorkingPluginID != Guid.Empty ?
@@ -707,16 +878,13 @@ internal sealed class ProfileManagerWidget : IDisposable
 
             if (entry != null)
             {
-                ImGui.SetCursorScreenPos(new Vector2(min.X + targetX, min.Y + ((rowHeight - InstallerTheme.ControlHeight) * 0.5f)));
+                var targetButtonHeight = MathF.Max(ImGui.GetTextLineHeight() + (6f * scale), rowHeight - (8f                               * scale));
+                ImGui.SetCursorScreenPos(new Vector2(min.X                   + targetX, min.Y          + ((rowHeight - targetButtonHeight) * 0.5f)));
 
-                if (InstallerWidgets.Toggle
-                    (
-                        "##target",
-                        entry.TargetEnabled,
-                        tooltip: entry.TargetEnabled ?
-                                     "应用合集时启用" :
-                                     "应用合集时禁用"
-                    ))
+                var isActiveOrPending = plugin.IsLoaded || plugin.IsWanted;
+                var hasPendingChange  = entry.TargetEnabled != isActiveOrPending;
+
+                if (DrawTargetStateButton(entry.TargetEnabled, hasPendingChange, new Vector2(targetButtonWidth, targetButtonHeight)))
                 {
                     Report(profiles.SetPluginState(preset.GUID, plugin.WorkingPluginID, plugin.InternalName, !entry.TargetEnabled));
                     overviewDirty = true;
@@ -749,35 +917,54 @@ internal sealed class ProfileManagerWidget : IDisposable
             overviewDirty = true;
         }
 
-        var       rowHeight = InstallerTheme.ControlHeight + (4f * scale);
-        var       height    = MathF.Min(preset.MissingPlugins.Count * rowHeight, MathF.Max(rowHeight * 2f, ImGui.GetContentRegionAvail().Y * 0.35f));
-        using var spacing   = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
-        using var list      = ImRaii.Child("##MissingPluginsScroll"u8, new Vector2(-1, height), false);
-        if (!list)
-            return;
+        var                  rowHeight = InstallerTheme.ControlHeight + (4f * scale);
+        var                  height    = MathF.Min(preset.MissingPlugins.Count * rowHeight, MathF.Max(rowHeight * 2f, ImGui.GetContentRegionAvail().Y * 0.35f));
+        MissingPresetPlugin? toRemove  = null;
+        using var            spacing   = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
 
-        foreach (var missing in preset.MissingPlugins)
+        using (var list = ImRaii.Child("##MissingPluginsScroll"u8, new Vector2(-1, height), false))
         {
-            using var id          = ImRaii.PushId(missing.InternalName);
-            var       start       = ImGui.GetCursorScreenPos();
-            var       width       = ImGui.GetContentRegionAvail().X;
-            var       sourceWidth = MathF.Min(220f * scale, width * 0.5f);
-            var       sourceX     = width - sourceWidth;
+            if (list)
+            {
+                var removeWidth = InstallerWidgets.IconButtonSize;
+                var removeGap   = 4f * scale;
 
-            ImGui.SetCursorScreenPos(start + new Vector2(10f * scale, 0f));
-            var name = InstallerText.Fit
-            (
-                missing.TargetEnabled ?
-                    missing.InternalName :
-                    $"{missing.InternalName}（应用后禁用）",
-                sourceX - (18f * scale)
-            );
-            InstallerWidgets.InlineText(name.Text ?? string.Empty, InstallerTheme.TextSecondary);
+                foreach (var missing in preset.MissingPlugins)
+                {
+                    using var id          = ImRaii.PushId(missing.InternalName);
+                    var       start       = ImGui.GetCursorScreenPos();
+                    var       width       = ImGui.GetContentRegionAvail().X;
+                    var       removeX     = width - removeWidth;
+                    var       sourceWidth = MathF.Min(220f * scale, MathF.Max(80f * scale, (removeX - removeGap) * 0.5f));
+                    var       sourceX     = removeX - removeGap - sourceWidth;
 
-            ImGui.SetCursorScreenPos(start + new Vector2(sourceX, 0f));
-            DrawMissingSource(missing, selectedSources, sourceWidth);
-            ImGui.SetCursorScreenPos(start);
-            ImGui.Dummy(new Vector2(width, rowHeight));
+                    ImGui.SetCursorScreenPos(start + new Vector2(10f * scale, 0f));
+                    var name = InstallerText.Fit
+                    (
+                        missing.TargetEnabled ?
+                            missing.InternalName :
+                            $"{missing.InternalName}（应用后禁用）",
+                        sourceX - (18f * scale)
+                    );
+                    InstallerWidgets.InlineText(name.Text ?? string.Empty, InstallerTheme.TextSecondary);
+
+                    ImGui.SetCursorScreenPos(start + new Vector2(sourceX, 0f));
+                    DrawMissingSource(missing, selectedSources, sourceWidth);
+
+                    ImGui.SetCursorScreenPos(start + new Vector2(removeX, 0f));
+                    if (InstallerWidgets.IconButton("##remove_missing", FontAwesomeIcon.Times, "从合集移除", InstallerTheme.TextMuted))
+                        toRemove = missing;
+
+                    ImGui.SetCursorScreenPos(start);
+                    ImGui.Dummy(new Vector2(width, rowHeight));
+                }
+            }
+        }
+
+        if (toRemove != null)
+        {
+            Report(profiles.RemovePlugin(preset.GUID, toRemove.WorkingPluginID, toRemove.InternalName));
+            overviewDirty = true;
         }
     }
 
@@ -944,6 +1131,13 @@ internal sealed class ProfileManagerWidget : IDisposable
             pendingDeletePresetName = string.Empty;
             ImGui.CloseCurrentPopup();
         }
+    }
+
+    private enum PresetRunState
+    {
+        Inactive,
+        Partial,
+        Active
     }
 
     #region 常量

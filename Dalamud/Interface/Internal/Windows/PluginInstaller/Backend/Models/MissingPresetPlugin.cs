@@ -7,6 +7,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 /// </summary>
 internal sealed record MissingPresetPlugin
 (
+    Guid                                  WorkingPluginID,
     string                                InternalName,
     bool                                  TargetEnabled,
     IReadOnlyList<MissingPluginCandidate> Candidates
