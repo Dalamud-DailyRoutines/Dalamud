@@ -99,6 +99,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool PluginInstallerCompact { get; set; }
 
     /// <summary>
+    /// Gets or sets the remembered base logical width of the plugin installer window without the detail pane.
+    /// </summary>
+    public float PluginInstallerBaseWidth { get; set; }
+
+    /// <summary>
+    /// Gets or sets the remembered logical width delta of the plugin installer detail pane.
+    /// </summary>
+    public float PluginInstallerDetailWidth { get; set; }
+
+    /// <summary>
     /// Gets or sets a list of muted words.
     /// </summary>
     public List<string>? BadWords { get; set; }
