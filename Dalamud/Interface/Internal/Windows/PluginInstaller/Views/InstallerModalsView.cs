@@ -1,11 +1,10 @@
 using System.Diagnostics;
 using System.Numerics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.Internal;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -20,40 +19,40 @@ internal sealed class InstallerModalsView : IDisposable
 {
     private static readonly ModuleLog Log = ModuleLog.Create<InstallerModalsView>();
 
-    private const string ResetConfigModalTitle = "重置插件数据###InstallerDeletePluginConfigWarning";
-    private const string FeedbackModalTitle = "发送反馈###XlInstallerFeedbackModal";
+    private const string RESET_CONFIG_MODAL_TITLE = "重置插件数据###InstallerDeletePluginConfigWarning";
+    private const string FEEDBACK_MODAL_TITLE     = "发送反馈###XlInstallerFeedbackModal";
 
-    private readonly string ownerWindowName;
-    private readonly PluginInstallerBackend backend;
+    private readonly string                 ownerWindowName;
+    private readonly PluginOperationService operations;
 
     private bool disposed;
 
-    private bool resetConfigModalOpen = true;
-    private bool openResetConfigNextFrame;
-    private bool resetConfigExplainTesting;
+    private bool    resetConfigModalOpen = true;
+    private bool    openResetConfigNextFrame;
+    private bool    resetConfigExplainTesting;
     private string? resetConfigPluginKey;
-    private string resetConfigPluginName = string.Empty;
+    private string  resetConfigPluginName = string.Empty;
 
-    private bool feedbackModalOpen = true;
-    private bool openFeedbackNextFrame;
-    private bool feedbackIsTesting;
-    private bool feedbackHasUpdate;
-    private string feedbackBody = string.Empty;
-    private string feedbackContact = string.Empty;
-    private string feedbackValidationError = string.Empty;
+    private bool    feedbackModalOpen = true;
+    private bool    openFeedbackNextFrame;
+    private bool    feedbackIsTesting;
+    private bool    feedbackHasUpdate;
+    private string  feedbackBody            = string.Empty;
+    private string  feedbackContact         = string.Empty;
+    private string  feedbackValidationError = string.Empty;
     private string? feedbackPluginKey;
-    private string feedbackPluginName = string.Empty;
+    private string  feedbackPluginName = string.Empty;
     private string? feedbackMessage;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InstallerModalsView"/> class.
     /// </summary>
     /// <param name="ownerWindowName">宿主窗口 ImGui 名称，用于从游戏画面外弹出模态框时请求焦点。</param>
-    /// <param name="backend">安装器后端协调器。</param>
-    public InstallerModalsView(string ownerWindowName, PluginInstallerBackend backend)
+    /// <param name="operations">插件操作服务。</param>
+    public InstallerModalsView(string ownerWindowName, PluginOperationService operations)
     {
         this.ownerWindowName = ownerWindowName;
-        this.backend = backend;
+        this.operations      = operations ?? throw new ArgumentNullException(nameof(operations));
     }
 
     /// <summary>
@@ -65,12 +64,15 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed || string.IsNullOrWhiteSpace(message))
             return;
 
-        Service<NotificationManager>.GetNullable()?.AddNotification(new Notification
-        {
-            Content = message,
-            Title = "插件安装器",
-            Type = NotificationType.Error,
-        });
+        Service<NotificationManager>.GetNullable()?.AddNotification
+        (
+            new Notification
+            {
+                Content = message,
+                Title   = "插件安装器",
+                Type    = NotificationType.Error,
+            }
+        );
     }
 
     /// <summary>
@@ -82,12 +84,15 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed || string.IsNullOrWhiteSpace(message))
             return;
 
-        Service<NotificationManager>.GetNullable()?.AddNotification(new Notification
-        {
-            Content = message,
-            Title = "插件安装器",
-            Type = NotificationType.Success,
-        });
+        Service<NotificationManager>.GetNullable()?.AddNotification
+        (
+            new Notification
+            {
+                Content = message,
+                Title   = "插件安装器",
+                Type    = NotificationType.Success,
+            }
+        );
     }
 
     /// <summary>
@@ -101,11 +106,11 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed)
             return;
 
-        this.resetConfigPluginKey = pluginKey;
-        this.resetConfigPluginName = pluginName ?? string.Empty;
+        this.resetConfigPluginKey      = pluginKey;
+        this.resetConfigPluginName     = pluginName ?? string.Empty;
         this.resetConfigExplainTesting = explainTesting;
-        this.resetConfigModalOpen = true;
-        this.openResetConfigNextFrame = true;
+        this.resetConfigModalOpen      = true;
+        this.openResetConfigNextFrame  = true;
     }
 
     /// <summary>
@@ -116,12 +121,15 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed)
             return;
 
-        Service<NotificationManager>.GetNullable()?.AddNotification(new Notification
-        {
-            Content = "当前测试版将继续使用，直到正式版更新",
-            Title = "已退出测试通道",
-            Type = NotificationType.Warning,
-        });
+        Service<NotificationManager>.GetNullable()?.AddNotification
+        (
+            new Notification
+            {
+                Content = "当前测试版将继续使用，直到正式版更新",
+                Title   = "已退出测试通道",
+                Type    = NotificationType.Warning,
+            }
+        );
     }
 
     /// <summary>
@@ -132,24 +140,26 @@ internal sealed class InstallerModalsView : IDisposable
     /// <param name="feedbackMessage">可选的开发者反馈提示信息。</param>
     /// <param name="hasUpdate">当前是否存在可用更新。</param>
     /// <param name="isTesting">是否为测试版。</param>
-    public void ShowFeedbackModal(
-        string pluginKey,
-        string pluginName,
+    public void ShowFeedbackModal
+    (
+        string  pluginKey,
+        string  pluginName,
         string? feedbackMessage,
-        bool hasUpdate,
-        bool isTesting)
+        bool    hasUpdate,
+        bool    isTesting
+    )
     {
         if (this.disposed)
             return;
 
-        this.feedbackPluginKey = pluginKey;
-        this.feedbackPluginName = pluginName ?? string.Empty;
-        this.feedbackMessage = feedbackMessage;
-        this.feedbackHasUpdate = hasUpdate;
-        this.feedbackIsTesting = isTesting;
+        this.feedbackPluginKey       = pluginKey;
+        this.feedbackPluginName      = pluginName ?? string.Empty;
+        this.feedbackMessage         = feedbackMessage;
+        this.feedbackHasUpdate       = hasUpdate;
+        this.feedbackIsTesting       = isTesting;
         this.feedbackValidationError = string.Empty;
-        this.feedbackModalOpen = true;
-        this.openFeedbackNextFrame = true;
+        this.feedbackModalOpen       = true;
+        this.openFeedbackNextFrame   = true;
     }
 
     /// <summary>
@@ -170,11 +180,11 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.disposed)
             return;
 
-        this.disposed = true;
-        this.feedbackPluginKey = null;
-        this.feedbackMessage = null;
+        this.disposed                = true;
+        this.feedbackPluginKey       = null;
+        this.feedbackMessage         = null;
         this.feedbackValidationError = string.Empty;
-        this.resetConfigPluginKey = null;
+        this.resetConfigPluginKey    = null;
     }
 
     private void DrawResetConfigModal()
@@ -185,12 +195,12 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.openResetConfigNextFrame)
         {
             ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(ResetConfigModalTitle);
+            ImGui.OpenPopup(RESET_CONFIG_MODAL_TITLE);
             this.openResetConfigNextFrame = false;
-            this.resetConfigModalOpen = true;
+            this.resetConfigModalOpen     = true;
         }
 
-        if (ImGui.BeginPopupModal(ResetConfigModalTitle, ref this.resetConfigModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
+        if (ImGui.BeginPopupModal(RESET_CONFIG_MODAL_TITLE, ref this.resetConfigModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
             var width = 360f * InstallerTheme.Scale;
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
@@ -206,7 +216,7 @@ internal sealed class InstallerModalsView : IDisposable
                 this.resetConfigPluginKey = null;
                 ImGui.CloseCurrentPopup();
 
-                var result = this.backend.SubmitResetConfig(pluginKey);
+                var result = this.operations.SubmitResetConfig(pluginKey);
                 if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
                     this.ShowError(result.ErrorMessage);
             }
@@ -232,15 +242,15 @@ internal sealed class InstallerModalsView : IDisposable
         if (this.openFeedbackNextFrame)
         {
             ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(FeedbackModalTitle);
-            this.openFeedbackNextFrame = false;
-            this.feedbackModalOpen = true;
-            this.feedbackBody = string.Empty;
-            this.feedbackContact = Service<DalamudConfiguration>.Get().LastFeedbackContactDetails ?? string.Empty;
+            ImGui.OpenPopup(FEEDBACK_MODAL_TITLE);
+            this.openFeedbackNextFrame   = false;
+            this.feedbackModalOpen       = true;
+            this.feedbackBody            = string.Empty;
+            this.feedbackContact         = Service<DalamudConfiguration>.Get().LastFeedbackContactDetails ?? string.Empty;
             this.feedbackValidationError = string.Empty;
         }
 
-        if (ImGui.BeginPopupModal(FeedbackModalTitle, ref this.feedbackModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
+        if (ImGui.BeginPopupModal(FEEDBACK_MODAL_TITLE, ref this.feedbackModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
             var width = 440f * InstallerTheme.Scale;
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
@@ -261,6 +271,7 @@ internal sealed class InstallerModalsView : IDisposable
                 ImGuiHelpers.ScaledDummy(4f);
                 ImGui.TextUnformatted("联系方式");
                 ImGui.SetNextItemWidth(width);
+
                 using (InstallerWidgets.PushInputStyle())
                 {
                     if (ImGui.InputTextWithHint("##feedback_contact", "Discord 用户名或电子邮件", ref this.feedbackContact, 100) &&
@@ -271,13 +282,20 @@ internal sealed class InstallerModalsView : IDisposable
                 }
             }
 
-            ImGui.TextColored(InstallerTheme.Warning, "请勿填写游戏内角色名称。");
+            ImGui.TextColored(InstallerTheme.Warning,   "请勿填写游戏内角色名称。");
             ImGui.TextColored(InstallerTheme.TextMuted, "使用 Discord 用户名时，请先加入 Discord 服务器，以便开发者联系。");
+
             if (InstallerWidgets.Button("##join_discord", "加入 XIVLauncher 与 Dalamud 的 Discord 服务器", ButtonKind.Ghost, FontAwesomeIcon.ArrowUpRightFromSquare))
             {
                 try
                 {
-                    using var process = Process.Start(new ProcessStartInfo("https://goat.place/") { UseShellExecute = true });
+                    using var process = Process.Start
+                    (
+                        new ProcessStartInfo("https://goat.place/")
+                        {
+                            UseShellExecute = true
+                        }
+                    );
                 }
                 catch (Exception ex)
                 {
@@ -286,9 +304,11 @@ internal sealed class InstallerModalsView : IDisposable
             }
 
             ImGuiHelpers.ScaledDummy(4f);
-            ImGui.TextColored(
+            ImGui.TextColored
+            (
                 InstallerTheme.TextMuted,
-                "反馈会附带最近一次错误信息，其中可能有包含 Windows 用户名的本地路径。所有插件开发者都能看到反馈内容，请勿填写个人或敏感信息。");
+                "反馈会附带最近一次错误信息，其中可能有包含 Windows 用户名的本地路径。所有插件开发者都能看到反馈内容，请勿填写个人或敏感信息。"
+            );
 
             if (!string.IsNullOrEmpty(this.feedbackValidationError))
                 ImGui.TextColored(InstallerTheme.Error, this.feedbackValidationError);
@@ -302,7 +322,7 @@ internal sealed class InstallerModalsView : IDisposable
                 }
                 else
                 {
-                    this.backend.SubmitFeedback(this.feedbackPluginKey, this.feedbackIsTesting, this.feedbackBody, this.feedbackContact, true);
+                    this.operations.SubmitFeedback(this.feedbackPluginKey, this.feedbackIsTesting, this.feedbackBody, this.feedbackContact, true);
 
                     var config = Service<DalamudConfiguration>.Get();
                     config.LastFeedbackContactDetails = this.feedbackContact;
@@ -321,14 +341,14 @@ internal sealed class InstallerModalsView : IDisposable
         else if (!this.feedbackModalOpen && !this.openFeedbackNextFrame)
         {
             this.feedbackPluginKey = null;
-            this.feedbackMessage = null;
+            this.feedbackMessage   = null;
         }
     }
 
     private void CloseFeedback()
     {
-        this.feedbackPluginKey = null;
-        this.feedbackMessage = null;
+        this.feedbackPluginKey       = null;
+        this.feedbackMessage         = null;
         this.feedbackValidationError = string.Empty;
         ImGui.CloseCurrentPopup();
     }

@@ -1,8 +1,8 @@
 using System.Diagnostics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Logging.Internal;
@@ -20,24 +20,42 @@ internal sealed class PluginActions
 
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
-    private readonly PluginInstallerBackend backend;
-    private readonly DalamudConfiguration configuration;
-    private readonly InstallerModalsView modalsView;
+    private readonly PluginOperationService  operations;
+    private readonly CatalogQueryService     catalog;
+    private readonly PluginPreferenceService preferences;
+    private readonly PluginHostService       host;
+    private readonly ProfilePresetService    profiles;
+    private readonly DalamudConfiguration    configuration;
+    private readonly InstallerModalsView     modalsView;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginActions"/> class.
     /// </summary>
-    /// <param name="backend">安装器后端协调器。</param>
+    /// <param name="operations">插件操作服务。</param>
+    /// <param name="catalog">插件目录查询服务。</param>
+    /// <param name="preferences">插件偏好服务。</param>
+    /// <param name="host">宿主交互服务。</param>
+    /// <param name="profiles">合集管理服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="modalsView">弹窗视图。</param>
-    public PluginActions(
-        PluginInstallerBackend backend,
-        DalamudConfiguration configuration,
-        InstallerModalsView modalsView)
+    public PluginActions
+    (
+        PluginOperationService  operations,
+        CatalogQueryService     catalog,
+        PluginPreferenceService preferences,
+        PluginHostService       host,
+        ProfilePresetService    profiles,
+        DalamudConfiguration    configuration,
+        InstallerModalsView     modalsView
+    )
     {
-        this.backend = backend;
+        this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
+        this.catalog       = catalog     ?? throw new ArgumentNullException(nameof(catalog));
+        this.preferences   = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        this.host          = host        ?? throw new ArgumentNullException(nameof(host));
+        this.profiles      = profiles    ?? throw new ArgumentNullException(nameof(profiles));
         this.configuration = configuration;
-        this.modalsView = modalsView;
+        this.modalsView    = modalsView;
     }
 
     /// <summary>
@@ -45,19 +63,21 @@ internal sealed class PluginActions
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
-    public void DrawToggle(PluginRowDto row, bool isBusy)
+    public void DrawToggle(PluginRow row, bool isBusy)
     {
-        var enabled = row.CanToggle && !isBusy;
+        var    enabled = row.CanToggle && !isBusy;
         string tooltip;
         if (isBusy)
             tooltip = BusyTooltip;
         else if (enabled)
-            tooltip = row.IsToggleChecked ? "禁用" : "启用";
+            tooltip = row.IsToggleChecked ?
+                          "禁用" :
+                          "启用";
         else
             tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态";
 
         if (InstallerWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
-            this.Report(this.backend.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
+            this.Report(this.operations.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
     }
 
     /// <summary>
@@ -66,16 +86,20 @@ internal sealed class PluginActions
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="label">按钮文本。</param>
-    public void DrawUpdateButton(PluginRowDto row, bool isBusy, string label)
+    public void DrawUpdateButton(PluginRow row, bool isBusy, string label)
     {
-        if (InstallerWidgets.Button(
-            "##update",
-            label,
-            ButtonKind.Primary,
-            enabled: row.CanUpdate && !isBusy,
-            tooltip: isBusy ? BusyTooltip : $"更新至 {row.AvailableUpdateVersion}"))
+        if (InstallerWidgets.Button
+            (
+                "##update",
+                label,
+                ButtonKind.Primary,
+                enabled: row.CanUpdate && !isBusy,
+                tooltip: isBusy ?
+                             BusyTooltip :
+                             $"更新至 {row.AvailableUpdateVersion}"
+            ))
         {
-            this.Report(this.backend.SubmitUpdate(row.PluginKey));
+            this.Report(this.operations.SubmitUpdate(row.PluginKey));
         }
     }
 
@@ -86,59 +110,59 @@ internal sealed class PluginActions
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="label">按钮文本。</param>
     /// <param name="kind">按钮层级。</param>
-    public void DrawInstallButton(PluginRowDto row, bool isBusy, string label, ButtonKind kind)
+    public void DrawInstallButton(PluginRow row, bool isBusy, string label, ButtonKind kind)
     {
-        var tooltip = isBusy
-            ? BusyTooltip
-            : row.CanInstall
-                ? $"安装 {row.VersionText}"
-                : FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件";
+        var tooltip = isBusy           ? BusyTooltip
+                      : row.CanInstall ? $"安装 {row.VersionText}"
+                                         : FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件";
         if (InstallerWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
-            this.Report(this.backend.SubmitInstall(row.RepoUrl, row.InternalName, row.IsTesting));
+            this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, row.IsTesting));
     }
 
     /// <summary>
     /// 安装测试版。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void InstallTesting(PluginRowDto row) =>
-        this.Report(this.backend.SubmitInstall(row.RepoUrl, row.InternalName, true));
+    public void InstallTesting(PluginRow row) =>
+        this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, true));
 
     /// <summary>
     /// 更新并启用插件。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void UpdateAndEnable(PluginRowDto row) =>
-        this.Report(this.backend.SubmitUpdateAndEnable(row.PluginKey));
+    public void UpdateAndEnable(PluginRow row) =>
+        this.Report(this.operations.SubmitUpdateAndEnable(row.PluginKey));
 
     /// <summary>
     /// 停止自动加载未能成功加载的插件。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void StopAutoLoad(PluginRowDto row)
-    {
-        var result = this.backend.StopAutoLoad(row.PluginKey);
-        if (result.Success)
-            this.modalsView.ShowSuccess($"{row.DisplayName} 已不再自动加载，重新启用即可恢复");
-        else
-            this.Report(result);
-    }
+    public void StopAutoLoad(PluginRow row) =>
+        this.Report(this.operations.StopAutoLoad(row.PluginKey));
 
     /// <summary>
     /// 绘制删除图标按钮。
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
-    public void DrawDeleteIconButton(PluginRowDto row, bool isBusy)
+    public void DrawDeleteIconButton(PluginRow row, bool isBusy)
     {
-        if (InstallerWidgets.IconButton(
-            "##delete",
-            row.ScheduledForDeletion ? FontAwesomeIcon.Undo : FontAwesomeIcon.TrashAlt,
-            isBusy ? BusyTooltip : GetDeleteLabel(row),
-            row.ScheduledForDeletion ? InstallerTheme.Warning : InstallerTheme.TextMuted,
-            !isBusy))
+        if (InstallerWidgets.IconButton
+            (
+                "##delete",
+                row.ScheduledForDeletion ?
+                    FontAwesomeIcon.Undo :
+                    FontAwesomeIcon.TrashAlt,
+                isBusy ?
+                    BusyTooltip :
+                    GetDeleteLabel(row),
+                row.ScheduledForDeletion ?
+                    InstallerTheme.Warning :
+                    InstallerTheme.TextMuted,
+                !isBusy
+            ))
         {
-            this.Report(this.backend.SubmitUninstall(row.PluginKey));
+            this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
     }
 
@@ -148,35 +172,37 @@ internal sealed class PluginActions
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="detail">插件详情；列表行中为空，避免覆写详情缓存。</param>
-    public void DrawMenuItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail = null)
+    public void DrawMenuItems(PluginRow row, bool isBusy, PluginDetail? detail = null)
     {
         if (row.IsInstalled)
             this.DrawInstalledStateItems(row, isBusy, detail);
         else
             this.DrawAvailableStateItems(row, isBusy);
 
-        if (!string.IsNullOrEmpty(detail?.RepoHomeUrl) && IsHttps(detail.RepoHomeUrl) && ImGui.MenuItem("打开插件主页"))
-            OpenUrl(detail.RepoHomeUrl);
+        if (!string.IsNullOrEmpty(detail?.RepoHomeURL) && IsHttps(detail.RepoHomeURL) && ImGui.MenuItem("打开插件主页"))
+            OpenUrl(detail.RepoHomeURL);
 
         if (ImGui.MenuItem("复制插件信息"))
         {
-            var info = this.backend.BuildPluginInfoText(row.PluginKey);
+            var info = this.catalog.BuildPluginInfoText(row.PluginKey);
             if (!string.IsNullOrEmpty(info))
                 InstallerClipboard.Copy(info, "插件信息");
         }
 
         if (detail is { AcceptsFeedback: true } && !row.IsOutdated && ImGui.MenuItem("发送反馈"))
         {
-            this.modalsView.ShowFeedbackModal(
+            this.modalsView.ShowFeedbackModal
+            (
                 row.PluginKey,
                 row.DisplayName,
                 detail.FeedbackMessage,
                 row.AvailableUpdateVersion != null,
-                row.IsTesting);
+                row.IsTesting
+            );
         }
 
         if (detail == null && ImGui.MenuItem("全部标记为已查看"))
-            this.backend.MarkAllSeen();
+            this.preferences.MarkAllSeen();
 
         ImGui.Separator();
         this.DrawDataItems(row, isBusy, detail);
@@ -197,9 +223,9 @@ internal sealed class PluginActions
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="optIn">是否接收。</param>
-    private void SetTestingOptIn(PluginRowDto row, bool optIn)
+    private void SetTestingOptIn(PluginRow row, bool optIn)
     {
-        var result = this.backend.SetTestingOptIn(row.PluginKey, optIn);
+        var result = this.preferences.SetTestingOptIn(row.PluginKey, optIn);
         if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
             this.modalsView.ShowError(result.ErrorMessage);
         else if (result.ShouldWarnDowngrade)
@@ -219,27 +245,30 @@ internal sealed class PluginActions
 
     private static bool IsHttps(string url) => url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-    private static string GetDeleteLabel(PluginRowDto row)
+    private static string GetDeleteLabel(PluginRow row)
     {
         if (row.IsDev)
             return "移除本地插件";
         if (row.ScheduledForDeletion)
             return "取消计划删除";
 
-        return row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed
-            ? "删除插件"
-            : "下次重启时删除";
+        return row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed ?
+                   "删除插件" :
+                   "下次重启时删除";
     }
 
     private static void OpenUrl(string url)
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true,
-            });
+            using var process = Process.Start
+            (
+                new ProcessStartInfo
+                {
+                    FileName        = url,
+                    UseShellExecute = true,
+                }
+            );
         }
         catch (Exception ex)
         {
@@ -247,14 +276,14 @@ internal sealed class PluginActions
         }
     }
 
-    private void DrawInstalledStateItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail)
+    private void DrawInstalledStateItems(PluginRow row, bool isBusy, PluginDetail? detail)
     {
-        if (detail == null && row.IsLoaded && (row.HasMainUi || row.HasConfigUi))
+        if (detail == null && row.IsLoaded && (row.HasMainUI || row.HasConfigUI))
         {
-            if (row.HasMainUi && ImGui.MenuItem("打开主界面"))
-                this.backend.OpenPluginMainUi(row.PluginKey);
-            if (row.HasConfigUi && ImGui.MenuItem("打开设置"))
-                this.backend.OpenPluginConfigUi(row.PluginKey);
+            if (row.HasMainUI && ImGui.MenuItem("打开主界面"))
+                this.host.OpenMainUI(row.PluginKey);
+            if (row.HasConfigUI && ImGui.MenuItem("打开设置"))
+                this.host.OpenConfigUI(row.PluginKey);
             ImGui.Separator();
         }
 
@@ -268,10 +297,10 @@ internal sealed class PluginActions
             this.StopAutoLoad(row);
 
         if (ImGui.MenuItem("收藏", row.IsFavorite))
-            this.backend.SetPluginFavorite(row.PluginKey, !row.IsFavorite);
+            this.preferences.SetFavorite(row.PluginKey, !row.IsFavorite);
 
         if (ImGui.MenuItem("置顶", row.IsPinned))
-            this.backend.SetPluginPinned(row.PluginKey, !row.IsPinned);
+            this.preferences.SetPinned(row.PluginKey, !row.IsPinned);
 
         if (this.configuration.DoPluginTest && !row.IsDev)
         {
@@ -286,52 +315,71 @@ internal sealed class PluginActions
         ImGui.Separator();
     }
 
-    private void DrawAvailableStateItems(PluginRowDto row, bool isBusy)
+    private void DrawAvailableStateItems(PluginRow row, bool isBusy)
     {
-        if (this.configuration.DoPluginTest && row.HasTestingAvailable &&
+        if (this.configuration.DoPluginTest &&
+            row.HasTestingAvailable         &&
             ImGui.MenuItem("安装测试版", false, row.CanInstallTesting && !isBusy))
         {
             this.InstallTesting(row);
         }
 
-        if (ImGui.MenuItem(row.IsHidden ? "取消隐藏" : "隐藏"))
-            this.backend.SetPluginHidden(row.PluginKey, !row.IsHidden);
+        if (ImGui.MenuItem
+            (
+                row.IsHidden ?
+                    "取消隐藏" :
+                    "隐藏"
+            ))
+            this.preferences.SetHidden(row.PluginKey, !row.IsHidden);
 
         ImGui.Separator();
     }
 
-    private void DrawDataItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail)
+    private void DrawDataItems(PluginRow row, bool isBusy, PluginDetail? detail)
     {
         if (row.IsInstalled)
         {
             if (this.configuration.DevMode == true && ImGui.MenuItem("打开插件文件夹"))
-                this.backend.OpenPluginFolder(row.PluginKey, "plugin");
+                this.host.OpenFolder(row.PluginKey, PluginFolderKind.PluginDirectory);
 
             // 列表行不查询详情，无法预知配置是否存在，因此始终可点
             if (ImGui.MenuItem("打开配置文件", false, detail?.HasConfigFile ?? true))
-                this.backend.OpenPluginFolder(row.PluginKey, "configFile");
+                this.host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigFile);
 
             if (ImGui.MenuItem("打开配置文件夹", false, detail?.HasConfigDir ?? true))
-                this.backend.OpenPluginFolder(row.PluginKey, "configDir");
+                this.host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigDirectory);
 
             ImGui.Separator();
         }
 
-        if (ImGui.MenuItem(row.IsInstalled ? "重置数据并重载……" : "重置数据……"))
+        if (ImGui.MenuItem
+            (
+                row.IsInstalled ?
+                    "重置数据并重载……" :
+                    "重置数据……"
+            ))
             this.modalsView.ShowResetConfigModal(row.PluginKey, row.DisplayName, row.IsInstalled && (detail?.TestingOptIn ?? row.IsTesting));
 
         if (!row.IsInstalled)
             return;
 
         var canDelete = row.CanDelete && !isBusy;
+
         using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error, canDelete && !row.ScheduledForDeletion))
         {
-            if (ImGui.MenuItem(row.CanDelete || row.IsDev ? GetDeleteLabel(row) : "删除插件（需先禁用）", false, canDelete))
-                this.Report(this.backend.SubmitUninstall(row.PluginKey));
+            if (ImGui.MenuItem
+                (
+                    row.CanDelete || row.IsDev ?
+                        GetDeleteLabel(row) :
+                        "删除插件（需先禁用）",
+                    false,
+                    canDelete
+                ))
+                this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
     }
 
-    private void DrawProfileMenu(PluginDetailDto detail)
+    private void DrawProfileMenu(PluginDetail detail)
     {
         using var menu = ImRaii.Menu("插件合集");
         if (!menu)
@@ -345,14 +393,14 @@ internal sealed class PluginActions
 
         foreach (var profile in detail.Profiles)
         {
-            using var id = ImRaii.PushId(profile.ProfileGuid.ToString("N"));
-            var inProfile = profile.IsPluginEnabledInProfile;
+            using var id        = ImRaii.PushId(profile.ProfileGUID.ToString("N"));
+            var       inProfile = profile.IsPluginEnabledInProfile;
             if (ImGui.Checkbox(profile.ProfileName, ref inProfile))
-                this.backend.TogglePluginInProfile(detail.Summary.PluginKey, profile.ProfileGuid, inProfile);
+                this.Report(this.profiles.TogglePluginMembership(detail.Summary.PluginKey, profile.ProfileGUID, inProfile));
         }
 
         ImGui.Separator();
         if (ImGui.MenuItem("从所有合集中移除"))
-            this.backend.RemovePluginFromAllCustomProfiles(detail.Summary.PluginKey);
+            this.Report(this.profiles.RemovePluginFromAllProfiles(detail.Summary.PluginKey));
     }
 }

@@ -1,35 +1,10 @@
 using System.Collections.Generic;
-
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
-
-/// <summary>
-/// 标识插件来源（仓库地址与内部名称）的组合键。
-/// </summary>
-/// <param name="RepoUrl">仓库地址。</param>
-/// <param name="InternalName">插件内部名称。</param>
-internal readonly record struct PluginSourceKey(string RepoUrl, string InternalName)
-{
-    /// <summary>
-    /// 忽略 <see cref="RepoUrl"/> 大小写、<see cref="InternalName"/> 区分大小写的比较器。
-    /// </summary>
-    public static IEqualityComparer<PluginSourceKey> Comparer { get; } = new SourceKeyComparer();
-
-    private sealed class SourceKeyComparer : IEqualityComparer<PluginSourceKey>
-    {
-        public bool Equals(PluginSourceKey x, PluginSourceKey y) =>
-            StringComparer.OrdinalIgnoreCase.Equals(x.RepoUrl, y.RepoUrl) &&
-            StringComparer.Ordinal.Equals(x.InternalName, y.InternalName);
-
-        public int GetHashCode(PluginSourceKey obj) =>
-            HashCode.Combine(
-                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.RepoUrl ?? string.Empty),
-                StringComparer.Ordinal.GetHashCode(obj.InternalName ?? string.Empty));
-    }
-}
 
 /// <summary>
 /// 集中封装单份插件目录数据及其关联索引（构建完成后只读使用）。
@@ -41,16 +16,16 @@ internal sealed class PluginCatalog
     /// </summary>
     public static PluginCatalog Empty { get; } = new()
     {
-        Installed = [],
-        Available = [],
-        Updatable = [],
-        Repos = [],
-        InstalledByKey = new Dictionary<string, LocalPlugin>(StringComparer.Ordinal),
-        AvailableByKey = new Dictionary<string, RemotePluginManifest>(StringComparer.Ordinal),
+        Installed         = [],
+        Available         = [],
+        Updatable         = [],
+        Repos             = [],
+        InstalledByKey    = new Dictionary<string, LocalPlugin>(StringComparer.Ordinal),
+        AvailableByKey    = new Dictionary<string, RemotePluginManifest>(StringComparer.Ordinal),
         InstalledBySource = new Dictionary<PluginSourceKey, LocalPlugin>(PluginSourceKey.Comparer),
         AvailableBySource = new Dictionary<PluginSourceKey, RemotePluginManifest>(PluginSourceKey.Comparer),
-        UpdatesByPlugin = new Dictionary<LocalPlugin, AvailablePluginUpdate>(),
-        RepoByUrl = new Dictionary<string, PluginRepository>(StringComparer.OrdinalIgnoreCase),
+        UpdatesByPlugin   = new Dictionary<LocalPlugin, AvailablePluginUpdate>(),
+        RepoByURL         = new Dictionary<string, PluginRepository>(StringComparer.OrdinalIgnoreCase)
     };
 
     public required IReadOnlyList<LocalPlugin> Installed { get; init; }
@@ -71,7 +46,7 @@ internal sealed class PluginCatalog
 
     public required IReadOnlyDictionary<LocalPlugin, AvailablePluginUpdate> UpdatesByPlugin { get; init; }
 
-    public required IReadOnlyDictionary<string, PluginRepository> RepoByUrl { get; init; }
+    public required IReadOnlyDictionary<string, PluginRepository> RepoByURL { get; init; }
 
     /// <summary>
     /// 判断已安装插件是否处于不受支持状态。
@@ -90,50 +65,50 @@ internal sealed class PluginCatalog
     {
         ArgumentNullException.ThrowIfNull(pm);
 
-        List<LocalPlugin> installed;
-        List<RemotePluginManifest> available;
+        List<LocalPlugin>           installed;
+        List<RemotePluginManifest>  available;
         List<AvailablePluginUpdate> updatable;
-        List<PluginRepository> repos;
+        List<PluginRepository>      repos;
 
         using (pm.GetSyncScope())
         {
             installed = [.. pm.InstalledPlugins];
             available = [.. pm.AvailablePlugins];
             updatable = [.. pm.UpdatablePlugins];
-            repos = [.. pm.Repos];
+            repos     = [.. pm.Repos];
         }
 
-        var installedByKey = new Dictionary<string, LocalPlugin>(installed.Count, StringComparer.Ordinal);
-        var availableByKey = new Dictionary<string, RemotePluginManifest>(available.Count, StringComparer.Ordinal);
+        var installedByKey    = new Dictionary<string, LocalPlugin>(installed.Count, StringComparer.Ordinal);
+        var availableByKey    = new Dictionary<string, RemotePluginManifest>(available.Count, StringComparer.Ordinal);
         var installedBySource = new Dictionary<PluginSourceKey, LocalPlugin>(installed.Count, PluginSourceKey.Comparer);
         var availableBySource = new Dictionary<PluginSourceKey, RemotePluginManifest>(available.Count, PluginSourceKey.Comparer);
-        var updatesByPlugin = new Dictionary<LocalPlugin, AvailablePluginUpdate>(updatable.Count);
-        var repoByUrl = new Dictionary<string, PluginRepository>(repos.Count, StringComparer.OrdinalIgnoreCase);
+        var updatesByPlugin   = new Dictionary<LocalPlugin, AvailablePluginUpdate>(updatable.Count);
+        var repoByURL         = new Dictionary<string, PluginRepository>(repos.Count, StringComparer.OrdinalIgnoreCase);
 
         foreach (var repo in repos)
         {
-            repoByUrl.TryAdd(repo.PluginMasterUrl, repo);
+            repoByURL.TryAdd(repo.PluginMasterUrl, repo);
         }
 
         foreach (var manifest in available)
         {
-            var source = manifest.SourceRepo.PluginMasterUrl;
+            var source    = manifest.SourceRepo.PluginMasterUrl;
             var sourceKey = new PluginSourceKey(source, manifest.InternalName);
             var remoteKey = PluginOperationKeys.GetRemotePluginKey(source, manifest.InternalName);
-            var isCurrentApi = manifest.DalamudApiLevel == PluginManager.DalamudApiLevel ||
+            var isCurrentAPI = manifest.DalamudApiLevel        == PluginManager.DalamudApiLevel ||
                                manifest.TestingDalamudApiLevel == PluginManager.DalamudApiLevel;
 
             if (!availableBySource.TryGetValue(sourceKey, out var existingBySource) ||
-                (isCurrentApi &&
-                 existingBySource.DalamudApiLevel != PluginManager.DalamudApiLevel &&
+                (isCurrentAPI                                                             &&
+                 existingBySource.DalamudApiLevel        != PluginManager.DalamudApiLevel &&
                  existingBySource.TestingDalamudApiLevel != PluginManager.DalamudApiLevel))
             {
                 availableBySource[sourceKey] = manifest;
             }
 
             if (!availableByKey.TryGetValue(remoteKey, out var existingByKey) ||
-                (isCurrentApi &&
-                 existingByKey.DalamudApiLevel != PluginManager.DalamudApiLevel &&
+                (isCurrentAPI                                                          &&
+                 existingByKey.DalamudApiLevel        != PluginManager.DalamudApiLevel &&
                  existingByKey.TestingDalamudApiLevel != PluginManager.DalamudApiLevel))
             {
                 availableByKey[remoteKey] = manifest;
@@ -154,16 +129,16 @@ internal sealed class PluginCatalog
 
         return new PluginCatalog
         {
-            Installed = installed,
-            Available = available,
-            Updatable = updatable,
-            Repos = repos,
-            InstalledByKey = installedByKey,
-            AvailableByKey = availableByKey,
+            Installed         = installed,
+            Available         = available,
+            Updatable         = updatable,
+            Repos             = repos,
+            InstalledByKey    = installedByKey,
+            AvailableByKey    = availableByKey,
             InstalledBySource = installedBySource,
             AvailableBySource = availableBySource,
-            UpdatesByPlugin = updatesByPlugin,
-            RepoByUrl = repoByUrl,
+            UpdatesByPlugin   = updatesByPlugin,
+            RepoByURL         = repoByURL
         };
     }
 
@@ -172,13 +147,10 @@ internal sealed class PluginCatalog
     /// </summary>
     /// <param name="plugin">本地插件实例。</param>
     /// <returns>对应的远程清单。</returns>
-    public RemotePluginManifest? FindAvailableManifest(LocalPlugin plugin)
-    {
-        if (plugin.IsDev)
-            return null;
-
-        return this.AvailableBySource.GetValueOrDefault(new PluginSourceKey(plugin.Manifest.InstalledFromUrl, plugin.InternalName));
-    }
+    public RemotePluginManifest? FindAvailableManifest(LocalPlugin plugin) =>
+        plugin.IsDev ?
+            null :
+            this.AvailableBySource.GetValueOrDefault(new PluginSourceKey(plugin.Manifest.InstalledFromUrl, plugin.InternalName));
 
     /// <summary>
     /// 按插件键查找用于发送反馈的远程清单。
@@ -190,10 +162,9 @@ internal sealed class PluginCatalog
         if (string.IsNullOrEmpty(pluginKey))
             return null;
 
-        if (this.InstalledByKey.TryGetValue(pluginKey, out var installed))
-            return this.FindAvailableManifest(installed);
-
-        return this.AvailableByKey.GetValueOrDefault(pluginKey);
+        return this.InstalledByKey.TryGetValue(pluginKey, out var installed) ?
+                   this.FindAvailableManifest(installed) :
+                   this.AvailableByKey.GetValueOrDefault(pluginKey);
     }
 
     /// <summary>
@@ -209,23 +180,22 @@ internal sealed class PluginCatalog
         if (this.InstalledByKey.TryGetValue(pluginKey, out var installed))
             return installed.InternalName;
 
-        if (this.AvailableByKey.TryGetValue(pluginKey, out var remote))
-            return remote.InternalName;
-
-        return null;
+        return this.AvailableByKey.TryGetValue(pluginKey, out var remote) ?
+                   remote.InternalName :
+                   null;
     }
 
     /// <summary>
     /// 判断指定仓库当前是否正在刷新。
     /// </summary>
-    /// <param name="repoUrl">仓库地址。</param>
+    /// <param name="repoURL">仓库地址。</param>
     /// <returns>正在刷新时返回 <see langword="true"/>。</returns>
-    public bool IsRepoRefreshing(string repoUrl)
+    public bool IsRepoRefreshing(string repoURL)
     {
-        if (string.IsNullOrEmpty(repoUrl))
+        if (string.IsNullOrEmpty(repoURL))
             return false;
 
-        return this.RepoByUrl.TryGetValue(repoUrl, out var repo) &&
+        return this.RepoByURL.TryGetValue(repoURL, out var repo) &&
                repo.State == PluginRepositoryState.InProgress;
     }
 
@@ -242,17 +212,25 @@ internal sealed class PluginCatalog
             return currentSelectedKey;
         }
 
-        var payload = currentSelectedKey.AsSpan("remote:".Length);
+        var payload      = currentSelectedKey.AsSpan("remote:".Length);
         var separatorIdx = payload.IndexOf('|');
         if (separatorIdx <= 0 || separatorIdx >= payload.Length - 1)
             return currentSelectedKey;
 
-        var repoUrl = payload[..separatorIdx].ToString();
+        var repoURL      = payload[..separatorIdx].ToString();
         var internalName = payload[(separatorIdx + 1)..].ToString();
 
-        if (this.InstalledBySource.TryGetValue(new PluginSourceKey(repoUrl, internalName), out var installed))
-            return PluginOperationKeys.GetInstalledPluginKey(installed.EffectiveWorkingPluginId);
-
-        return currentSelectedKey;
+        return this.InstalledBySource.TryGetValue(new PluginSourceKey(repoURL, internalName), out var installed) ?
+                   PluginOperationKeys.GetInstalledPluginKey(installed.EffectiveWorkingPluginId) :
+                   currentSelectedKey;
     }
+
+    #region 常量
+
+    /// <summary>
+    /// 开发版插件在仓库分组中的固定键名。
+    /// </summary>
+    public const string DEV_PLUGIN_REPO_KEY = "开发版插件";
+
+    #endregion
 }
