@@ -2,8 +2,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Dalamud.Configuration.Internal;
+using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
+using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
 
 namespace Dalamud.Plugin.Internal.Profiles;
 
@@ -20,7 +22,7 @@ internal sealed class PluginFolder
     /// </summary>
     /// <param name="manager">所属管理器。</param>
     /// <param name="model">持久化模型。</param>
-    public PluginFolder(ProfileManager manager, PluginFolderModel model)
+    public PluginFolder(ProfileManager manager, PluginFolderData model)
     {
         this.manager = manager;
         this.Model   = model;
@@ -29,7 +31,7 @@ internal sealed class PluginFolder
     /// <summary>
     /// Gets 文件夹唯一标识。
     /// </summary>
-    public Guid Guid => this.Model.Guid;
+    public Guid GUID => this.Model.GUID;
 
     /// <summary>
     /// Gets or sets 文件夹名称。
@@ -54,7 +56,7 @@ internal sealed class PluginFolder
     /// <summary>
     /// Gets 底层持久化模型。
     /// </summary>
-    public PluginFolderModel Model { get; }
+    public PluginFolderData Model { get; }
 
     /// <summary>
     /// 获取文件夹内所有条目的只读快照。
@@ -63,52 +65,52 @@ internal sealed class PluginFolder
     public IReadOnlyList<Entry> GetEntriesSnapshot()
     {
         using (this.folderLock.EnterScope())
-            return [.. this.Model.Plugins.Select(x => new Entry(x.WorkingPluginId, x.InternalName, x.RepoUrl))];
+            return [.. this.Model.Plugins.Select(x => new Entry(x.WorkingPluginID, x.InternalName, x.RepoURL))];
     }
 
     /// <summary>
     /// 判断文件夹是否包含指定插件。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">可选插件内部名称。</param>
-    /// <param name="installedIds">当前已安装插件 ID 集合。</param>
+    /// <param name="installedIDs">当前已安装插件 ID 集合。</param>
     /// <returns>是否包含该插件。</returns>
-    public bool ContainsPlugin(Guid workingPluginId, string? internalName = null, IReadOnlySet<Guid>? installedIds = null)
+    public bool ContainsPlugin(Guid workingPluginID, string? internalName = null, IReadOnlySet<Guid>? installedIDs = null)
     {
         using (this.folderLock.EnterScope())
         {
-            if (workingPluginId != Guid.Empty && this.Model.Plugins.Any(x => x.WorkingPluginId == workingPluginId))
+            if (workingPluginID != Guid.Empty && this.Model.Plugins.Any(x => x.WorkingPluginID == workingPluginID))
                 return true;
 
-            return !internalName.IsNullOrEmpty() && this.Model.Plugins.Any(x => IsStaleMatch(x, internalName, installedIds));
+            return !internalName.IsNullOrEmpty() && this.Model.Plugins.Any(x => IsStaleMatch(x, internalName, installedIDs));
         }
     }
 
     /// <summary>
     /// 向文件夹添加或更新一个插件条目。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
-    /// <param name="repoUrl">可选来源仓库地址。</param>
-    /// <param name="installedIds">当前已安装插件 ID 集合。</param>
+    /// <param name="repoURL">可选来源仓库地址。</param>
+    /// <param name="installedIDs">当前已安装插件 ID 集合。</param>
     /// <returns>是否发生了变更。</returns>
     public bool AddOrUpdatePlugin
     (
-        Guid                workingPluginId,
+        Guid                workingPluginID,
         string              internalName,
-        string?             repoUrl      = null,
-        IReadOnlySet<Guid>? installedIds = null
+        string?             repoURL      = null,
+        IReadOnlySet<Guid>? installedIDs = null
     )
     {
-        if (workingPluginId == Guid.Empty && internalName.IsNullOrEmpty())
+        if (workingPluginID == Guid.Empty && internalName.IsNullOrEmpty())
             return false;
 
         var changed = false;
 
         using (this.folderLock.EnterScope())
         {
-            var existing = workingPluginId != Guid.Empty ?
-                               this.Model.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId) :
+            var existing = workingPluginID != Guid.Empty ?
+                               this.Model.Plugins.FirstOrDefault(x => x.WorkingPluginID == workingPluginID) :
                                null;
 
             if (existing != null)
@@ -119,27 +121,27 @@ internal sealed class PluginFolder
                     changed               = true;
                 }
 
-                if (!string.IsNullOrWhiteSpace(repoUrl) && existing.RepoUrl != repoUrl)
+                if (!string.IsNullOrWhiteSpace(repoURL) && existing.RepoURL != repoURL)
                 {
-                    existing.RepoUrl = repoUrl;
+                    existing.RepoURL = repoURL;
                     changed          = true;
                 }
 
                 if (!internalName.IsNullOrEmpty() &&
-                    this.Model.Plugins.RemoveAll(x => !ReferenceEquals(x, existing) && IsStaleMatch(x, internalName, installedIds)) > 0)
+                    this.Model.Plugins.RemoveAll(x => !ReferenceEquals(x, existing) && IsStaleMatch(x, internalName, installedIDs)) > 0)
                     changed = true;
             }
             else if (!internalName.IsNullOrEmpty())
             {
-                var staleMatches = this.Model.Plugins.Where(x => IsStaleMatch(x, internalName, installedIds)).ToList();
+                var staleMatches = this.Model.Plugins.Where(x => IsStaleMatch(x, internalName, installedIDs)).ToList();
 
                 if (staleMatches.Count > 0)
                 {
                     var target = staleMatches[0];
-                    target.WorkingPluginId = workingPluginId;
+                    target.WorkingPluginID = workingPluginID;
                     target.InternalName    = internalName;
-                    if (!string.IsNullOrWhiteSpace(repoUrl))
-                        target.RepoUrl = repoUrl;
+                    if (!string.IsNullOrWhiteSpace(repoURL))
+                        target.RepoURL = repoURL;
 
                     for (var i = 1; i < staleMatches.Count; i++)
                         this.Model.Plugins.Remove(staleMatches[i]);
@@ -148,13 +150,13 @@ internal sealed class PluginFolder
                 {
                     this.Model.Plugins.Add
                     (
-                        new PluginFolderEntryModel
+                        new PluginFolderEntry
                         {
-                            WorkingPluginId = workingPluginId,
+                            WorkingPluginID = workingPluginID,
                             InternalName    = internalName,
-                            RepoUrl = string.IsNullOrWhiteSpace(repoUrl) ?
+                            RepoURL = string.IsNullOrWhiteSpace(repoURL) ?
                                           null :
-                                          repoUrl
+                                          repoURL
                         }
                     );
                 }
@@ -165,13 +167,13 @@ internal sealed class PluginFolder
             {
                 this.Model.Plugins.Add
                 (
-                    new PluginFolderEntryModel
+                    new PluginFolderEntry
                     {
-                        WorkingPluginId = workingPluginId,
+                        WorkingPluginID = workingPluginID,
                         InternalName    = internalName,
-                        RepoUrl = string.IsNullOrWhiteSpace(repoUrl) ?
+                        RepoURL = string.IsNullOrWhiteSpace(repoURL) ?
                                       null :
-                                      repoUrl
+                                      repoURL
                     }
                 );
                 changed = true;
@@ -190,21 +192,21 @@ internal sealed class PluginFolder
     /// <summary>
     /// 从文件夹中移除指定插件。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">可选插件内部名称。</param>
-    /// <param name="installedIds">当前已安装插件 ID 集合。</param>
+    /// <param name="installedIDs">当前已安装插件 ID 集合。</param>
     /// <returns>是否移除了条目。</returns>
-    public bool RemovePlugin(Guid workingPluginId, string? internalName = null, IReadOnlySet<Guid>? installedIds = null)
+    public bool RemovePlugin(Guid workingPluginID, string? internalName = null, IReadOnlySet<Guid>? installedIDs = null)
     {
         var removed = 0;
 
         using (this.folderLock.EnterScope())
         {
-            if (workingPluginId != Guid.Empty)
-                removed = this.Model.Plugins.RemoveAll(x => x.WorkingPluginId == workingPluginId);
+            if (workingPluginID != Guid.Empty)
+                removed = this.Model.Plugins.RemoveAll(x => x.WorkingPluginID == workingPluginID);
 
             if (removed == 0 && !internalName.IsNullOrEmpty())
-                removed = this.Model.Plugins.RemoveAll(x => IsStaleMatch(x, internalName, installedIds));
+                removed = this.Model.Plugins.RemoveAll(x => IsStaleMatch(x, internalName, installedIDs));
         }
 
         if (removed == 0)
@@ -219,25 +221,25 @@ internal sealed class PluginFolder
     /// 将空 GUID 的条目按内部名迁移为真实工作 ID 并去重。
     /// </summary>
     /// <param name="internalName">插件内部名称。</param>
-    /// <param name="newGuid">新的插件工作 ID。</param>
+    /// <param name="newGUID">新的插件工作 ID。</param>
     /// <returns>是否发生了迁移。</returns>
-    public bool MigrateEmptyGuid(string internalName, Guid newGuid)
+    public bool MigrateEmptyGUID(string internalName, Guid newGUID)
     {
-        if (internalName.IsNullOrEmpty() || newGuid == Guid.Empty)
+        if (internalName.IsNullOrEmpty() || newGUID == Guid.Empty)
             return false;
 
         using (this.folderLock.EnterScope())
         {
             var emptyMatches = this.Model.Plugins
                                    .Where
-                                   (x => x.WorkingPluginId == Guid.Empty &&
+                                   (x => x.WorkingPluginID == Guid.Empty &&
                                          string.Equals(x.InternalName, internalName, StringComparison.OrdinalIgnoreCase)
                                    )
                                    .ToList();
             if (emptyMatches.Count == 0)
                 return false;
 
-            var hasExact = this.Model.Plugins.Any(x => x.WorkingPluginId == newGuid);
+            var hasExact = this.Model.Plugins.Any(x => x.WorkingPluginID == newGUID);
 
             if (hasExact)
             {
@@ -246,7 +248,7 @@ internal sealed class PluginFolder
             }
             else
             {
-                emptyMatches[0].WorkingPluginId = newGuid;
+                emptyMatches[0].WorkingPluginID = newGUID;
                 for (var i = 1; i < emptyMatches.Count; i++)
                     this.Model.Plugins.Remove(emptyMatches[i]);
             }
@@ -260,12 +262,12 @@ internal sealed class PluginFolder
     /// <summary>
     /// 将此文件夹导出为 DP2 分享码。
     /// </summary>
-    /// <param name="installedById">已安装插件 ID 查找表。</param>
+    /// <param name="installedByID">已安装插件 ID 查找表。</param>
     /// <param name="installedByInternalName">已安装插件内部名查找表。</param>
     /// <returns>DP2 分享码字符串。</returns>
     public string ExportShareCode
     (
-        IReadOnlyDictionary<Guid, LocalPlugin>?         installedById           = null,
+        IReadOnlyDictionary<Guid, LocalPlugin>?         installedByID           = null,
         IReadOnlyDictionary<string, List<LocalPlugin>>? installedByInternalName = null
     )
     {
@@ -275,25 +277,25 @@ internal sealed class PluginFolder
         foreach (var entry in entries)
         {
             LocalPlugin? resolved = null;
-            if (installedById != null && installedByInternalName != null)
-                resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByInternalName);
+            if (installedByID != null && installedByInternalName != null)
+                resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, installedByID, installedByInternalName);
 
             var internalName = resolved?.Manifest.InternalName ?? entry.InternalName;
             if (string.IsNullOrWhiteSpace(internalName))
                 continue;
 
-            var repoUrl = resolved is { IsDev: false } ?
+            var repoURL = resolved is { IsDev: false } ?
                               resolved.Manifest.InstalledFromUrl :
-                              entry.RepoUrl;
+                              entry.RepoURL;
 
             list.Add
             (
                 new PluginShareBundle.BundleEntry
                 {
                     InternalName = internalName,
-                    RepoUrl = string.IsNullOrWhiteSpace(repoUrl) ?
+                    RepoURL = string.IsNullOrWhiteSpace(repoURL) ?
                                   null :
-                                  repoUrl
+                                  repoURL
                 }
             );
         }
@@ -302,28 +304,28 @@ internal sealed class PluginFolder
     }
 
     /// <inheritdoc/>
-    public override string ToString() => $"{this.Guid} ({this.Name})";
+    public override string ToString() => $"{this.GUID} ({this.Name})";
 
     private static bool IsStaleMatch
     (
-        PluginFolderEntryModel entry,
-        string                 internalName,
-        IReadOnlySet<Guid>?    installedIds
+        PluginFolderEntry   entry,
+        string              internalName,
+        IReadOnlySet<Guid>? installedIDs
     ) =>
         string.Equals(entry.InternalName, internalName, StringComparison.OrdinalIgnoreCase) &&
-        (entry.WorkingPluginId == Guid.Empty ||
-         (installedIds != null && !installedIds.Contains(entry.WorkingPluginId)));
+        (entry.WorkingPluginID == Guid.Empty ||
+         (installedIDs != null && !installedIDs.Contains(entry.WorkingPluginID)));
 
     /// <summary>
     /// 文件夹内单个插件条目的只读快照。
     /// </summary>
-    /// <param name="WorkingPluginId">插件工作 ID。</param>
+    /// <param name="WorkingPluginID">插件工作 ID。</param>
     /// <param name="InternalName">插件内部名称。</param>
-    /// <param name="RepoUrl">可选推荐仓库地址。</param>
+    /// <param name="RepoURL">可选推荐仓库地址。</param>
     internal readonly record struct Entry
     (
-        Guid    WorkingPluginId,
+        Guid    WorkingPluginID,
         string  InternalName,
-        string? RepoUrl
+        string? RepoURL
     );
 }

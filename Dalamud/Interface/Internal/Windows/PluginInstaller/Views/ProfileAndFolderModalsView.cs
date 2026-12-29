@@ -15,9 +15,9 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class ProfileAndFolderModalsView
 {
-    private readonly string               ownerWindowName;
-    private readonly ProfilePresetService profiles;
-    private readonly Action<string>       showError;
+    private readonly string         ownerWindowName;
+    private readonly ProfileService profiles;
+    private readonly Action<string> showError;
 
     // 通用文本输入弹窗状态
     private bool            textPromptOpen;
@@ -55,7 +55,7 @@ internal sealed class ProfileAndFolderModalsView
     /// <param name="ownerWindowName">宿主窗口名称。</param>
     /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="showError">错误提示回调。</param>
-    public ProfileAndFolderModalsView(string ownerWindowName, ProfilePresetService profiles, Action<string> showError)
+    public ProfileAndFolderModalsView(string ownerWindowName, ProfileService profiles, Action<string> showError)
     {
         this.ownerWindowName = ownerWindowName;
         this.profiles        = profiles ?? throw new ArgumentNullException(nameof(profiles));
@@ -161,7 +161,7 @@ internal sealed class ProfileAndFolderModalsView
             switch (item.Candidates.Count)
             {
                 case 0:
-                    ImGui.TextColored(InstallerTheme.TextMuted, $"{item.InternalName}（未在已启用仓库中找到）");
+                    ImGui.TextColored(InstallerTheme.TextMuted, $"{item.InternalName}（暂无可用来源）");
                     continue;
 
                 case 1:
@@ -184,13 +184,13 @@ internal sealed class ProfileAndFolderModalsView
             ImGui.SetNextItemWidth(MathF.Max(140f * scale, ImGui.GetContentRegionAvail().X));
             using var padding = InstallerWidgets.PushInputStyle();
             using var colors  = InstallerWidgets.PushInputColors();
-            using var combo   = ImRaii.Combo("##src", $"{current.RepoDisplayName} ({current.Version})");
+            using var combo   = ImRaii.Combo("##src", $"{current.RepoDisplayName} · {current.Version}");
             if (!combo)
                 continue;
 
             foreach (var candidate in item.Candidates)
             {
-                if (ImGui.Selectable($"{candidate.RepoDisplayName} ({candidate.Version})", candidate.PluginKey == current.PluginKey))
+                if (ImGui.Selectable($"{candidate.RepoDisplayName} · {candidate.Version}", candidate.PluginKey == current.PluginKey))
                     selections[item.InternalName] = candidate.PluginKey;
             }
         }
@@ -277,7 +277,7 @@ internal sealed class ProfileAndFolderModalsView
             using (InstallerWidgets.PushInputStyle())
             using (InstallerWidgets.PushInputColors())
             {
-                if (ImGui.InputTextWithHint("##share_code", "粘贴分享码（DP2 / DP1）", ref this.importShareCode, 32768))
+                if (ImGui.InputTextWithHint("##share_code", "粘贴分享码", ref this.importShareCode, 32768))
                     codeDirty = true;
             }
 
@@ -306,11 +306,13 @@ internal sealed class ProfileAndFolderModalsView
                     ImGui.InputTextWithHint("##folder_name", "文件夹名称", ref this.importFolderName, 128);
 
                 ImGuiHelpers.ScaledDummy(4f);
-                ImGui.TextColored
-                (
-                    InstallerTheme.TextSecondary,
-                    $"共{preview.TotalCount}个插件 · 已安装{preview.InstalledCount} · 缺失{preview.MissingPlugins.Count}"
-                );
+                var summaryText = (preview.InstalledCount, preview.MissingPlugins.Count) switch
+                {
+                    (_, 0) => $"共{preview.TotalCount}个插件，均已安装。",
+                    (0, _) => $"共{preview.TotalCount}个插件，均未安装。",
+                    _      => $"共{preview.TotalCount}个插件，已安装{preview.InstalledCount}个，缺失{preview.MissingPlugins.Count}个。"
+                };
+                ImGui.TextColored(InstallerTheme.TextSecondary, summaryText);
 
                 if (preview.MissingPlugins.Count > 0)
                 {
@@ -324,7 +326,7 @@ internal sealed class ProfileAndFolderModalsView
 
             var canImport = this.importPreview != null;
 
-            if (InstallerWidgets.ModalFooter("导入文件夹", ButtonKind.Primary, out var cancelled, canImport))
+            if (InstallerWidgets.ModalFooter("导入", ButtonKind.Primary, out var cancelled, canImport))
             {
                 var result = this.profiles.ConfirmImportShareCode
                 (
@@ -366,15 +368,21 @@ internal sealed class ProfileAndFolderModalsView
         if (ImGui.BeginPopupModal(MISSING_MODAL_TITLE, ref this.missingModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
             var width = 420f * InstallerTheme.Scale;
-            ImGui.TextUnformatted($"{this.missingFolderName} · {this.missingPlugins.Count}个缺失插件");
-            ImGuiHelpers.ScaledDummy(4f);
 
             if (this.missingPlugins.Count > 0)
+            {
+                ImGui.TextUnformatted($"{this.missingFolderName} · 缺失{this.missingPlugins.Count}个插件");
+                ImGuiHelpers.ScaledDummy(4f);
                 DrawMissingPluginsList(this.missingPlugins, this.missingSelectedSources, width);
+            }
+            else
+            {
+                ImGui.TextColored(InstallerTheme.TextSecondary, "该文件夹没有缺失的插件。");
+            }
 
             var hasInstallable = this.missingPlugins.Any(m => m.Candidates.Count > 0);
 
-            if (InstallerWidgets.ModalFooter("安装全部", ButtonKind.Primary, out var cancelled, hasInstallable))
+            if (InstallerWidgets.ModalFooter("全部安装", ButtonKind.Primary, out var cancelled, hasInstallable))
             {
                 var result = this.profiles.InstallFolderMissingPlugins(this.missingFolderGUID, this.missingSelectedSources);
                 this.missingModalOpen = false;
@@ -476,7 +484,7 @@ internal sealed class ProfileAndFolderModalsView
         var actionsW = (btnSize * rightBtns) + ((rightBtns - 1) * 4f * scale);
         var labelW   = MathF.Max(80f * scale, width - actionsW - (8f * scale));
 
-        var display = $"{profile.Name}  ({profile.EnabledPluginCount})";
+        var display = $"{profile.Name}（{profile.EnabledPluginCount}）";
 
         using (ImRaii.Disabled(isBusy))
         {
@@ -557,7 +565,7 @@ internal sealed class ProfileAndFolderModalsView
         if (!combo)
             return;
 
-        if (ImGui.Selectable("解除绑定"))
+        if (ImGui.Selectable("不自动切换"))
             this.Report(this.profiles.UnbindCharacter(binding.ContentID));
 
         foreach (var profile in profileList)
@@ -616,7 +624,7 @@ internal sealed class ProfileAndFolderModalsView
     private const string TEXT_PROMPT_MODAL_ID        = "###InstallerTextPrompt";
     private const string IMPORT_MODAL_TITLE          = "导入分享码###InstallerImportShareCode";
     private const string MISSING_MODAL_TITLE         = "安装缺失插件###InstallerFolderMissingPlugins";
-    private const string MANAGE_PROFILES_MODAL_TITLE = "管理插件方案###InstallerManageProfiles";
+    private const string MANAGE_PROFILES_MODAL_TITLE = "管理方案###InstallerManageProfiles";
 
     #endregion
 }

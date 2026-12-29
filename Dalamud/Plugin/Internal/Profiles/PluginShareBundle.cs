@@ -52,9 +52,9 @@ internal sealed class PluginShareBundle
                 new BundleEntry
                 {
                     InternalName = trimmedName,
-                    RepoUrl = string.IsNullOrWhiteSpace(entry.RepoUrl) ?
+                    RepoURL = string.IsNullOrWhiteSpace(entry.RepoURL) ?
                                   null :
-                                  entry.RepoUrl.Trim()
+                                  entry.RepoURL.Trim()
                 }
             );
         }
@@ -145,9 +145,9 @@ internal sealed class PluginShareBundle
                 new BundleEntry
                 {
                     InternalName = name,
-                    RepoUrl = string.IsNullOrWhiteSpace(entry.RepoUrl) ?
+                    RepoURL = string.IsNullOrWhiteSpace(entry.RepoURL) ?
                                   null :
-                                  entry.RepoUrl.Trim()
+                                  entry.RepoURL.Trim()
                 }
             );
         }
@@ -174,7 +174,7 @@ internal sealed class PluginShareBundle
         /// Gets or sets 可选的推荐来源仓库地址。
         /// </summary>
         [JsonProperty("r", NullValueHandling = NullValueHandling.Ignore)]
-        public string? RepoUrl { get; set; }
+        public string? RepoURL { get; set; }
     }
 
     private sealed class LegacyBundleV1

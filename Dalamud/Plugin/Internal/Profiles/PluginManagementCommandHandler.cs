@@ -53,7 +53,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_SWITCH_PROFILE,
             new CommandInfo(this.OnSwitchProfile)
             {
-                HelpMessage = "切换插件方案。用法：/xlprofile \"方案名\"（留空切回默认方案）",
+                HelpMessage = "切换插件方案。用法：/xlprofile \"方案名\"（留空则切回默认方案）。",
                 ShowInHelp  = true
             }
         );
@@ -63,7 +63,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_ENABLE_FOLDER,
             new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Enable))
             {
-                HelpMessage = "启用指定文件夹中的全部插件。用法：/xlenablefolder \"文件夹名\"",
+                HelpMessage = "启用指定文件夹中的全部插件。用法：/xlenablefolder \"文件夹名\"。",
                 ShowInHelp  = true
             }
         );
@@ -73,7 +73,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_DISABLE_FOLDER,
             new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Disable))
             {
-                HelpMessage = "禁用指定文件夹中的全部插件。用法：/xldisablefolder \"文件夹名\"",
+                HelpMessage = "禁用指定文件夹中的全部插件。用法：/xldisablefolder \"文件夹名\"。",
                 ShowInHelp  = true
             }
         );
@@ -83,7 +83,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_TOGGLE_FOLDER,
             new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Toggle))
             {
-                HelpMessage = "切换指定文件夹中全部插件的启用状态。用法：/xltogglefolder \"文件夹名\"",
+                HelpMessage = "切换指定文件夹中全部插件的启用状态。用法：/xltogglefolder \"文件夹名\"。",
                 ShowInHelp  = true
             }
         );
@@ -93,7 +93,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_ENABLE_PLUGIN,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Enable))
             {
-                HelpMessage = "启用插件。用法：/xlenableplugin \"插件名\"",
+                HelpMessage = "启用插件。用法：/xlenableplugin \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -103,7 +103,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_DISABLE_PLUGIN,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Disable))
             {
-                HelpMessage = "禁用插件。用法：/xldisableplugin \"插件名\"",
+                HelpMessage = "禁用插件。用法：/xldisableplugin \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -113,7 +113,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_TOGGLE_PLUGIN,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Toggle))
             {
-                HelpMessage = "切换插件启用状态。用法：/xltoggleplugin \"插件名\"",
+                HelpMessage = "切换插件启用状态。用法：/xltoggleplugin \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -123,7 +123,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_ENABLE_PLUGIN_TEMP,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.EnableEphemeral))
             {
-                HelpMessage = "临时启用插件（不修改当前方案）。用法：/xlenableplugintemp \"插件名\"",
+                HelpMessage = "临时启用插件，不修改当前方案。用法：/xlenableplugintemp \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -133,7 +133,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_DISABLE_PLUGIN_TEMP,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.DisableEphemeral))
             {
-                HelpMessage = "临时禁用插件（不修改当前方案）。用法：/xldisableplugintemp \"插件名\"",
+                HelpMessage = "临时禁用插件，不修改当前方案。用法：/xldisableplugintemp \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -143,7 +143,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             COMMAND_TOGGLE_PLUGIN_TEMP,
             new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.ToggleEphemeral))
             {
-                HelpMessage = "临时切换插件启用状态（不修改当前方案）。用法：/xltoggleplugintemp \"插件名\"",
+                HelpMessage = "临时切换插件启用状态，不修改当前方案。用法：/xltoggleplugintemp \"插件名\"。",
                 ShowInHelp  = true
             }
         );
@@ -168,11 +168,11 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
         this.framework.Update -= this.FrameworkOnUpdate;
     }
 
-    private void HandleProfileSwitch(Guid targetProfileGuid, string profileName)
+    private void HandleProfileSwitch(Guid targetProfileGUID, string profileName)
     {
-        this.chat.Print($"正在切换至方案“{profileName}”……");
+        this.chat.Print($"正在切换到方案“{profileName}”……");
 
-        Task.Run(() => this.profileManager.SwitchProfileAsync(targetProfileGuid, "Command"))
+        Task.Run(() => this.profileManager.SwitchProfileAsync(targetProfileGUID, "Command"))
             .ContinueWith
             (t =>
                 {
@@ -189,21 +189,21 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
 
                     if (result.Failed > 0 || result.Skipped > 0)
                     {
-                        var message = $"方案“{profileName}”已切换：成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}。";
+                        var message = $"切换到了方案“{profileName}”（成功{result.Succeeded}个，跳过{result.Skipped}个，失败{result.Failed}个）。";
                         if (result.Failed > 0)
                             this.chat.PrintError(message);
                         else
                             this.chat.Print(message);
                     }
                     else
-                        this.chat.Print($"已切换至方案“{profileName}”。");
+                        this.chat.Print($"切换到了方案“{profileName}”。");
                 }
             );
     }
 
-    private void HandleFolderOperation(Guid folderGuid, PluginCommandOperation operation)
+    private void HandleFolderOperation(Guid folderGUID, PluginCommandOperation operation)
     {
-        var folder = this.profileManager.FindFolder(folderGuid);
+        var folder = this.profileManager.FindFolder(folderGUID);
         if (folder == null)
             return;
 
@@ -218,9 +218,9 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
                 enable = false;
                 break;
             case PluginCommandOperation.Toggle:
-                var (installedById, installedByInternalName) = ProfileManager.BuildInstalledLookups(this.pluginManager.InstalledPlugins);
+                var (installedByID, installedByInternalName) = ProfileManager.BuildInstalledLookups(this.pluginManager.InstalledPlugins);
                 var resolved = folder.GetEntriesSnapshot()
-                                     .Select(e => ProfileManager.ResolveInstalledPlugin(e.WorkingPluginId, e.InternalName, installedById, installedByInternalName))
+                                     .Select(e => ProfileManager.ResolveInstalledPlugin(e.WorkingPluginID, e.InternalName, installedByID, installedByInternalName))
                                      .Where(p => p != null)
                                      .ToArray();
                 var allLoaded = resolved.Length > 0 && resolved.All(p => p!.IsLoaded);
@@ -257,21 +257,21 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
                         var actionText = enable ?
                                              "启用" :
                                              "禁用";
-                        var message = $"文件夹“{folder.Name}”{actionText}完成：成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}。";
+                        var message = $"文件夹“{folder.Name}”{actionText}完成（成功{result.Succeeded}个，跳过{result.Skipped}个，失败{result.Failed}个）。";
                         if (result.Failed > 0)
                             this.chat.PrintError(message);
                         else
                             this.chat.Print(message);
                     }
                     else
-                        this.chat.Print($"文件夹“{folder.Name}”已{(enable ? "启用" : "禁用")}。");
+                        this.chat.Print($"{(enable ? "启用" : "禁用")}了文件夹“{folder.Name}”中的插件。");
                 }
             );
     }
 
-    private bool HandlePluginOperation(Guid workingPluginId, PluginCommandOperation operation)
+    private bool HandlePluginOperation(Guid workingPluginID, PluginCommandOperation operation)
     {
-        var plugin = this.pluginManager.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
+        var plugin = this.pluginManager.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginID);
         if (plugin == null)
             return true;
 
@@ -281,16 +281,30 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
                 this.chat.Print($"插件“{plugin.Name}”此前加载或卸载失败，未继续执行。");
                 return true;
 
+            case PluginState.Loading or PluginState.Unloading:
+                return false;
+        }
+
+        operation = operation switch
+        {
+            PluginCommandOperation.Toggle => plugin.IsLoaded ?
+                                                 PluginCommandOperation.Disable :
+                                                 PluginCommandOperation.Enable,
+            PluginCommandOperation.ToggleEphemeral => plugin.IsLoaded ?
+                                                          PluginCommandOperation.DisableEphemeral :
+                                                          PluginCommandOperation.EnableEphemeral,
+            _ => operation
+        };
+
+        switch (plugin.State)
+        {
             case PluginState.Loaded when operation == PluginCommandOperation.Enable:
-                this.chat.Print($"插件“{plugin.Name}”已处于启用状态。");
+                this.chat.Print($"插件“{plugin.Name}”当前处于启用状态。");
                 return true;
 
             case PluginState.Unloaded when operation == PluginCommandOperation.Disable:
-                this.chat.Print($"插件“{plugin.Name}”已处于禁用状态。");
+                this.chat.Print($"插件“{plugin.Name}”当前处于禁用状态。");
                 return true;
-
-            case PluginState.Loading or PluginState.Unloading:
-                return false;
         }
 
         switch (operation)
@@ -325,7 +339,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
                     (t => Continuation
                      (
                          t,
-                         $"已启用插件“{plugin.Name}”。",
+                         $"启用了插件“{plugin.Name}”。",
                          $"插件“{plugin.Name}”正忙，请稍后重试。",
                          $"启用插件“{plugin.Name}”失败，请检查日志。"
                      )
@@ -353,7 +367,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
                     (t => Continuation
                      (
                          t,
-                         $"已禁用插件“{plugin.Name}”。",
+                         $"禁用了插件“{plugin.Name}”。",
                          $"插件“{plugin.Name}”正忙，请稍后重试。",
                          $"禁用插件“{plugin.Name}”失败，请检查日志。"
                      )
@@ -395,13 +409,13 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
         switch (op.Target)
         {
             case PluginTarget pluginTarget:
-                remove = this.HandlePluginOperation(pluginTarget.WorkingPluginId, op.Operation);
+                remove = this.HandlePluginOperation(pluginTarget.WorkingPluginID, op.Operation);
                 break;
             case ProfileTarget profileTarget:
-                this.HandleProfileSwitch(profileTarget.ProfileGuid, profileTarget.ProfileName);
+                this.HandleProfileSwitch(profileTarget.ProfileGUID, profileTarget.ProfileName);
                 break;
             case FolderTarget folderTarget:
-                this.HandleFolderOperation(folderTarget.FolderGuid, op.Operation);
+                this.HandleFolderOperation(folderTarget.FolderGUID, op.Operation);
                 break;
         }
 
@@ -423,7 +437,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
         }
 
         this.commandQueue.RemoveAll(x => x.Target is ProfileTarget);
-        this.commandQueue.Add((new ProfileTarget(target.Guid, target.Name), PluginCommandOperation.Switch));
+        this.commandQueue.Add((new ProfileTarget(target.GUID, target.Name), PluginCommandOperation.Switch));
     }
 
     private void OnFolderCommand(string arguments, PluginCommandOperation operation)
@@ -437,7 +451,7 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             return;
         }
 
-        var target = new FolderTarget(folder.Guid);
+        var target = new FolderTarget(folder.GUID);
         this.commandQueue.RemoveAll(x => x.Target == target);
         this.commandQueue.Add((target, operation));
     }
@@ -474,18 +488,18 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
 
     private sealed record PluginTarget
     (
-        Guid WorkingPluginId
+        Guid WorkingPluginID
     ) : Target;
 
     private sealed record ProfileTarget
     (
-        Guid   ProfileGuid,
+        Guid   ProfileGUID,
         string ProfileName
     ) : Target;
 
     private sealed record FolderTarget
     (
-        Guid FolderGuid
+        Guid FolderGUID
     ) : Target;
 
     #region 常量

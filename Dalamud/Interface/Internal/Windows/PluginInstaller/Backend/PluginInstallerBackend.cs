@@ -28,7 +28,7 @@ internal sealed class PluginInstallerBackend : IDisposable
         Catalog     = new CatalogQueryService(runtime);
         Operations  = new PluginOperationService(runtime, operationRunner, Catalog);
         Repos       = new RepoManagementService(runtime);
-        Profiles    = new ProfilePresetService(runtime, Operations);
+        Profiles    = new ProfileService(runtime, Operations);
         Preferences = new PluginPreferenceService(runtime);
         AutoUpdate  = new AutoUpdatePreferenceService(runtime);
         Host        = new PluginHostService(runtime);
@@ -71,7 +71,7 @@ internal sealed class PluginInstallerBackend : IDisposable
     /// <summary>
     ///     Gets 插件合集管理服务。
     /// </summary>
-    public ProfilePresetService Profiles { get; }
+    public ProfileService Profiles { get; }
 
     /// <summary>
     ///     Gets 插件用户偏好与标记服务。

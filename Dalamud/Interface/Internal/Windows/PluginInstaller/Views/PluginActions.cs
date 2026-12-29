@@ -22,7 +22,7 @@ internal sealed class PluginActions
     private readonly PluginPreferenceService     preferences;
     private readonly AutoUpdatePreferenceService autoUpdate;
     private readonly PluginHostService           host;
-    private readonly ProfilePresetService        profiles;
+    private readonly ProfileService              profiles;
     private readonly DalamudConfiguration        configuration;
     private readonly InstallerModalsView         modalsView;
     private readonly ProfileAndFolderModalsView  profileModals;
@@ -46,7 +46,7 @@ internal sealed class PluginActions
         PluginPreferenceService     preferences,
         AutoUpdatePreferenceService autoUpdate,
         PluginHostService           host,
-        ProfilePresetService        profiles,
+        ProfileService              profiles,
         DalamudConfiguration        configuration,
         InstallerModalsView         modalsView,
         ProfileAndFolderModalsView  profileModals
@@ -438,7 +438,7 @@ internal sealed class PluginActions
             );
         }
 
-        if (hasAny && ImGui.MenuItem("从所有文件夹移除"))
+        if (hasAny && ImGui.MenuItem("移出所有文件夹"))
             this.Report(this.profiles.RemovePluginFromAllFolders(row.PluginKey));
     }
 

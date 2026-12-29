@@ -16,6 +16,7 @@ using Dalamud.Interface.Windowing.Persistence;
 using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Plugin.Services;
@@ -26,6 +27,8 @@ using Newtonsoft.Json.Serialization;
 using Serilog.Events;
 using Windows.Win32.UI.WindowsAndMessaging;
 using AutoUpdateBehaviorEnum = Dalamud.Plugin.Internal.AutoUpdate.AutoUpdateBehavior;
+using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
+using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;
 
 namespace Dalamud.Configuration.Internal;
 
@@ -408,22 +411,22 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets 当前生效的插件方案 GUID。
     /// </summary>
-    public Guid ActiveProfileId { get; set; } = ProfileManager.DefaultProfileGUID;
+    public Guid ActiveProfileGUID { get; set; } = ProfileManager.DefaultProfileGUID;
 
     /// <summary>
     /// Gets or sets 已保存的插件方案列表。
     /// </summary>
-    public List<PluginProfileModel> PluginProfiles { get; set; } = [];
+    public List<PluginProfileData> PluginProfiles { get; set; } = [];
 
     /// <summary>
     /// Gets or sets 自定义插件文件夹列表。
     /// </summary>
-    public List<PluginFolderModel> PluginFolders { get; set; } = [];
+    public List<PluginFolderData> PluginFolders { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets 角色与插件方案的 1 对 1 绑定列表。
+    /// Gets or sets 角色与插件方案的一对一绑定列表。
     /// </summary>
-    public List<CharacterProfileBindingModel> CharacterProfileBindings { get; set; } = [];
+    public List<CharacterProfileBinding> CharacterProfileBindings { get; set; } = [];
 
     /// <summary>
     /// Gets or sets 旧版合集列表（仅用于首次单向迁移，迁移后置空）。

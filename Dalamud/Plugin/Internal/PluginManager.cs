@@ -2432,7 +2432,7 @@ internal class PluginManager : IInternalDisposableService
         {
             // Only remove entries from the plugin state store that are NOT currently tied to an active LocalPlugin
             var installedIds = this.InstalledPlugins.Select(y => y.EffectiveWorkingPluginId).ToHashSet();
-            var guidsToRemove = this.profileManager.GetStoredPluginStateIds()
+            var guidsToRemove = this.profileManager.GetStoredPluginStateIDs()
                                     .Where(id => !installedIds.Contains(id))
                                     .ToArray();
 
@@ -2716,7 +2716,7 @@ internal class PluginManager : IInternalDisposableService
         // enter it into the profiles it can match.
         if (plugin.EffectiveWorkingPluginId == Guid.Empty)
             throw new Exception("Plugin should have a WorkingPluginId at this point");
-        this.profileManager.MigrateProfilesToGuidsForPlugin(plugin.Manifest.InternalName, plugin.EffectiveWorkingPluginId);
+        this.profileManager.MigrateProfilesToGUIDsForPlugin(plugin.Manifest.InternalName, plugin.EffectiveWorkingPluginId);
 
         var wantedByAnyProfile = false;
 

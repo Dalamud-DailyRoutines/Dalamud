@@ -8,28 +8,30 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
+using PluginProfile = Dalamud.Plugin.Internal.Profiles.PluginProfile;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 
 /// <summary>
-/// 插件方案（单选套装）、角色 1 对 1 绑定、自定义文件夹与分享包（DP2）管理服务。
+/// 插件方案（单选套装）、角色一对一绑定、自定义文件夹与分享包管理服务。
 /// </summary>
-internal sealed class ProfilePresetService : IDisposable
+internal sealed class ProfileService : IDisposable
 {
-    private static readonly ModuleLog Log = ModuleLog.Create<ProfilePresetService>();
+    private static readonly ModuleLog Log = ModuleLog.Create<ProfileService>();
 
     private readonly InstallerRuntimeContext runtime;
     private readonly PluginOperationService  operations;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ProfilePresetService"/> class.
+    /// Initializes a new instance of the <see cref="ProfileService"/> class.
     /// </summary>
     /// <param name="runtime">共享运行时上下文。</param>
     /// <param name="operations">插件操作服务。</param>
-    public ProfilePresetService(InstallerRuntimeContext runtime, PluginOperationService operations)
+    public ProfileService(InstallerRuntimeContext runtime, PluginOperationService operations)
     {
         this.runtime              =  runtime    ?? throw new ArgumentNullException(nameof(runtime));
         this.operations           =  operations ?? throw new ArgumentNullException(nameof(operations));
@@ -61,7 +63,7 @@ internal sealed class ProfilePresetService : IDisposable
             return new ProfileOverview(ProfileManager.DefaultProfileGUID, PluginProfile.DEFAULT_NAME, [], [], 0, null, null, false);
 
         var     player                = Service<PlayerState>.GetNullable();
-        var     currentCID            = ProfileManager.FindApplicableContentIdFromGameState() ?? 0;
+        var     currentCID            = ProfileManager.FindApplicableContentIDFromGameState() ?? 0;
         string? currentCharName       = null;
         string? currentCharServerName = null;
 
@@ -79,24 +81,24 @@ internal sealed class ProfilePresetService : IDisposable
         }
 
         var activeProfile = prof.ActiveProfile;
-        var boundForChar  = prof.GetBoundProfileGuid(currentCID);
+        var boundForChar  = prof.GetBoundProfileGUID(currentCID);
         var profileList   = prof.Profiles;
-        var nameByGuid    = new Dictionary<Guid, string>(profileList.Count);
+        var nameByGUID    = new Dictionary<Guid, string>(profileList.Count);
         var items         = new List<ProfileItem>(profileList.Count);
 
         foreach (var profile in profileList)
         {
-            nameByGuid[profile.Guid] = profile.Name;
+            nameByGUID[profile.GUID] = profile.Name;
             items.Add
             (
                 new ProfileItem
                 (
-                    profile.Guid,
+                    profile.GUID,
                     profile.Name,
                     profile.IsDefault,
-                    profile.Guid == activeProfile.Guid,
-                    profile.GetEnabledPluginIds().Count,
-                    boundForChar.HasValue && boundForChar.Value == profile.Guid
+                    profile.GUID == activeProfile.GUID,
+                    profile.GetEnabledPluginIDs().Count,
+                    boundForChar.HasValue && boundForChar.Value == profile.GUID
                 )
             );
         }
@@ -109,18 +111,18 @@ internal sealed class ProfilePresetService : IDisposable
             (
                 new CharacterProfileBindingItem
                 (
-                    binding.ContentId,
+                    binding.ContentID,
                     binding.DisplayName,
                     binding.ServerName,
-                    binding.ProfileGuid,
-                    nameByGuid.GetValueOrDefault(binding.ProfileGuid, PluginProfile.DEFAULT_NAME)
+                    binding.ProfileGUID,
+                    nameByGUID.GetValueOrDefault(binding.ProfileGUID, PluginProfile.DEFAULT_NAME)
                 )
             );
         }
 
         return new ProfileOverview
         (
-            activeProfile.Guid,
+            activeProfile.GUID,
             activeProfile.Name,
             items,
             bindings,
@@ -147,7 +149,7 @@ internal sealed class ProfilePresetService : IDisposable
             pm,
             currentCatalog =>
             {
-                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var (installedByID, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
                 var folders = prof.Folders;
                 var list    = new List<PluginFolderItem>(folders.Count);
 
@@ -158,13 +160,13 @@ internal sealed class ProfilePresetService : IDisposable
 
                     foreach (var entry in folder.GetEntriesSnapshot())
                     {
-                        if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByName) != null)
+                        if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, installedByID, installedByName) != null)
                             installedCount++;
                         else
                             missingCount++;
                     }
 
-                    list.Add(new PluginFolderItem(folder.Guid, folder.Name, installedCount, missingCount));
+                    list.Add(new PluginFolderItem(folder.GUID, folder.Name, installedCount, missingCount));
                 }
 
                 return (IReadOnlyList<PluginFolderItem>)list;
@@ -190,12 +192,12 @@ internal sealed class ProfilePresetService : IDisposable
             pm,
             currentCatalog =>
             {
-                var installedIds = currentCatalog.Installed.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
+                var installedIDs = currentCatalog.Installed.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
                 var folders      = prof.Folders;
                 var list         = new List<PluginFolderMembership>(folders.Count);
 
                 foreach (var folder in folders)
-                    list.Add(new PluginFolderMembership(folder.Guid, folder.Name, folder.ContainsPlugin(workingPluginID, internalName, installedIds)));
+                    list.Add(new PluginFolderMembership(folder.GUID, folder.Name, folder.ContainsPlugin(workingPluginID, internalName, installedIDs)));
 
                 return (IReadOnlyList<PluginFolderMembership>)list;
             }
@@ -217,7 +219,7 @@ internal sealed class ProfilePresetService : IDisposable
         if (target == null)
             return CommandResult.Fail("未找到指定方案。");
 
-        if (target.Guid == prof.ActiveProfileGuid)
+        if (target.GUID == prof.ActiveProfileGUID)
             return CommandResult.Ok();
 
         this.RunMutation
@@ -231,13 +233,13 @@ internal sealed class ProfilePresetService : IDisposable
                 {
                     InstallerRuntimeContext.NotifyUser
                     (
-                        $"已切换至方案“{target.Name}”（成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}）。",
+                        $"切换到了方案“{target.Name}”（成功{result.Succeeded}个，跳过{result.Skipped}个，失败{result.Failed}个）。",
                         "切换方案",
                         NotificationType.Warning
                     );
                 }
                 else
-                    InstallerRuntimeContext.NotifyUser($"已切换至方案“{target.Name}”。", "切换方案", NotificationType.Success);
+                    InstallerRuntimeContext.NotifyUser($"切换到了方案“{target.Name}”。", "切换方案", NotificationType.Success);
             },
             "切换方案",
             "无法切换方案"
@@ -266,9 +268,9 @@ internal sealed class ProfilePresetService : IDisposable
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
 
         if (switchImmediately)
-            this.SwitchProfile(created.Guid);
+            this.SwitchProfile(created.GUID);
 
-        return CommandResult<Guid>.Ok(created.Guid);
+        return CommandResult<Guid>.Ok(created.GUID);
     }
 
     /// <summary>
@@ -287,12 +289,12 @@ internal sealed class ProfilePresetService : IDisposable
 
         var (groupName, plugins) = this.ResolveGroupPlugins(pm, prof, kind, key);
         if (plugins.Count == 0)
-            return CommandResult<Guid>.Fail("该分组下没有已安装的插件。");
+            return CommandResult<Guid>.Fail("该分组中没有已安装的插件。");
 
         var created = prof.CreateProfileFromEnabledPlugins(customName ?? groupName, plugins);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        InstallerRuntimeContext.NotifyUser($"已创建方案“{created.Name}”。", "新建方案", NotificationType.Success);
-        return CommandResult<Guid>.Ok(created.Guid);
+        InstallerRuntimeContext.NotifyUser($"创建了方案“{created.Name}”。", "新建方案", NotificationType.Success);
+        return CommandResult<Guid>.Ok(created.GUID);
     }
 
     /// <summary>
@@ -327,7 +329,7 @@ internal sealed class ProfilePresetService : IDisposable
             return CommandResult.Fail("方案管理器尚未就绪。");
 
         if (profileGUID == ProfileManager.DefaultProfileGUID)
-            return CommandResult.Fail("不能删除默认方案。");
+            return CommandResult.Fail("无法删除默认方案。");
 
         this.RunMutation
         (
@@ -400,8 +402,8 @@ internal sealed class ProfilePresetService : IDisposable
                 InstallerRuntimeContext.NotifyUser
                 (
                     enabled ?
-                        $"已在所有方案中启用“{plugin.Name}”。" :
-                        $"已在所有方案中禁用“{plugin.Name}”。",
+                        $"在所有方案中启用了“{plugin.Name}”。" :
+                        $"在所有方案中禁用了“{plugin.Name}”。",
                     "同步插件状态",
                     NotificationType.Success
                 );
@@ -426,7 +428,7 @@ internal sealed class ProfilePresetService : IDisposable
 
         var created = prof.CreateFolder(name);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult<Guid>.Ok(created.Guid);
+        return CommandResult<Guid>.Ok(created.GUID);
     }
 
     /// <summary>
@@ -446,7 +448,7 @@ internal sealed class ProfilePresetService : IDisposable
             pm,
             currentCatalog =>
             {
-                var list = new List<PluginFolderEntryModel>();
+                var list = new List<PluginFolderEntry>();
 
                 foreach (var plugin in currentCatalog.Installed)
                 {
@@ -455,11 +457,11 @@ internal sealed class ProfilePresetService : IDisposable
 
                     list.Add
                     (
-                        new PluginFolderEntryModel
+                        new PluginFolderEntry
                         {
-                            WorkingPluginId = plugin.EffectiveWorkingPluginId,
+                            WorkingPluginID = plugin.EffectiveWorkingPluginId,
                             InternalName    = plugin.Manifest.InternalName,
-                            RepoUrl = plugin.IsDev ?
+                            RepoURL = plugin.IsDev ?
                                           null :
                                           plugin.Manifest.InstalledFromUrl
                         }
@@ -478,7 +480,7 @@ internal sealed class ProfilePresetService : IDisposable
             entries
         );
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult<Guid>.Ok(created.Guid);
+        return CommandResult<Guid>.Ok(created.GUID);
     }
 
     /// <summary>
@@ -586,11 +588,11 @@ internal sealed class ProfilePresetService : IDisposable
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult<string>.Fail("管理器尚未就绪。");
+            return CommandResult<string>.Fail("方案管理器尚未就绪。");
 
-        if (kind == PluginListGroupKind.Folder && Guid.TryParse(key, out var folderGuid))
+        if (kind == PluginListGroupKind.Folder && Guid.TryParse(key, out var folderGUID))
         {
-            var folder = prof.FindFolder(folderGuid);
+            var folder = prof.FindFolder(folderGUID);
             if (folder == null)
                 return CommandResult<string>.Fail("未找到指定文件夹。");
 
@@ -599,8 +601,8 @@ internal sealed class ProfilePresetService : IDisposable
                 pm,
                 currentCatalog =>
                 {
-                    var (byId, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
-                    return folder.ExportShareCode(byId, byName);
+                    var (byID, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                    return folder.ExportShareCode(byID, byName);
                 }
             );
             return CommandResult<string>.Ok(code);
@@ -608,13 +610,13 @@ internal sealed class ProfilePresetService : IDisposable
 
         var (groupName, plugins) = this.ResolveGroupPlugins(pm, prof, kind, key);
         if (plugins.Count == 0)
-            return CommandResult<string>.Fail("该分组下没有可导出的插件。");
+            return CommandResult<string>.Fail("该分组中没有可导出的插件。");
 
         var entries = plugins.Select
         (p => new PluginShareBundle.BundleEntry
             {
                 InternalName = p.Manifest.InternalName,
-                RepoUrl = p.IsDev ?
+                RepoURL = p.IsDev ?
                               null :
                               p.Manifest.InstalledFromUrl
             }
@@ -636,14 +638,14 @@ internal sealed class ProfilePresetService : IDisposable
 
         var bundle = PluginShareBundle.Deserialize(shareCode);
         if (bundle == null)
-            return CommandResult<ShareBundleImportPreview>.Fail("分享码无效或不受支持。");
+            return CommandResult<ShareBundleImportPreview>.Fail("分享码无效或格式不受支持。");
 
         var preview = this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var (installedByID, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
                 var availableByName = BuildAvailableByInternalName(currentCatalog);
                 var repoNames       = new RepoDisplayNames(this.runtime.Configuration);
 
@@ -652,14 +654,14 @@ internal sealed class ProfilePresetService : IDisposable
 
                 foreach (var item in bundle.Plugins)
                 {
-                    if (ProfileManager.ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedById, installedByName) != null)
+                    if (ProfileManager.ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedByID, installedByName) != null)
                     {
                         installedCount++;
                         continue;
                     }
 
-                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, item.InternalName, item.RepoUrl);
-                    missing.Add(new MissingFolderPlugin(item.InternalName, item.RepoUrl, candidates));
+                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, item.InternalName, item.RepoURL);
+                    missing.Add(new MissingFolderPlugin(item.InternalName, item.RepoURL, candidates));
                 }
 
                 return new ShareBundleImportPreview(bundle.Name, bundle.Plugins.Count, installedCount, missing);
@@ -687,11 +689,11 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult<Guid>.Fail("管理器尚未就绪。");
+            return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
 
         var imported = prof.ImportFolderFromShareCode(shareCode);
         if (imported == null)
-            return CommandResult<Guid>.Fail("分享码无效或不受支持。");
+            return CommandResult<Guid>.Fail("分享码无效或格式不受支持。");
 
         if (!string.IsNullOrWhiteSpace(customFolderName))
             imported.Name = customFolderName.Trim();
@@ -699,9 +701,9 @@ internal sealed class ProfilePresetService : IDisposable
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
 
         if (installMissing)
-            this.InstallFolderMissingPlugins(imported.Guid, selectedPluginKeyByInternalName);
+            this.InstallFolderMissingPlugins(imported.GUID, selectedPluginKeyByInternalName);
 
-        return CommandResult<Guid>.Ok(imported.Guid);
+        return CommandResult<Guid>.Ok(imported.GUID);
     }
 
     /// <summary>
@@ -725,18 +727,18 @@ internal sealed class ProfilePresetService : IDisposable
             pm,
             currentCatalog =>
             {
-                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var (installedByID, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
                 var availableByName = BuildAvailableByInternalName(currentCatalog);
                 var repoNames       = new RepoDisplayNames(this.runtime.Configuration);
                 var missing         = new List<MissingFolderPlugin>();
 
                 foreach (var entry in folder.GetEntriesSnapshot())
                 {
-                    if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByName) != null)
+                    if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, installedByID, installedByName) != null)
                         continue;
 
-                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, entry.InternalName, entry.RepoUrl);
-                    missing.Add(new MissingFolderPlugin(entry.InternalName, entry.RepoUrl, candidates));
+                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, entry.InternalName, entry.RepoURL);
+                    missing.Add(new MissingFolderPlugin(entry.InternalName, entry.RepoURL, candidates));
                 }
 
                 return (IReadOnlyList<MissingFolderPlugin>)missing;
@@ -862,18 +864,18 @@ internal sealed class ProfilePresetService : IDisposable
                         return (repoName, matched);
                     }
 
-                    case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGuid):
+                    case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGUID):
                     {
-                        var folder = prof.FindFolder(folderGuid);
+                        var folder = prof.FindFolder(folderGUID);
                         if (folder == null)
                             return (string.Empty, []);
 
-                        var (byId, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                        var (byID, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
                         var matched = new List<LocalPlugin>();
 
                         foreach (var entry in folder.GetEntriesSnapshot())
                         {
-                            var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+                            var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, byID, byName);
                             if (resolved != null && !matched.Contains(resolved))
                                 matched.Add(resolved);
                         }
@@ -920,7 +922,7 @@ internal sealed class ProfilePresetService : IDisposable
         Dictionary<string, List<RemotePluginManifest>> availableByName,
         RepoDisplayNames                               repoNames,
         string                                         internalName,
-        string?                                        preferredRepoUrl
+        string?                                        preferredRepoURL
     )
     {
         var candidates = new List<MissingPluginCandidate>();
@@ -953,13 +955,13 @@ internal sealed class ProfilePresetService : IDisposable
         }
 
         // 若分享码中携带了推荐来源仓库，优先排在首位
-        if (!string.IsNullOrWhiteSpace(preferredRepoUrl) && candidates.Count > 1)
+        if (!string.IsNullOrWhiteSpace(preferredRepoURL) && candidates.Count > 1)
         {
             candidates.Sort
             ((a, b) =>
                 {
-                    var aPreferred = string.Equals(a.RepoURL, preferredRepoUrl, StringComparison.OrdinalIgnoreCase);
-                    var bPreferred = string.Equals(b.RepoURL, preferredRepoUrl, StringComparison.OrdinalIgnoreCase);
+                    var aPreferred = string.Equals(a.RepoURL, preferredRepoURL, StringComparison.OrdinalIgnoreCase);
+                    var bPreferred = string.Equals(b.RepoURL, preferredRepoURL, StringComparison.OrdinalIgnoreCase);
                     return bPreferred.CompareTo(aPreferred);
                 }
             );

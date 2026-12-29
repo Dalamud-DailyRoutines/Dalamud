@@ -1,11 +1,11 @@
 using Newtonsoft.Json;
 
-namespace Dalamud.Plugin.Internal.Profiles;
+namespace Dalamud.Plugin.Internal.Profiles.Models;
 
 /// <summary>
-/// 方案中单个插件的持久化启用状态条目。
+/// 方案中单个插件的启用状态条目。
 /// </summary>
-public sealed class PluginProfileEntryModel
+public sealed class PluginProfileEntry
 {
     /// <summary>
     /// Gets or sets 插件的内部名称。

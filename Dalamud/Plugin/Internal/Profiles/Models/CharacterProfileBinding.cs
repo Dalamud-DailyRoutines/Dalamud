@@ -1,17 +1,17 @@
 using Newtonsoft.Json;
 
-namespace Dalamud.Plugin.Internal.Profiles;
+namespace Dalamud.Plugin.Internal.Profiles.Models;
 
 /// <summary>
-/// 角色与插件方案的 1 对 1 绑定持久化模型。
+/// 角色与插件方案的一对一绑定数据。
 /// </summary>
-public sealed class CharacterProfileBindingModel
+public sealed class CharacterProfileBinding
 {
     /// <summary>
-    /// Gets or sets 角色 ContentId。
+    /// Gets or sets 角色 Content ID。
     /// </summary>
     [JsonProperty("c")]
-    public ulong ContentId { get; set; }
+    public ulong ContentID { get; set; }
 
     /// <summary>
     /// Gets or sets 角色显示名。
@@ -29,5 +29,5 @@ public sealed class CharacterProfileBindingModel
     /// Gets or sets 绑定的方案唯一标识。
     /// </summary>
     [JsonProperty("p")]
-    public Guid ProfileGuid { get; set; }
+    public Guid ProfileGUID { get; set; }
 }

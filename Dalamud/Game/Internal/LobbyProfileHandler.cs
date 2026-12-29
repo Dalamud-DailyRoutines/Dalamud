@@ -31,7 +31,7 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
     private readonly AgentLifecycleEventListener agentLobbyPreEventListener;
     private          Task                        lobbyProfileApplyTask = Task.CompletedTask;
 
-    private bool disposed = false;
+    private bool disposed;
 
     [ServiceManager.ServiceConstructor]
     private LobbyProfileHandler()
@@ -65,13 +65,13 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
         if (!this.profileManager.HasAnyCharacterBindings)
             return;
 
-        const int loginEventKind    = 0x03;
-        const int recursionSentinel = 69420;
+        const int LOGIN_EVENT_KIND   = 0x03;
+        const int RECURSION_SENTINEL = 69420;
 
         if (args is not AgentReceiveEventArgs receiveEventArgs)
             return;
 
-        if (receiveEventArgs.EventKind is not loginEventKind)
+        if (receiveEventArgs.EventKind is not LOGIN_EVENT_KIND)
             return;
 
         if (!receiveEventArgs.AtkValueEnumerable.Any())
@@ -83,7 +83,7 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
         // Prevent recursion from our own injected event
         if (receiveEventArgs.AtkValueEnumerable.Count() == 2                             &&
             receiveEventArgs.AtkValueEnumerable.ElementAt(1).TryGet(out int eventValue2) &&
-            eventValue2 == recursionSentinel)
+            eventValue2 == RECURSION_SENTINEL)
         {
             Log.Verbose("Prevent recursion (eventValue {EventValue})", eventValue);
             return;
@@ -111,7 +111,7 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
                     .PushColorType(539)
                     .Append($"{SeIconChar.BoxedLetterD.ToIconString()} ")
                     .PopColorType()
-                    .Append("正在为此角色加载插件...")
+                    .Append("正在为此角色加载插件……")
                     .GetViewAsSpan()
             );
 
@@ -123,17 +123,18 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
             cts.CancelAfter(60000);
             var delayTask  = Task.Delay(30000, cts.Token); // Just in case something goes wrong, we don't want to leave the player stuck on this screen forever
             var agentLobby = AgentLobby.Instance();
-            var hoveredContentId = agentLobby != null ?
+            var hoveredContentID = agentLobby != null ?
                                        agentLobby->HoveredCharacterContentId :
                                        0;
-            var applyTask = Task.Run(() => this.profileManager.SwitchToCharacterProfileAsync(hoveredContentId, "Login start"), cts.Token);
+            var applyTask = Task.Run(() => this.profileManager.SwitchToCharacterProfileAsync(hoveredContentID), cts.Token);
 
             this.lobbyProfileApplyTask = Task.WhenAny(delayTask, applyTask).ContinueWith
             (
                 _ =>
                 {
                     Service<Framework>.Get().Run
-                    (() =>
+                    (
+                        () =>
                         {
                             addonSelectYesno->ShouldFireCallbackAndHideOrClose = false;
                             addonSelectYesno->YesButton->SetEnabledState(true);
@@ -142,22 +143,23 @@ internal sealed unsafe class LobbyProfileHandler : IInternalDisposableService
 
                             var dummyRet = stackalloc AtkValue[1];
                             dummyRet->Type = AtkValueType.Undefined;
-                            dummyRet->Int  = recursionSentinel;
+                            dummyRet->Int  = RECURSION_SENTINEL;
 
                             var okAtkValue = stackalloc AtkValue[2];
                             okAtkValue[0].Type = AtkValueType.Int;
                             okAtkValue[0].Int  = 0;
                             okAtkValue[1].Type = AtkValueType.Int;
-                            okAtkValue[1].Int  = recursionSentinel;
+                            okAtkValue[1].Int  = RECURSION_SENTINEL;
 
                             AgentLobby.Instance()->ReceiveEvent
                             (
                                 dummyRet,
                                 okAtkValue,
                                 2,
-                                loginEventKind
+                                LOGIN_EVENT_KIND
                             );
-                        }
+                        },
+                        cts.Token
                     );
                 },
                 cts.Token

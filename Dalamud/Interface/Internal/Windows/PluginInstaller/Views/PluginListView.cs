@@ -22,7 +22,7 @@ internal sealed class PluginListView
     private readonly PluginOperationService         operations;
     private readonly RepoManagementService          repos;
     private readonly PluginHostService              host;
-    private readonly ProfilePresetService           profiles;
+    private readonly ProfileService                 profiles;
     private readonly PluginImageCache               imageCache;
     private readonly DalamudConfiguration           configuration;
     private readonly PluginActions                  actions;
@@ -64,7 +64,7 @@ internal sealed class PluginListView
         PluginOperationService     operations,
         RepoManagementService      repos,
         PluginHostService          host,
-        ProfilePresetService       profiles,
+        ProfileService             profiles,
         PluginImageCache           imageCache,
         DalamudConfiguration       configuration,
         PluginActions              actions,
@@ -992,139 +992,145 @@ internal sealed class PluginListView
 
         var repoRefreshing = false;
 
-        if (group.Kind == PluginListGroupKind.Repo && !string.IsNullOrEmpty(group.RepoURL))
+        switch (group.Kind)
         {
-            var repoURL    = group.RepoURL;
-            var isDevGroup = string.Equals(repoURL, PluginCatalog.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
-
-            if (!isDevGroup)
+            case PluginListGroupKind.Repo when !string.IsNullOrEmpty(group.RepoURL):
             {
-                if (ImGui.MenuItem("复制仓库链接"))
-                    InstallerClipboard.Copy(repoURL, "仓库链接");
+                var repoURL    = group.RepoURL;
+                var isDevGroup = string.Equals(repoURL, PluginCatalog.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
 
-                var pinMode = RepoPinMode.None;
-
-                foreach (var repo in repos)
+                if (!isDevGroup)
                 {
-                    if (string.Equals(repo.RepoURL, repoURL, StringComparison.OrdinalIgnoreCase))
+                    if (ImGui.MenuItem("复制仓库链接"))
+                        InstallerClipboard.Copy(repoURL, "仓库链接");
+
+                    var pinMode = RepoPinMode.None;
+
+                    foreach (var repo in repos)
                     {
-                        pinMode        = repo.PinMode;
-                        repoRefreshing = repo.State == PluginRepositoryState.InProgress;
-                        break;
+                        if (string.Equals(repo.RepoURL, repoURL, StringComparison.OrdinalIgnoreCase))
+                        {
+                            pinMode        = repo.PinMode;
+                            repoRefreshing = repo.State == PluginRepositoryState.InProgress;
+                            break;
+                        }
                     }
+
+                    if (ImGui.MenuItem
+                        (
+                            repoRefreshing ?
+                                "正在刷新仓库……" :
+                                "刷新仓库",
+                            false,
+                            !repoRefreshing
+                        ))
+                        this.repos.RefreshSingleRepo(repoURL);
+
+                    if (onOpenRepositoriesRequested != null && ImGui.MenuItem("管理仓库"))
+                        onOpenRepositoriesRequested();
+
+                    ImGui.Separator();
+
+                    if (ImGui.MenuItem
+                        (
+                            pinMode == RepoPinMode.Top ?
+                                "取消置顶" :
+                                "置顶仓库"
+                        ))
+                        this.repos.SetRepoPin
+                        (
+                            repoURL,
+                            pinMode == RepoPinMode.Top ?
+                                RepoPinMode.None :
+                                RepoPinMode.Top
+                        );
+
+                    if (ImGui.MenuItem
+                        (
+                            pinMode == RepoPinMode.Bottom ?
+                                "取消置底" :
+                                "置底仓库"
+                        ))
+                        this.repos.SetRepoPin
+                        (
+                            repoURL,
+                            pinMode == RepoPinMode.Bottom ?
+                                RepoPinMode.None :
+                                RepoPinMode.Bottom
+                        );
+
+                    ImGui.Separator();
+                }
+                else if (onOpenRepositoriesRequested != null)
+                {
+                    if (ImGui.MenuItem("管理仓库"))
+                        onOpenRepositoriesRequested();
+
+                    ImGui.Separator();
                 }
 
-                if (ImGui.MenuItem
-                    (
-                        repoRefreshing ?
-                            "正在刷新仓库……" :
-                            "刷新仓库",
-                        false,
-                        !repoRefreshing
-                    ))
-                    this.repos.RefreshSingleRepo(repoURL);
+                break;
+            }
 
-                if (onOpenRepositoriesRequested != null && ImGui.MenuItem("管理仓库"))
-                    onOpenRepositoriesRequested();
+            case PluginListGroupKind.Folder when group.FolderGUID is { } folderGUID:
+            {
+                if (group.MissingCount > 0 && ImGui.MenuItem($"安装缺失插件（{group.MissingCount}）", false, !safeMode))
+                    this.profileModals.ShowFolderMissingPlugins(folderGUID, group.DisplayName);
 
-                ImGui.Separator();
-
-                if (ImGui.MenuItem
+                if (ImGui.MenuItem("重命名……"))
+                {
+                    var targetGUID = folderGUID;
+                    this.profileModals.ShowTextPrompt
                     (
-                        pinMode == RepoPinMode.Top ?
-                            "取消置顶" :
-                            "置顶仓库"
-                    ))
-                    this.repos.SetRepoPin
-                    (
-                        repoURL,
-                        pinMode == RepoPinMode.Top ?
-                            RepoPinMode.None :
-                            RepoPinMode.Top
+                        "重命名文件夹",
+                        group.DisplayName,
+                        "保存",
+                        name => this.actions.Report(this.profiles.RenameFolder(targetGUID, name))
                     );
+                }
 
-                if (ImGui.MenuItem
-                    (
-                        pinMode == RepoPinMode.Bottom ?
-                            "取消置底" :
-                            "置底仓库"
-                    ))
-                    this.repos.SetRepoPin
-                    (
-                        repoURL,
-                        pinMode == RepoPinMode.Bottom ?
-                            RepoPinMode.None :
-                            RepoPinMode.Bottom
-                    );
+                using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error))
+                {
+                    if (ImGui.MenuItem("删除文件夹"))
+                        this.actions.Report(this.profiles.DeleteFolder(folderGUID));
+                }
 
                 ImGui.Separator();
+                break;
             }
-            else if (onOpenRepositoriesRequested != null)
-            {
-                if (ImGui.MenuItem("管理仓库"))
-                    onOpenRepositoriesRequested();
-
-                ImGui.Separator();
-            }
-        }
-        else if (group.Kind == PluginListGroupKind.Folder && group.FolderGUID is { } folderGUID)
-        {
-            if (group.MissingCount > 0 && ImGui.MenuItem($"安装缺失插件（{group.MissingCount}）", false, !safeMode))
-                this.profileModals.ShowFolderMissingPlugins(folderGUID, group.DisplayName);
-
-            if (ImGui.MenuItem("重命名……"))
-            {
-                var targetGUID = folderGUID;
-                this.profileModals.ShowTextPrompt
-                (
-                    "重命名文件夹",
-                    group.DisplayName,
-                    "保存",
-                    name => this.actions.Report(this.profiles.RenameFolder(targetGUID, name))
-                );
-            }
-
-            using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error))
-            {
-                if (ImGui.MenuItem("删除文件夹"))
-                    this.actions.Report(this.profiles.DeleteFolder(folderGUID));
-            }
-
-            ImGui.Separator();
         }
 
         // 统一批量操作模型（仓库、自定义文件夹、未分类共用）
-        var currentGroup = groups?.FirstOrDefault(g => g.Kind == group.Kind && string.Equals(g.Key, group.Key, StringComparison.Ordinal)) ?? group;
-        var canBatch     = !safeMode && !this.profiles.IsBusy;
+        var (kind, key, displayName, _, _, _, count, enableableCount, disableableCount, updatableCount, missingCount) =
+            groups?.FirstOrDefault(g => g.Kind == group.Kind && string.Equals(g.Key, group.Key, StringComparison.Ordinal)) ?? group;
+        var canBatch = !safeMode && !this.profiles.IsBusy;
 
-        if (ImGui.MenuItem($"启用全部插件（{currentGroup.EnableableCount}）", false, canBatch && currentGroup.EnableableCount > 0))
-            this.actions.Report(this.operations.SubmitBatchSetEnabledByGroup(currentGroup.Kind, currentGroup.Key, true));
+        if (ImGui.MenuItem($"全部启用（{enableableCount}）", false, canBatch && enableableCount > 0))
+            this.actions.Report(this.operations.SubmitBatchSetEnabledByGroup(kind, key, true));
 
-        if (ImGui.MenuItem($"禁用全部插件（{currentGroup.DisableableCount}）", false, canBatch && currentGroup.DisableableCount > 0))
-            this.actions.Report(this.operations.SubmitBatchSetEnabledByGroup(currentGroup.Kind, currentGroup.Key, false));
+        if (ImGui.MenuItem($"全部禁用（{disableableCount}）", false, canBatch && disableableCount > 0))
+            this.actions.Report(this.operations.SubmitBatchSetEnabledByGroup(kind, key, false));
 
-        if (ImGui.MenuItem($"更新全部插件（{currentGroup.UpdatableCount}）", false, !safeMode && !repoRefreshing && currentGroup.UpdatableCount > 0))
-            this.actions.Report(this.operations.SubmitBatchUpdateByGroup(currentGroup.Kind, currentGroup.Key));
+        if (ImGui.MenuItem($"全部更新（{updatableCount}）", false, !safeMode && !repoRefreshing && updatableCount > 0))
+            this.actions.Report(this.operations.SubmitBatchUpdateByGroup(kind, key));
 
         ImGui.Separator();
 
-        if (ImGui.MenuItem("导出分享码", false, currentGroup.Count > 0 || currentGroup.MissingCount > 0))
+        if (ImGui.MenuItem("导出分享码", false, count > 0 || missingCount > 0))
         {
-            var exported = this.profiles.ExportShareCodeFromGroup(currentGroup.Kind, currentGroup.Key);
+            var exported = this.profiles.ExportShareCodeFromGroup(kind, key);
             if (exported.Success && !string.IsNullOrEmpty(exported.Value))
                 InstallerClipboard.Copy(exported.Value, "分享码");
             else if (!string.IsNullOrEmpty(exported.ErrorMessage))
                 this.actions.Report(CommandResult.Fail(exported.ErrorMessage));
         }
 
-        if (ImGui.MenuItem("以此新建方案……", false, currentGroup.Count > 0))
+        if (ImGui.MenuItem("保存为方案……", false, count > 0))
         {
-            var kind = currentGroup.Kind;
-            var key  = currentGroup.Key;
             this.profileModals.ShowTextPrompt
             (
-                "以此新建方案",
-                currentGroup.DisplayName,
+                "保存为方案",
+                displayName,
                 "创建",
                 name =>
                 {

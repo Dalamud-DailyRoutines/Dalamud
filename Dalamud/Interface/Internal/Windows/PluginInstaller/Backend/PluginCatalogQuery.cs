@@ -51,7 +51,7 @@ internal sealed class PluginCatalogQuery
         var list    = new List<PluginFolderMembership>(folders.Count);
 
         foreach (var folder in folders)
-            list.Add(new PluginFolderMembership(folder.Guid, folder.Name, folder.ContainsPlugin(workingPluginId, internalName, installedIds)));
+            list.Add(new PluginFolderMembership(folder.GUID, folder.Name, folder.ContainsPlugin(workingPluginId, internalName, installedIds)));
 
         return list;
     }
@@ -366,8 +366,7 @@ internal sealed class PluginCatalogQuery
                 hasDevPlugins = true;
                 devCount++;
             }
-
-            if (!plugin.IsDev && catalog.UpdatesByPlugin.TryGetValue(plugin, out var update))
+            else if (catalog.UpdatesByPlugin.TryGetValue(plugin, out var update))
             {
                 updatableCount++;
                 if (PluginCapabilities.IsReadyForBatchUpdate(catalog, update, pm, prof, includeDisabledInBatchUpdate))
@@ -514,7 +513,7 @@ internal sealed class PluginCatalogQuery
     )
     {
         var folders = prof.Folders;
-        var (byId, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
+        var (byID, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
         var flattened        = new List<PluginRow>(sourceRows.Count);
         var groups           = new List<PluginListGroup>(folders.Count + 1);
         var assignedRowIndex = new HashSet<int>();
@@ -527,17 +526,17 @@ internal sealed class PluginCatalogQuery
 
         foreach (var folder in folders)
         {
-            var folderPluginIds = new HashSet<Guid>();
+            var folderPluginIDs = new HashSet<Guid>();
             var folderPlugins   = new List<LocalPlugin>();
             var missingCount    = 0;
 
             foreach (var entry in folder.GetEntriesSnapshot())
             {
-                var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+                var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, byID, byName);
 
                 if (resolved != null)
                 {
-                    if (folderPluginIds.Add(resolved.EffectiveWorkingPluginId))
+                    if (folderPluginIDs.Add(resolved.EffectiveWorkingPluginId))
                         folderPlugins.Add(resolved);
                 }
                 else
@@ -552,7 +551,7 @@ internal sealed class PluginCatalogQuery
             {
                 var row = sourceRows[i];
 
-                if (row.WorkingPluginID != Guid.Empty && folderPluginIds.Contains(row.WorkingPluginID))
+                if (row.WorkingPluginID != Guid.Empty && folderPluginIDs.Contains(row.WorkingPluginID))
                 {
                     flattened.Add(row);
                     assignedRowIndex.Add(i);
@@ -583,9 +582,9 @@ internal sealed class PluginCatalogQuery
                 new PluginListGroup
                 (
                     PluginListGroupKind.Folder,
-                    folder.Guid.ToString("N"),
+                    folder.GUID.ToString("N"),
                     folder.Name,
-                    folder.Guid,
+                    folder.GUID,
                     null,
                     startIndex,
                     count,
@@ -607,7 +606,7 @@ internal sealed class PluginCatalogQuery
 
             var row = sourceRows[i];
             flattened.Add(row);
-            if (row.WorkingPluginID != Guid.Empty && byId.TryGetValue(row.WorkingPluginID, out var local))
+            if (row.WorkingPluginID != Guid.Empty && byID.TryGetValue(row.WorkingPluginID, out var local))
                 uncatPlugins.Add(local);
         }
 

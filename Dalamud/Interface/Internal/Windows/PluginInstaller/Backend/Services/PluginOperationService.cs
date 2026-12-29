@@ -841,18 +841,18 @@ internal sealed class PluginOperationService
             case PluginListGroupKind.Repo:
                 return [.. catalog.Installed.Where(p => PluginOperationRunner.MatchesRepoKey(p, key))];
 
-            case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGuid):
+            case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGUID):
             {
-                var folder = prof.FindFolder(folderGuid);
+                var folder = prof.FindFolder(folderGUID);
                 if (folder == null)
                     return [];
 
-                var (byId, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
+                var (byID, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
                 var matched = new List<LocalPlugin>();
 
                 foreach (var entry in folder.GetEntriesSnapshot())
                 {
-                    var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+                    var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, byID, byName);
                     if (resolved != null && !matched.Contains(resolved))
                         matched.Add(resolved);
                 }

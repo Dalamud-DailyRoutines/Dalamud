@@ -7,9 +7,12 @@ using System.Threading.Tasks;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Player;
 using Dalamud.Logging.Internal;
+using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
+using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;
 
 namespace Dalamud.Plugin.Internal.Profiles;
 
@@ -22,13 +25,13 @@ internal sealed partial class ProfileManager : IServiceType
     private static readonly ModuleLog            Log          = ModuleLog.Create<ProfileManager>();
     private static readonly ProfilePluginSummary EmptySummary = new(false, 0, []);
 
-    private readonly DalamudConfiguration               config;
-    private readonly List<PluginProfile>                profiles          = [];
-    private readonly List<PluginFolder>                 folders           = [];
-    private readonly List<CharacterProfileBindingModel> characterBindings = [];
-    private readonly Lock                               dataLock          = new();
-    private readonly Lock                               summaryLock       = new();
-    private readonly SemaphoreSlim                      applySemaphore    = new(1, 1);
+    private readonly DalamudConfiguration          config;
+    private readonly List<PluginProfile>           profiles          = [];
+    private readonly List<PluginFolder>            folders           = [];
+    private readonly List<CharacterProfileBinding> characterBindings = [];
+    private readonly Lock                          dataLock          = new();
+    private readonly Lock                          summaryLock       = new();
+    private readonly SemaphoreSlim                 applySemaphore    = new(1, 1);
 
     private PluginProfile   activeProfile;
     private long            summaryGeneration;
@@ -77,7 +80,7 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// Gets 当前生效方案的 GUID。
     /// </summary>
-    public Guid ActiveProfileGuid => this.ActiveProfile.Guid;
+    public Guid ActiveProfileGUID => this.ActiveProfile.GUID;
 
     /// <summary>
     /// Gets 所有自定义文件夹的只读快照。
@@ -99,7 +102,7 @@ internal sealed partial class ProfileManager : IServiceType
         get
         {
             using (this.dataLock.EnterScope())
-                return [.. this.characterBindings.Select(x => new CharacterBinding(x.ContentId, x.DisplayName, x.ServerName, x.ProfileGuid))];
+                return [.. this.characterBindings.Select(x => new CharacterBinding(x.ContentID, x.DisplayName, x.ServerName, x.ProfileGUID))];
         }
     }
 
@@ -121,10 +124,10 @@ internal sealed partial class ProfileManager : IServiceType
     public bool IsBusy => this.applySemaphore.CurrentCount == 0;
 
     /// <summary>
-    /// 获取当前已登录角色或大厅选中角色的 ContentId。
+    /// 获取当前已登录角色或大厅选中角色的 Content ID。
     /// </summary>
-    /// <returns>角色 ContentId；不可用时返回 <see langword="null"/>。</returns>
-    public static unsafe ulong? FindApplicableContentIdFromGameState()
+    /// <returns>角色 Content ID；不可用时返回 <see langword="null"/>。</returns>
+    public static unsafe ulong? FindApplicableContentIDFromGameState()
     {
         var cid = Service<PlayerState>.GetNullable()?.ContentId;
         if (cid != null && cid != 0)
@@ -142,19 +145,19 @@ internal sealed partial class ProfileManager : IServiceType
     /// </summary>
     /// <param name="installed">已安装插件集合。</param>
     /// <returns>双键查找表。</returns>
-    public static (Dictionary<Guid, LocalPlugin> ById, Dictionary<string, List<LocalPlugin>> ByInternalName) BuildInstalledLookups
+    public static (Dictionary<Guid, LocalPlugin> ByID, Dictionary<string, List<LocalPlugin>> ByInternalName) BuildInstalledLookups
     (
         IEnumerable<LocalPlugin> installed
     )
     {
-        var byId           = new Dictionary<Guid, LocalPlugin>();
+        var byID           = new Dictionary<Guid, LocalPlugin>();
         var byInternalName = new Dictionary<string, List<LocalPlugin>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var plugin in installed)
         {
             var id = plugin.EffectiveWorkingPluginId;
             if (id != Guid.Empty)
-                byId.TryAdd(id, plugin);
+                byID.TryAdd(id, plugin);
 
             var name = plugin.Manifest.InternalName;
             if (string.IsNullOrEmpty(name))
@@ -169,26 +172,26 @@ internal sealed partial class ProfileManager : IServiceType
             candidates.Add(plugin);
         }
 
-        return (byId, byInternalName);
+        return (byID, byInternalName);
     }
 
     /// <summary>
     /// 将工作 ID 与内部名解析为已安装插件（优先匹配 ID，缺失时按内部名回退匹配）。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
-    /// <param name="installedById">按 ID 索引的查找表。</param>
+    /// <param name="installedByID">按 ID 索引的查找表。</param>
     /// <param name="installedByInternalName">按内部名索引的查找表。</param>
     /// <returns>匹配的已安装插件；未找到时返回 <see langword="null"/>。</returns>
     public static LocalPlugin? ResolveInstalledPlugin
     (
-        Guid                                           workingPluginId,
+        Guid                                           workingPluginID,
         string?                                        internalName,
-        IReadOnlyDictionary<Guid, LocalPlugin>         installedById,
+        IReadOnlyDictionary<Guid, LocalPlugin>         installedByID,
         IReadOnlyDictionary<string, List<LocalPlugin>> installedByInternalName
     )
     {
-        if (workingPluginId != Guid.Empty && installedById.TryGetValue(workingPluginId, out var exact))
+        if (workingPluginID != Guid.Empty && installedByID.TryGetValue(workingPluginID, out var exact))
             return exact;
 
         if (!string.IsNullOrEmpty(internalName) && installedByInternalName.TryGetValue(internalName, out var candidates))
@@ -216,46 +219,46 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 无锁读取某插件在当前生效方案中是否期望启用。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <returns>是否期望启用。</returns>
-    public bool GetWantStateFast(Guid workingPluginId) =>
-        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginId, out var summary) && summary.IsWanted;
+    public bool GetWantStateFast(Guid workingPluginID) =>
+        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginID, out var summary) && summary.IsWanted;
 
     /// <summary>
     /// 获取某插件的缓存摘要（当前方案期望状态及所属文件夹）。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <returns>插件摘要。</returns>
-    public ProfilePluginSummary GetPluginProfileSummary(Guid workingPluginId) =>
-        this.GetOrRebuildSummaryCache().GetValueOrDefault(workingPluginId, EmptySummary);
+    public ProfilePluginSummary GetPluginProfileSummary(Guid workingPluginID) =>
+        this.GetOrRebuildSummaryCache().GetValueOrDefault(workingPluginID, EmptySummary);
 
     /// <summary>
     /// 判断某插件是否属于任意自定义文件夹。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <returns>是否在任意自定义文件夹中。</returns>
-    public bool IsInAnyCustomFolder(Guid workingPluginId) =>
-        this.GetPluginProfileSummary(workingPluginId).FolderCount > 0;
+    public bool IsInAnyCustomFolder(Guid workingPluginID) =>
+        this.GetPluginProfileSummary(workingPluginID).FolderCount > 0;
 
     /// <summary>
     /// 尝试读取某插件在当前生效方案中已记录的启用状态。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <returns>已记录状态；未记录时返回 <see langword="null"/>。</returns>
-    public bool? TryGetPluginEnabledState(Guid workingPluginId) =>
-        this.ActiveProfile.TryGetPluginEnabledState(workingPluginId);
+    public bool? TryGetPluginEnabledState(Guid workingPluginID) =>
+        this.ActiveProfile.TryGetPluginEnabledState(workingPluginID);
 
     /// <summary>
     /// 获取所有方案中记录过状态的插件工作 ID 集合。
     /// </summary>
     /// <returns>插件工作 ID 列表。</returns>
-    public IReadOnlyList<Guid> GetStoredPluginStateIds()
+    public IReadOnlyList<Guid> GetStoredPluginStateIDs()
     {
         var ids = new HashSet<Guid>();
 
         foreach (var profile in this.Profiles)
         {
-            foreach (var id in profile.GetStoredPluginIds())
+            foreach (var id in profile.GetStoredPluginIDs())
                 ids.Add(id);
         }
 
@@ -265,24 +268,24 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 读取某插件在当前生效方案中的期望状态，若尚未记录则按默认值写入。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
     /// <param name="defaultState">未记录时的默认状态。</param>
     /// <param name="addIfNotDeclared">是否自动持久化默认状态。</param>
     /// <returns>是否期望启用。</returns>
-    public Task<bool> GetWantStateAsync(Guid workingPluginId, string? internalName, bool defaultState, bool addIfNotDeclared = true)
+    public Task<bool> GetWantStateAsync(Guid workingPluginID, string? internalName, bool defaultState, bool addIfNotDeclared = true)
     {
         var active = this.ActiveProfile;
-        var stored = active.TryGetPluginEnabledState(workingPluginId);
+        var stored = active.TryGetPluginEnabledState(workingPluginID);
         if (stored.HasValue)
             return Task.FromResult(stored.Value);
 
-        if (addIfNotDeclared && workingPluginId != Guid.Empty)
+        if (addIfNotDeclared && workingPluginID != Guid.Empty)
         {
-            if (active.SetPluginState(workingPluginId, internalName, defaultState))
+            if (active.SetPluginState(workingPluginID, internalName, defaultState))
             {
                 Log.Verbose
-                    ("{Guid}({InternalName}) was not in active profile {Profile}, adding with {Default}", workingPluginId, internalName, active, defaultState);
+                    ("{Guid}({InternalName}) was not in active profile {Profile}, adding with {Default}", workingPluginID, internalName, active, defaultState);
                 this.config.QueueSave();
                 this.NotifyDataChanged();
             }
@@ -296,17 +299,17 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 在当前生效方案中设置某插件的启用状态，并可选立即应用运行态。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
     /// <param name="enabled">目标启用状态。</param>
     /// <param name="apply">是否立即加载/卸载插件。</param>
     /// <returns>异步任务。</returns>
-    public async Task SetPluginEnabledStateAsync(Guid workingPluginId, string? internalName, bool enabled, bool apply = false)
+    public async Task SetPluginEnabledStateAsync(Guid workingPluginID, string? internalName, bool enabled, bool apply = false)
     {
-        if (workingPluginId == Guid.Empty)
+        if (workingPluginID == Guid.Empty)
             return;
 
-        var changed = this.ActiveProfile.SetPluginState(workingPluginId, internalName, enabled);
+        var changed = this.ActiveProfile.SetPluginState(workingPluginID, internalName, enabled);
 
         if (changed)
         {
@@ -317,7 +320,7 @@ internal sealed partial class ProfileManager : IServiceType
         if (apply)
         {
             var pm              = Service<PluginManager>.Get();
-            var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
+            var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginID);
             if (installedPlugin != null)
                 await pm.ApplyPluginRunningStateAsync(installedPlugin, enabled, PluginLoadReason.Installer).ConfigureAwait(false);
         }
@@ -326,18 +329,18 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 将某插件在所有方案中统一设为启用或禁用，并应用到当前运行态。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
+    /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
     /// <param name="enabled">目标启用状态。</param>
     /// <returns>异步任务。</returns>
-    public async Task SetPluginEnabledInAllProfilesAsync(Guid workingPluginId, string? internalName, bool enabled)
+    public async Task SetPluginEnabledInAllProfilesAsync(Guid workingPluginID, string? internalName, bool enabled)
     {
-        if (workingPluginId == Guid.Empty)
+        if (workingPluginID == Guid.Empty)
             return;
 
         var anyChanged = false;
         foreach (var profile in this.Profiles)
-            anyChanged |= profile.SetPluginState(workingPluginId, internalName, enabled);
+            anyChanged |= profile.SetPluginState(workingPluginID, internalName, enabled);
 
         if (anyChanged)
         {
@@ -346,7 +349,7 @@ internal sealed partial class ProfileManager : IServiceType
         }
 
         var pm              = Service<PluginManager>.Get();
-        var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
+        var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginID);
         if (installedPlugin != null)
             await pm.ApplyPluginRunningStateAsync(installedPlugin, enabled, PluginLoadReason.Installer).ConfigureAwait(false);
     }
@@ -354,12 +357,12 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 从所有方案中移除已卸载插件的状态记录。
     /// </summary>
-    /// <param name="workingPluginId">插件工作 ID。</param>
-    public void RemovePluginEnabledState(Guid workingPluginId)
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    public void RemovePluginEnabledState(Guid workingPluginID)
     {
         var anyRemoved = false;
         foreach (var profile in this.Profiles)
-            anyRemoved |= profile.RemovePluginState(workingPluginId);
+            anyRemoved |= profile.RemovePluginState(workingPluginID);
 
         if (anyRemoved)
         {
@@ -383,9 +386,9 @@ internal sealed partial class ProfileManager : IServiceType
             var baseName = name.IsNullOrWhitespace() ?
                                "新方案" :
                                name.Trim();
-            var model = new PluginProfileModel
+            var model = new PluginProfileData
             {
-                Guid = Guid.NewGuid(),
+                GUID = Guid.NewGuid(),
                 Name = this.GenerateUniqueProfileNameLocked(baseName)
             };
 
@@ -395,9 +398,9 @@ internal sealed partial class ProfileManager : IServiceType
                 {
                     model.Plugins.Add
                     (
-                        new PluginProfileEntryModel
+                        new PluginProfileEntry
                         {
-                            WorkingPluginID = entry.WorkingPluginId,
+                            WorkingPluginID = entry.WorkingPluginID,
                             InternalName    = entry.InternalName,
                             IsEnabled       = entry.IsEnabled
                         }
@@ -423,7 +426,7 @@ internal sealed partial class ProfileManager : IServiceType
     /// <returns>新建的方案实例。</returns>
     public PluginProfile CreateProfileFromEnabledPlugins(string? name, IEnumerable<LocalPlugin> enabledPlugins)
     {
-        var enabledIds = enabledPlugins.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
+        var enabledIDs = enabledPlugins.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
         var installed  = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
 
         PluginProfile created;
@@ -433,9 +436,9 @@ internal sealed partial class ProfileManager : IServiceType
             var baseName = name.IsNullOrWhitespace() ?
                                "新方案" :
                                name.Trim();
-            var model = new PluginProfileModel
+            var model = new PluginProfileData
             {
-                Guid = Guid.NewGuid(),
+                GUID = Guid.NewGuid(),
                 Name = this.GenerateUniqueProfileNameLocked(baseName)
             };
 
@@ -447,11 +450,11 @@ internal sealed partial class ProfileManager : IServiceType
 
                 model.Plugins.Add
                 (
-                    new PluginProfileEntryModel
+                    new PluginProfileEntry
                     {
                         WorkingPluginID = id,
                         InternalName    = plugin.Manifest.InternalName,
-                        IsEnabled       = enabledIds.Contains(id)
+                        IsEnabled       = enabledIDs.Contains(id)
                     }
                 );
             }
@@ -469,16 +472,16 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 重命名自定义方案。
     /// </summary>
-    /// <param name="profileGuid">方案 GUID。</param>
+    /// <param name="profileGUID">方案 GUID。</param>
     /// <param name="newName">新名称。</param>
     /// <returns>是否成功。</returns>
-    public bool RenameProfile(Guid profileGuid, string newName)
+    public bool RenameProfile(Guid profileGUID, string newName)
     {
         var trimmed = newName.Trim();
-        if (trimmed.Length == 0 || profileGuid == DefaultProfileGUID)
+        if (trimmed.Length == 0 || profileGUID == DefaultProfileGUID)
             return false;
 
-        var profile = this.FindProfile(profileGuid);
+        var profile = this.FindProfile(profileGUID);
         if (profile == null)
             return false;
 
@@ -489,31 +492,31 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 删除自定义方案；若正在使用该方案则自动切换回默认方案并应用差集。
     /// </summary>
-    /// <param name="profileGuid">方案 GUID。</param>
+    /// <param name="profileGUID">方案 GUID。</param>
     /// <returns>异步任务，返回是否删除成功。</returns>
-    public async Task<bool> DeleteProfileAsync(Guid profileGuid)
+    public async Task<bool> DeleteProfileAsync(Guid profileGUID)
     {
-        if (profileGuid == DefaultProfileGUID)
+        if (profileGUID == DefaultProfileGUID)
             return false;
 
         bool wasActive;
 
         using (this.dataLock.EnterScope())
         {
-            var target = this.profiles.FirstOrDefault(x => x.Guid == profileGuid);
+            var target = this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
             if (target == null)
                 return false;
 
             wasActive = ReferenceEquals(this.activeProfile, target);
             this.profiles.Remove(target);
             this.config.PluginProfiles.Remove(target.Model);
-            this.characterBindings.RemoveAll(x => x.ProfileGuid               == profileGuid);
-            this.config.CharacterProfileBindings.RemoveAll(x => x.ProfileGuid == profileGuid);
+            this.characterBindings.RemoveAll(x => x.ProfileGUID               == profileGUID);
+            this.config.CharacterProfileBindings.RemoveAll(x => x.ProfileGUID == profileGUID);
 
             if (wasActive)
             {
-                this.activeProfile          = this.profiles.First(x => x.IsDefault);
-                this.config.ActiveProfileId = this.activeProfile.Guid;
+                this.activeProfile            = this.profiles.First(x => x.IsDefault);
+                this.config.ActiveProfileGUID = this.activeProfile.GUID;
             }
         }
 
@@ -529,10 +532,10 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 切换到指定方案，仅对当前运行态与目标方案的差集执行加载/卸载。
     /// </summary>
-    /// <param name="targetProfileGuid">目标方案 GUID。</param>
+    /// <param name="targetProfileGUID">目标方案 GUID。</param>
     /// <param name="reason">切换原因日志标识。</param>
     /// <returns>应用结果统计。</returns>
-    public async Task<ApplyResult> SwitchProfileAsync(Guid targetProfileGuid, string reason = "SwitchProfile")
+    public async Task<ApplyResult> SwitchProfileAsync(Guid targetProfileGUID, string reason = "SwitchProfile")
     {
         await this.applySemaphore.WaitAsync().ConfigureAwait(false);
 
@@ -540,12 +543,12 @@ internal sealed partial class ProfileManager : IServiceType
         {
             using (this.dataLock.EnterScope())
             {
-                var target = this.profiles.FirstOrDefault(x => x.Guid == targetProfileGuid);
+                var target = this.profiles.FirstOrDefault(x => x.GUID == targetProfileGUID);
                 if (target == null)
                     return new ApplyResult(0, 0, 0);
 
-                this.activeProfile          = target;
-                this.config.ActiveProfileId = target.Guid;
+                this.activeProfile            = target;
+                this.config.ActiveProfileGUID = target.GUID;
             }
 
             this.config.QueueSave();
@@ -562,43 +565,43 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 获取指定角色绑定的方案 GUID；未绑定时返回 <see langword="null"/>。
     /// </summary>
-    /// <param name="contentId">角色 ContentId。</param>
+    /// <param name="contentID">角色 Content ID。</param>
     /// <returns>绑定的方案 GUID，或 <see langword="null"/>。</returns>
-    public Guid? GetBoundProfileGuid(ulong contentId)
+    public Guid? GetBoundProfileGUID(ulong contentID)
     {
-        if (contentId == 0)
+        if (contentID == 0)
             return null;
 
         using (this.dataLock.EnterScope())
         {
-            var binding = this.characterBindings.FirstOrDefault(x => x.ContentId == contentId);
-            return binding?.ProfileGuid;
+            var binding = this.characterBindings.FirstOrDefault(x => x.ContentID == contentID);
+            return binding?.ProfileGUID;
         }
     }
 
     /// <summary>
-    /// 将指定角色 1 对 1 绑定到目标方案。
+    /// 将指定角色一对一绑定到目标方案。
     /// </summary>
-    /// <param name="contentId">角色 ContentId。</param>
+    /// <param name="contentID">角色 Content ID。</param>
     /// <param name="displayName">角色显示名。</param>
     /// <param name="serverName">服务器名。</param>
-    /// <param name="profileGuid">目标方案 GUID。</param>
+    /// <param name="profileGUID">目标方案 GUID。</param>
     /// <returns>是否成功。</returns>
-    public bool BindCharacterToProfile(ulong contentId, string displayName, string serverName, Guid profileGuid)
+    public bool BindCharacterToProfile(ulong contentID, string displayName, string serverName, Guid profileGUID)
     {
-        if (contentId == 0)
+        if (contentID == 0)
             return false;
 
         using (this.dataLock.EnterScope())
         {
-            if (this.profiles.All(x => x.Guid != profileGuid))
+            if (this.profiles.All(x => x.GUID != profileGUID))
                 return false;
 
-            var existing = this.characterBindings.FirstOrDefault(x => x.ContentId == contentId);
+            var existing = this.characterBindings.FirstOrDefault(x => x.ContentID == contentID);
 
             if (existing != null)
             {
-                existing.ProfileGuid = profileGuid;
+                existing.ProfileGUID = profileGUID;
                 if (!string.IsNullOrWhiteSpace(displayName))
                     existing.DisplayName = displayName;
                 if (!string.IsNullOrWhiteSpace(serverName))
@@ -606,12 +609,12 @@ internal sealed partial class ProfileManager : IServiceType
             }
             else
             {
-                var model = new CharacterProfileBindingModel
+                var model = new CharacterProfileBinding
                 {
-                    ContentId   = contentId,
+                    ContentID   = contentID,
                     DisplayName = displayName,
                     ServerName  = serverName,
-                    ProfileGuid = profileGuid
+                    ProfileGUID = profileGUID
                 };
                 this.characterBindings.Add(model);
                 this.config.CharacterProfileBindings.Add(model);
@@ -626,16 +629,16 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 解除指定角色的方案绑定。
     /// </summary>
-    /// <param name="contentId">角色 ContentId。</param>
+    /// <param name="contentID">角色 Content ID。</param>
     /// <returns>是否解除了绑定。</returns>
-    public bool UnbindCharacter(ulong contentId)
+    public bool UnbindCharacter(ulong contentID)
     {
         bool removed;
 
         using (this.dataLock.EnterScope())
         {
-            removed = this.characterBindings.RemoveAll(x => x.ContentId == contentId) > 0;
-            this.config.CharacterProfileBindings.RemoveAll(x => x.ContentId == contentId);
+            removed = this.characterBindings.RemoveAll(x => x.ContentID == contentID) > 0;
+            this.config.CharacterProfileBindings.RemoveAll(x => x.ContentID == contentID);
         }
 
         if (removed)
@@ -650,19 +653,19 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 登录指定角色时自动切换到该角色绑定的方案；若角色未绑定且存在其他角色绑定，则切回默认方案。
     /// </summary>
-    /// <param name="characterContentId">角色 ContentId。</param>
+    /// <param name="characterContentID">角色 Content ID。</param>
     /// <param name="reason">切换原因。</param>
     /// <returns>异步任务。</returns>
-    public async Task SwitchToCharacterProfileAsync(ulong characterContentId, string reason = "Login start")
+    public async Task SwitchToCharacterProfileAsync(ulong characterContentID, string reason = "Login start")
     {
-        if (characterContentId == 0 || !this.HasAnyCharacterBindings)
+        if (characterContentID == 0 || !this.HasAnyCharacterBindings)
             return;
 
-        var targetGuid = this.GetBoundProfileGuid(characterContentId) ?? DefaultProfileGUID;
-        if (targetGuid == this.ActiveProfileGuid)
+        var targetGUID = this.GetBoundProfileGUID(characterContentID) ?? DefaultProfileGUID;
+        if (targetGUID == this.ActiveProfileGUID)
             return;
 
-        await this.SwitchProfileAsync(targetGuid, reason).ConfigureAwait(false);
+        await this.SwitchProfileAsync(targetGUID, reason).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -671,7 +674,7 @@ internal sealed partial class ProfileManager : IServiceType
     /// <param name="name">文件夹名称。</param>
     /// <param name="entries">可选初始插件条目。</param>
     /// <returns>新建的文件夹实例。</returns>
-    public PluginFolder CreateFolder(string? name = null, IEnumerable<PluginFolderEntryModel>? entries = null)
+    public PluginFolder CreateFolder(string? name = null, IEnumerable<PluginFolderEntry>? entries = null)
     {
         PluginFolder created;
 
@@ -680,34 +683,34 @@ internal sealed partial class ProfileManager : IServiceType
             var baseName = name.IsNullOrWhitespace() ?
                                "新文件夹" :
                                name.Trim();
-            var model = new PluginFolderModel
+            var model = new PluginFolderData
             {
-                Guid = Guid.NewGuid(),
+                GUID = Guid.NewGuid(),
                 Name = this.GenerateUniqueFolderNameLocked(baseName)
             };
 
             if (entries != null)
             {
-                var seenIds   = new HashSet<Guid>();
+                var seenIDs   = new HashSet<Guid>();
                 var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var entry in entries)
                 {
-                    if (entry.WorkingPluginId != Guid.Empty && !seenIds.Add(entry.WorkingPluginId))
+                    if (entry.WorkingPluginID != Guid.Empty && !seenIDs.Add(entry.WorkingPluginID))
                         continue;
 
-                    if (entry.WorkingPluginId == Guid.Empty            &&
+                    if (entry.WorkingPluginID == Guid.Empty            &&
                         !string.IsNullOrWhiteSpace(entry.InternalName) &&
                         !seenNames.Add(entry.InternalName))
                         continue;
 
                     model.Plugins.Add
                     (
-                        new PluginFolderEntryModel
+                        new PluginFolderEntry
                         {
-                            WorkingPluginId = entry.WorkingPluginId,
+                            WorkingPluginID = entry.WorkingPluginID,
                             InternalName    = entry.InternalName,
-                            RepoUrl         = entry.RepoUrl
+                            RepoURL         = entry.RepoURL
                         }
                     );
                 }
@@ -726,16 +729,16 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 重命名自定义文件夹。
     /// </summary>
-    /// <param name="folderGuid">文件夹 GUID。</param>
+    /// <param name="folderGUID">文件夹 GUID。</param>
     /// <param name="newName">新名称。</param>
     /// <returns>是否成功。</returns>
-    public bool RenameFolder(Guid folderGuid, string newName)
+    public bool RenameFolder(Guid folderGUID, string newName)
     {
         var trimmed = newName.Trim();
         if (trimmed.Length == 0)
             return false;
 
-        var folder = this.FindFolder(folderGuid);
+        var folder = this.FindFolder(folderGUID);
         if (folder == null)
             return false;
 
@@ -746,15 +749,15 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 删除自定义文件夹（不影响任何插件运行状态或方案）。
     /// </summary>
-    /// <param name="folderGuid">文件夹 GUID。</param>
+    /// <param name="folderGUID">文件夹 GUID。</param>
     /// <returns>是否删除成功。</returns>
-    public bool DeleteFolder(Guid folderGuid)
+    public bool DeleteFolder(Guid folderGUID)
     {
         var removed = false;
 
         using (this.dataLock.EnterScope())
         {
-            var target = this.folders.FirstOrDefault(x => x.Guid == folderGuid);
+            var target = this.folders.FirstOrDefault(x => x.GUID == folderGUID);
 
             if (target != null)
             {
@@ -785,26 +788,26 @@ internal sealed partial class ProfileManager : IServiceType
             return null;
 
         var pm = Service<PluginManager>.GetNullable();
-        var (installedById, installedByInternalName) = BuildInstalledLookups(pm?.InstalledPlugins ?? []);
+        var (installedByID, installedByInternalName) = BuildInstalledLookups(pm?.InstalledPlugins ?? []);
 
-        var entries = new List<PluginFolderEntryModel>(bundle.Plugins.Count);
+        var entries = new List<PluginFolderEntry>(bundle.Plugins.Count);
 
         foreach (var item in bundle.Plugins)
         {
-            var     resolved = ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedById, installedByInternalName);
-            string? repoUrl  = null;
-            if (!string.IsNullOrWhiteSpace(item.RepoUrl))
-                repoUrl = item.RepoUrl;
+            var     resolved = ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedByID, installedByInternalName);
+            string? repoURL  = null;
+            if (!string.IsNullOrWhiteSpace(item.RepoURL))
+                repoURL = item.RepoURL;
             else if (resolved is { IsDev: false })
-                repoUrl = resolved.Manifest.InstalledFromUrl;
+                repoURL = resolved.Manifest.InstalledFromUrl;
 
             entries.Add
             (
-                new PluginFolderEntryModel
+                new PluginFolderEntry
                 {
-                    WorkingPluginId = resolved?.EffectiveWorkingPluginId ?? Guid.Empty,
+                    WorkingPluginID = resolved?.EffectiveWorkingPluginId ?? Guid.Empty,
                     InternalName    = resolved?.Manifest.InternalName    ?? item.InternalName,
-                    RepoUrl         = repoUrl
+                    RepoURL         = repoURL
                 }
             );
         }
@@ -826,20 +829,20 @@ internal sealed partial class ProfileManager : IServiceType
         try
         {
             var installed = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
-            var (installedById, installedByInternalName) = BuildInstalledLookups(installed);
+            var (installedByID, installedByInternalName) = BuildInstalledLookups(installed);
 
-            var targetIds  = new HashSet<Guid>();
+            var targetIDs  = new HashSet<Guid>();
             var active     = this.ActiveProfile;
             var anyChanged = false;
 
             foreach (var entry in folder.GetEntriesSnapshot())
             {
-                var resolved = ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByInternalName);
+                var resolved = ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, installedByID, installedByInternalName);
                 if (resolved == null)
                     continue;
 
                 var id = resolved.EffectiveWorkingPluginId;
-                targetIds.Add(id);
+                targetIDs.Add(id);
                 anyChanged |= active.SetPluginState(id, resolved.Manifest.InternalName, enabled);
             }
 
@@ -849,10 +852,10 @@ internal sealed partial class ProfileManager : IServiceType
                 this.NotifyDataChanged();
             }
 
-            if (targetIds.Count == 0)
+            if (targetIDs.Count == 0)
                 return new ApplyResult(0, 0, 0);
 
-            return await this.ApplyAllWantStatesCoreAsync(reason, targetIds).ConfigureAwait(false);
+            return await this.ApplyAllWantStatesCoreAsync(reason, targetIDs).ConfigureAwait(false);
         }
         finally
         {
@@ -883,15 +886,15 @@ internal sealed partial class ProfileManager : IServiceType
     /// 将所有方案与文件夹中空 GUID 的条目按内部名迁移为真实工作 ID。
     /// </summary>
     /// <param name="internalName">插件内部名称。</param>
-    /// <param name="newGuid">插件工作 ID。</param>
-    public void MigrateProfilesToGuidsForPlugin(string internalName, Guid newGuid)
+    /// <param name="newGUID">插件工作 ID。</param>
+    public void MigrateProfilesToGUIDsForPlugin(string internalName, Guid newGUID)
     {
-        if (internalName.IsNullOrEmpty() || newGuid == Guid.Empty)
+        if (internalName.IsNullOrEmpty() || newGUID == Guid.Empty)
             return;
 
         var profileMigrated = false;
         foreach (var profile in this.Profiles)
-            profileMigrated |= profile.MigrateEmptyGuid(internalName, newGuid);
+            profileMigrated |= profile.MigrateEmptyGUID(internalName, newGUID);
 
         if (profileMigrated)
         {
@@ -900,7 +903,7 @@ internal sealed partial class ProfileManager : IServiceType
         }
 
         foreach (var folder in this.Folders)
-            folder.MigrateEmptyGuid(internalName, newGuid);
+            folder.MigrateEmptyGUID(internalName, newGUID);
     }
 
     /// <summary>
@@ -914,8 +917,8 @@ internal sealed partial class ProfileManager : IServiceType
 
             foreach (var entry in profile.GetEntriesSnapshot())
             {
-                if (entry.WorkingPluginId != Guid.Empty && !seen.Add(entry.WorkingPluginId))
-                    throw new Exception($"Plugin '{entry.WorkingPluginId}'('{entry.InternalName}') is duplicated in profile '{profile.Guid}'('{profile.Name}')");
+                if (entry.WorkingPluginID != Guid.Empty && !seen.Add(entry.WorkingPluginID))
+                    throw new Exception($"Plugin '{entry.WorkingPluginID}'('{entry.InternalName}') is duplicated in profile '{profile.GUID}'('{profile.Name}')");
             }
         }
     }
@@ -923,29 +926,29 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 查找指定 GUID 的方案。
     /// </summary>
-    /// <param name="profileGuid">方案 GUID。</param>
+    /// <param name="profileGUID">方案 GUID。</param>
     /// <returns>匹配的方案；未找到时返回 <see langword="null"/>。</returns>
-    public PluginProfile? FindProfile(Guid profileGuid)
+    public PluginProfile? FindProfile(Guid profileGUID)
     {
         using (this.dataLock.EnterScope())
-            return this.profiles.FirstOrDefault(x => x.Guid == profileGuid);
+            return this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
     }
 
     /// <summary>
     /// 查找指定 GUID 的文件夹。
     /// </summary>
-    /// <param name="folderGuid">文件夹 GUID。</param>
+    /// <param name="folderGUID">文件夹 GUID。</param>
     /// <returns>匹配的文件夹；未找到时返回 <see langword="null"/>。</returns>
-    public PluginFolder? FindFolder(Guid folderGuid)
+    public PluginFolder? FindFolder(Guid folderGUID)
     {
         using (this.dataLock.EnterScope())
-            return this.folders.FirstOrDefault(x => x.Guid == folderGuid);
+            return this.folders.FirstOrDefault(x => x.GUID == folderGUID);
     }
 
     [GeneratedRegex(@" \(.* Mix\)")]
     private static partial Regex MixRegex();
 
-    private async Task<ApplyResult> ApplyAllWantStatesCoreAsync(string reason, HashSet<Guid>? targetPluginIds = null)
+    private async Task<ApplyResult> ApplyAllWantStatesCoreAsync(string reason, HashSet<Guid>? targetPluginIDs = null)
     {
         var succeeded = 0;
         var skipped   = 0;
@@ -953,27 +956,27 @@ internal sealed partial class ProfileManager : IServiceType
 
         try
         {
-            var wantedPluginIds = this.ActiveProfile.GetEnabledPluginIds();
+            var wantedPluginIDs = this.ActiveProfile.GetEnabledPluginIDs();
             Log.Information
             (
                 "Applying want states... (reason={Reason}, profile={Profile}, wantedCount={Count}, scoped={Scoped})",
                 reason,
                 this.ActiveProfile.Name,
-                wantedPluginIds.Count,
-                targetPluginIds != null
+                wantedPluginIDs.Count,
+                targetPluginIDs != null
             );
 
-            var pending = new List<(LocalPlugin Plugin, bool WantThis, Task<bool> ApplyTask)>();
-            var batchId = Guid.NewGuid();
+            var pending = new List<PendingPluginApply>();
+            var batchID = Guid.NewGuid();
             var pm      = Service<PluginManager>.Get();
 
             foreach (var installedPlugin in pm.InstalledPlugins)
             {
-                var pluginId = installedPlugin.EffectiveWorkingPluginId;
-                if (targetPluginIds != null && !targetPluginIds.Contains(pluginId))
+                var pluginID = installedPlugin.EffectiveWorkingPluginId;
+                if (targetPluginIDs != null && !targetPluginIDs.Contains(pluginID))
                     continue;
 
-                var wantThis = wantedPluginIds.Contains(pluginId);
+                var wantThis = wantedPluginIDs.Contains(pluginID);
 
                 switch (wantThis, installedPlugin.IsLoaded)
                 {
@@ -992,7 +995,7 @@ internal sealed partial class ProfileManager : IServiceType
                         continue;
                 }
 
-                var applyTask = pm.ApplyPluginRunningStateAsync(installedPlugin, wantThis, PluginLoadReason.Installer, batchId: batchId);
+                var applyTask = pm.ApplyPluginRunningStateAsync(installedPlugin, wantThis, PluginLoadReason.Installer, batchId: batchID);
 
                 if (applyTask.IsCompletedSuccessfully && !applyTask.Result)
                 {
@@ -1012,14 +1015,14 @@ internal sealed partial class ProfileManager : IServiceType
                         "Disabling",
                     installedPlugin.Manifest.InternalName
                 );
-                pending.Add((installedPlugin, wantThis, applyTask));
+                pending.Add(new PendingPluginApply(installedPlugin, wantThis, applyTask));
             }
 
-            foreach (var (installedPlugin, wantThis, applyTask) in pending)
+            foreach (var item in pending)
             {
                 try
                 {
-                    var ran = await applyTask.ConfigureAwait(false);
+                    var ran = await item.ApplyTask.ConfigureAwait(false);
 
                     if (!ran)
                     {
@@ -1027,9 +1030,9 @@ internal sealed partial class ProfileManager : IServiceType
                         continue;
                     }
 
-                    var matchedTarget = wantThis ?
-                                            installedPlugin.IsLoaded :
-                                            !installedPlugin.IsLoaded;
+                    var matchedTarget = item.WantThis ?
+                                            item.Plugin.IsLoaded :
+                                            !item.Plugin.IsLoaded;
                     if (matchedTarget)
                         succeeded++;
                     else
@@ -1038,7 +1041,7 @@ internal sealed partial class ProfileManager : IServiceType
                 catch (Exception ex)
                 {
                     failed++;
-                    Log.Error(ex, "Couldn't apply state for plugin {Name}", installedPlugin.Manifest.InternalName);
+                    Log.Error(ex, "Couldn't apply state for plugin {Name}", item.Plugin.Manifest.InternalName);
                 }
             }
 
@@ -1098,44 +1101,44 @@ internal sealed partial class ProfileManager : IServiceType
                 return current.Data;
 
             var                                    pm                      = Service<PluginManager>.GetNullable();
-            Dictionary<Guid, LocalPlugin>?         installedById           = null;
+            Dictionary<Guid, LocalPlugin>?         installedByID           = null;
             Dictionary<string, List<LocalPlugin>>? installedByInternalName = null;
             if (pm != null)
-                (installedById, installedByInternalName) = BuildInstalledLookups(pm.InstalledPlugins);
+                (installedByID, installedByInternalName) = BuildInstalledLookups(pm.InstalledPlugins);
 
-            var wantedIds       = this.ActiveProfile.GetEnabledPluginIds();
+            var wantedIDs       = this.ActiveProfile.GetEnabledPluginIDs();
             var foldersSnapshot = this.Folders;
             var membersByPlugin = new Dictionary<Guid, List<Guid>>();
 
             foreach (var folder in foldersSnapshot)
             {
-                var folderGuid = folder.Guid;
+                var folderGUID = folder.GUID;
 
                 foreach (var entry in folder.GetEntriesSnapshot())
                 {
-                    var targetId = installedById != null && installedByInternalName != null ?
+                    var targetID = installedByID != null && installedByInternalName != null ?
                                        ResolveInstalledPlugin
-                                           (entry.WorkingPluginId, entry.InternalName, installedById, installedByInternalName)?.EffectiveWorkingPluginId ??
-                                       entry.WorkingPluginId :
-                                       entry.WorkingPluginId;
+                                           (entry.WorkingPluginID, entry.InternalName, installedByID, installedByInternalName)?.EffectiveWorkingPluginId ??
+                                       entry.WorkingPluginID :
+                                       entry.WorkingPluginID;
 
-                    if (targetId == Guid.Empty)
+                    if (targetID == Guid.Empty)
                         continue;
 
-                    if (!membersByPlugin.TryGetValue(targetId, out var members))
+                    if (!membersByPlugin.TryGetValue(targetID, out var members))
                     {
                         members                   = [];
-                        membersByPlugin[targetId] = members;
+                        membersByPlugin[targetID] = members;
                     }
 
-                    if (!members.Contains(folderGuid))
-                        members.Add(folderGuid);
+                    if (!members.Contains(folderGUID))
+                        members.Add(folderGUID);
                 }
             }
 
-            var newCache = new Dictionary<Guid, ProfilePluginSummary>(wantedIds.Count + membersByPlugin.Count);
+            var newCache = new Dictionary<Guid, ProfilePluginSummary>(wantedIDs.Count + membersByPlugin.Count);
 
-            foreach (var id in wantedIds)
+            foreach (var id in wantedIDs)
             {
                 if (membersByPlugin.TryGetValue(id, out var members))
                     newCache[id] = new ProfilePluginSummary(true, members.Count, [.. members]);
@@ -1170,13 +1173,13 @@ internal sealed partial class ProfileManager : IServiceType
             changed = true;
         }
 
-        var defaultModel = this.config.PluginProfiles.FirstOrDefault(x => x.Guid == DefaultProfileGUID);
+        var defaultModel = this.config.PluginProfiles.FirstOrDefault(x => x.GUID == DefaultProfileGUID);
 
         if (defaultModel == null)
         {
-            defaultModel = new PluginProfileModel
+            defaultModel = new PluginProfileData
             {
-                Guid = DefaultProfileGUID,
+                GUID = DefaultProfileGUID,
                 Name = PluginProfile.DEFAULT_NAME
             };
             this.config.PluginProfiles.Insert(0, defaultModel);
@@ -1194,12 +1197,12 @@ internal sealed partial class ProfileManager : IServiceType
         foreach (var model in this.config.PluginFolders)
             this.folders.Add(new PluginFolder(this, model));
 
-        var validProfileGuids = this.profiles.Select(x => x.Guid).ToHashSet();
+        var validProfileGUIDs = this.profiles.Select(x => x.GUID).ToHashSet();
         var seenCharacters    = new HashSet<ulong>();
 
         foreach (var binding in this.config.CharacterProfileBindings.ToArray())
         {
-            if (binding.ContentId == 0 || !validProfileGuids.Contains(binding.ProfileGuid) || !seenCharacters.Add(binding.ContentId))
+            if (binding.ContentID == 0 || !validProfileGUIDs.Contains(binding.ProfileGUID) || !seenCharacters.Add(binding.ContentID))
             {
                 this.config.CharacterProfileBindings.Remove(binding);
                 changed = true;
@@ -1209,13 +1212,13 @@ internal sealed partial class ProfileManager : IServiceType
             this.characterBindings.Add(binding);
         }
 
-        var active = this.profiles.FirstOrDefault(x => x.Guid == this.config.ActiveProfileId) ??
+        var active = this.profiles.FirstOrDefault(x => x.GUID == this.config.ActiveProfileGUID) ??
                      this.profiles.First(x => x.IsDefault);
 
-        if (this.config.ActiveProfileId != active.Guid)
+        if (this.config.ActiveProfileGUID != active.GUID)
         {
-            this.config.ActiveProfileId = active.Guid;
-            changed                     = true;
+            this.config.ActiveProfileGUID = active.GUID;
+            changed                       = true;
         }
 
         if (changed)
@@ -1227,24 +1230,24 @@ internal sealed partial class ProfileManager : IServiceType
 
     private void MigrateLegacyCollectionsLocked()
     {
-        var defaultModel = new PluginProfileModel
+        var defaultModel = new PluginProfileData
         {
-            Guid = DefaultProfileGUID,
+            GUID = DefaultProfileGUID,
             Name = PluginProfile.DEFAULT_NAME
         };
 
-        var seenDefaultIds = new HashSet<Guid>();
+        var seenDefaultIDs = new HashSet<Guid>();
 
         if (this.config.DefaultProfile is ProfileModelV1 legacyDefault)
         {
             foreach (var entry in legacyDefault.Plugins)
             {
-                if (entry.WorkingPluginId == Guid.Empty || !seenDefaultIds.Add(entry.WorkingPluginId))
+                if (entry.WorkingPluginId == Guid.Empty || !seenDefaultIDs.Add(entry.WorkingPluginId))
                     continue;
 
                 defaultModel.Plugins.Add
                 (
-                    new PluginProfileEntryModel
+                    new PluginProfileEntry
                     {
                         WorkingPluginID = entry.WorkingPluginId,
                         InternalName    = entry.InternalName,
@@ -1269,26 +1272,26 @@ internal sealed partial class ProfileManager : IServiceType
 
                 if (modelV1.EnableForCharacters && modelV1.EnabledCharacters is { Count: > 0 })
                 {
-                    var migratedProfile = new PluginProfileModel
+                    var migratedProfile = new PluginProfileData
                     {
-                        Guid = modelV1.Guid == Guid.Empty || modelV1.Guid == DefaultProfileGUID ?
+                        GUID = modelV1.Guid == Guid.Empty || modelV1.Guid == DefaultProfileGUID ?
                                    Guid.NewGuid() :
                                    modelV1.Guid,
                         Name = name
                     };
 
-                    var byId = new Dictionary<Guid, PluginProfileEntryModel>();
+                    var byID = new Dictionary<Guid, PluginProfileEntry>();
 
                     foreach (var baseEntry in defaultModel.Plugins)
                     {
-                        var copy = new PluginProfileEntryModel
+                        var copy = new PluginProfileEntry
                         {
                             WorkingPluginID = baseEntry.WorkingPluginID,
                             InternalName    = baseEntry.InternalName,
                             IsEnabled       = baseEntry.IsEnabled
                         };
                         migratedProfile.Plugins.Add(copy);
-                        byId[copy.WorkingPluginID] = copy;
+                        byID[copy.WorkingPluginID] = copy;
                     }
 
                     foreach (var entry in modelV1.Plugins)
@@ -1296,18 +1299,18 @@ internal sealed partial class ProfileManager : IServiceType
                         if (entry.WorkingPluginId == Guid.Empty)
                             continue;
 
-                        if (byId.TryGetValue(entry.WorkingPluginId, out var existing))
+                        if (byID.TryGetValue(entry.WorkingPluginId, out var existing))
                             existing.IsEnabled = entry.IsEnabled;
                         else
                         {
-                            var added = new PluginProfileEntryModel
+                            var added = new PluginProfileEntry
                             {
                                 WorkingPluginID = entry.WorkingPluginId,
                                 InternalName    = entry.InternalName,
                                 IsEnabled       = entry.IsEnabled
                             };
                             migratedProfile.Plugins.Add(added);
-                            byId[added.WorkingPluginID] = added;
+                            byID[added.WorkingPluginID] = added;
                         }
                     }
 
@@ -1320,21 +1323,21 @@ internal sealed partial class ProfileManager : IServiceType
 
                         this.config.CharacterProfileBindings.Add
                         (
-                            new CharacterProfileBindingModel
+                            new CharacterProfileBinding
                             {
-                                ContentId   = ch.ContentId,
+                                ContentID   = ch.ContentId,
                                 DisplayName = ch.DisplayName,
                                 ServerName  = ch.ServerName,
-                                ProfileGuid = migratedProfile.Guid
+                                ProfileGUID = migratedProfile.GUID
                             }
                         );
                     }
                 }
                 else
                 {
-                    var migratedFolder = new PluginFolderModel
+                    var migratedFolder = new PluginFolderData
                     {
-                        Guid = modelV1.Guid == Guid.Empty ?
+                        GUID = modelV1.Guid == Guid.Empty ?
                                    Guid.NewGuid() :
                                    modelV1.Guid,
                         Name = name
@@ -1347,9 +1350,9 @@ internal sealed partial class ProfileManager : IServiceType
 
                         migratedFolder.Plugins.Add
                         (
-                            new PluginFolderEntryModel
+                            new PluginFolderEntry
                             {
-                                WorkingPluginId = entry.WorkingPluginId,
+                                WorkingPluginID = entry.WorkingPluginId,
                                 InternalName    = entry.InternalName ?? string.Empty
                             }
                         );
@@ -1387,16 +1390,23 @@ internal sealed partial class ProfileManager : IServiceType
     /// <summary>
     /// 角色与方案绑定的只读快照。
     /// </summary>
-    /// <param name="ContentId">角色 ContentId。</param>
+    /// <param name="ContentID">角色 Content ID。</param>
     /// <param name="DisplayName">角色显示名。</param>
     /// <param name="ServerName">服务器名称。</param>
-    /// <param name="ProfileGuid">绑定的方案 GUID。</param>
+    /// <param name="ProfileGUID">绑定的方案 GUID。</param>
     internal readonly record struct CharacterBinding
     (
-        ulong  ContentId,
+        ulong  ContentID,
         string DisplayName,
         string ServerName,
-        Guid   ProfileGuid
+        Guid   ProfileGUID
+    );
+
+    private readonly record struct PendingPluginApply
+    (
+        LocalPlugin Plugin,
+        bool        WantThis,
+        Task<bool>  ApplyTask
     );
 
     private sealed record SummarySnapshot

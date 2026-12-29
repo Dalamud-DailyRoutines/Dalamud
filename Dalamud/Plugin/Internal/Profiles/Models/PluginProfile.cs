@@ -1,18 +1,18 @@
 using System.Collections.Generic;
 using Newtonsoft.Json;
 
-namespace Dalamud.Plugin.Internal.Profiles;
+namespace Dalamud.Plugin.Internal.Profiles.Models;
 
 /// <summary>
-/// 单个插件方案（套装）的持久化模型。
+/// 插件方案持久化数据。
 /// </summary>
-public sealed class PluginProfileModel
+public sealed class PluginProfile
 {
     /// <summary>
     /// Gets or sets 方案唯一标识。
     /// </summary>
     [JsonProperty("id")]
-    public Guid Guid { get; set; }
+    public Guid GUID { get; set; }
 
     /// <summary>
     /// Gets or sets 方案名称。
@@ -24,5 +24,5 @@ public sealed class PluginProfileModel
     /// Gets or sets 该方案记录的插件状态列表。
     /// </summary>
     [JsonProperty("p")]
-    public List<PluginProfileEntryModel> Plugins { get; set; } = [];
+    public List<PluginProfileEntry> Plugins { get; set; } = [];
 }

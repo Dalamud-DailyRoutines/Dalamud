@@ -13,6 +13,7 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Internal;
+using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
 
@@ -1100,9 +1101,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var          groupActive    = groupMode != PluginGroupMode.None;
         var groupTooltip = groupMode switch
         {
-            PluginGroupMode.ByRepo   => "分组：按仓库",
-            PluginGroupMode.ByFolder => "分组：按文件夹",
-            _                        => "分组：无"
+            PluginGroupMode.ByRepo   => "按仓库分组",
+            PluginGroupMode.ByFolder => "按文件夹分组",
+            _                        => "分组方式"
         };
         var groupIcon = groupMode == PluginGroupMode.ByFolder ?
                             FontAwesomeIcon.FolderOpen :
@@ -1178,9 +1179,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private void DrawProfileSwitcherButton(Action<float> place)
     {
         const string PROFILE_POPUP_ID = "##profile_switcher_popup";
-        var          overview         = backend.Profiles.GetProfileOverview();
-        var          hasCustom        = overview.Profiles.Count    > 1;
-        var          isNonDefault     = overview.ActiveProfileGUID != Plugin.Internal.Profiles.ProfileManager.DefaultProfileGUID;
+        var (activeProfileGUID, activeProfileName, profiles, bindings, currentCharacterContentID, currentCharacterName, currentCharacterServerName, isBusy) =
+            backend.Profiles.GetProfileOverview();
+        var hasCustom    = profiles.Count    > 1;
+        var isNonDefault = activeProfileGUID != ProfileManager.DefaultProfileGUID;
 
         if (!hasCustom)
         {
@@ -1190,18 +1192,17 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         }
         else
         {
-            var label = overview.ActiveProfileName;
-            var width = InstallerWidgets.GetButtonWidth(label, FontAwesomeIcon.Suitcase);
+            var width = InstallerWidgets.GetButtonWidth(activeProfileName, FontAwesomeIcon.Suitcase);
             place(width);
             if (InstallerWidgets.Button
                 (
                     "##profile_switcher",
-                    label,
+                    activeProfileName,
                     isNonDefault ?
                         ButtonKind.Primary :
                         ButtonKind.Secondary,
                     FontAwesomeIcon.Suitcase,
-                    !overview.IsBusy,
+                    !isBusy,
                     "切换插件方案",
                     width
                 ))
@@ -1218,13 +1219,13 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             if (!popup)
                 return;
 
-            foreach (var profile in overview.Profiles)
+            foreach (var profile in profiles)
             {
                 using var id = ImRaii.PushId(profile.GUID.ToString("N"));
                 var label = profile.IsBoundToCurrentCharacter ?
-                                $"{profile.Name}  [当前角色]" :
+                                $"{profile.Name}（当前角色）" :
                                 profile.Name;
-                if (ImGui.MenuItem(label, profile.IsActive, !overview.IsBusy))
+                if (ImGui.MenuItem(label, profile.IsActive, !isBusy))
                     pluginActions.Report(backend.Profiles.SwitchProfile(profile.GUID));
             }
 
@@ -1248,11 +1249,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
             if (ImGui.MenuItem("复制当前方案……"))
             {
-                var sourceGUID = overview.ActiveProfileGUID;
+                var sourceGUID = activeProfileGUID;
                 profileModals.ShowTextPrompt
                 (
                     "复制方案",
-                    $"{overview.ActiveProfileName} 副本",
+                    $"{activeProfileName} 副本",
                     "创建",
                     name =>
                     {
@@ -1263,12 +1264,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 );
             }
 
-            if (ImGui.MenuItem("将当前启用存为文件夹……"))
+            if (ImGui.MenuItem("将已启用插件保存为文件夹……"))
             {
                 profileModals.ShowTextPrompt
                 (
                     "保存为文件夹",
-                    overview.ActiveProfileName,
+                    activeProfileName,
                     "创建",
                     name =>
                     {
@@ -1285,26 +1286,26 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 );
             }
 
-            if (overview.CurrentCharacterContentID != 0)
+            if (currentCharacterContentID != 0)
             {
                 ImGui.Separator();
-                var currentBound = overview.Bindings.FirstOrDefault(b => b.ContentID == overview.CurrentCharacterContentID);
-                var isBoundHere  = currentBound?.ProfileGUID == overview.ActiveProfileGUID;
+                var currentBound = bindings.FirstOrDefault(b => b.ContentID == currentCharacterContentID);
+                var isBoundHere  = currentBound?.ProfileGUID == activeProfileGUID;
 
-                if (ImGui.MenuItem("绑定当前角色到此方案", isBoundHere))
+                if (ImGui.MenuItem("绑定到当前角色", isBoundHere))
                 {
                     if (isBoundHere)
-                        pluginActions.Report(backend.Profiles.UnbindCharacter(overview.CurrentCharacterContentID));
+                        pluginActions.Report(backend.Profiles.UnbindCharacter(currentCharacterContentID));
                     else
                     {
                         pluginActions.Report
                         (
                             backend.Profiles.BindCharacter
                             (
-                                overview.CurrentCharacterContentID,
-                                overview.CurrentCharacterName       ?? string.Empty,
-                                overview.CurrentCharacterServerName ?? string.Empty,
-                                overview.ActiveProfileGUID
+                                currentCharacterContentID,
+                                currentCharacterName       ?? string.Empty,
+                                currentCharacterServerName ?? string.Empty,
+                                activeProfileGUID
                             )
                         );
                     }
