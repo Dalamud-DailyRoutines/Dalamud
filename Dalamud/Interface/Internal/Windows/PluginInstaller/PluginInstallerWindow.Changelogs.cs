@@ -72,9 +72,9 @@ internal partial class PluginInstallerWindow
 
         var dateWidth = 0f;
 
-        if (entry.DateUTC != DateTime.MinValue)
+        if (entry.DateUTC is { } dateUTC)
         {
-            var localDate = entry.DateUTC.ToLocalTime();
+            var localDate = dateUTC.ToLocalTime();
             var dateText  = localDate.LocRelativePastLong();
             dateWidth = ImGui.CalcTextSize(dateText).X;
             ImGui.SetCursorScreenPos(start + new Vector2(width - dateWidth, 0f));

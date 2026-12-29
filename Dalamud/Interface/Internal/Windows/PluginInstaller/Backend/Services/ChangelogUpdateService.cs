@@ -162,6 +162,10 @@ internal sealed class ChangelogUpdateService
                 if (changelogText.IsNullOrWhitespace())
                     continue;
 
+                var lastUpdate = plugin.Manifest.LastUpdate > 0 ?
+                                     plugin.Manifest.LastUpdate :
+                                     remote?.LastUpdate ?? 0;
+
                 entries.Add
                 (
                     new ChangelogEntry
@@ -172,7 +176,7 @@ internal sealed class ChangelogUpdateService
                         plugin.EffectiveVersion.ToString(),
                         plugin.Manifest.Author,
                         changelogText,
-                        SafeUnixTimeSecondsToUTC(plugin.Manifest.LastUpdate),
+                        SafeUnixTimeSecondsToUTC(lastUpdate),
                         plugin.InternalName,
                         remote?.IconUrl              ?? plugin.Manifest.IconUrl,
                         plugin.Manifest.Dip17Channel ?? remote?.Dip17Channel,
@@ -184,7 +188,7 @@ internal sealed class ChangelogUpdateService
             }
         }
 
-        entries.Sort((a, b) => b.DateUTC.CompareTo(a.DateUTC));
+        entries.Sort((a, b) => Nullable.Compare(b.DateUTC, a.DateUTC));
         if (!hasSearch)
             return entries;
 
@@ -246,20 +250,28 @@ internal sealed class ChangelogUpdateService
         );
     }
 
-    private static DateTime NormalizeUTC(DateTime dateTime) =>
-        dateTime.Kind == DateTimeKind.Utc ?
-            dateTime :
-            DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
-
-    private static DateTime SafeUnixTimeSecondsToUTC(long unixSeconds)
+    private static DateTime? NormalizeUTC(DateTime dateTime)
     {
+        var utc = dateTime.Kind == DateTimeKind.Utc ?
+                      dateTime :
+                      DateTime.SpecifyKind(dateTime, DateTimeKind.Utc);
+        return utc <= DateTime.UnixEpoch ?
+                   null :
+                   utc;
+    }
+
+    private static DateTime? SafeUnixTimeSecondsToUTC(long unixSeconds)
+    {
+        if (unixSeconds <= 0)
+            return null;
+
         try
         {
             return DateTimeOffset.FromUnixTimeSeconds(unixSeconds).UtcDateTime;
         }
         catch (ArgumentOutOfRangeException)
         {
-            return DateTimeOffset.FromUnixTimeSeconds(0).UtcDateTime;
+            return null;
         }
     }
 }
