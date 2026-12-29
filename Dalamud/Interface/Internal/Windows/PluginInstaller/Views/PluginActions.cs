@@ -15,8 +15,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginActions
 {
-    private const string BUSY_TOOLTIP = "操作进行中，请稍候。";
-
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
     private readonly PluginOperationService  operations;
@@ -73,7 +71,7 @@ internal sealed class PluginActions
                           "禁用" :
                           "启用";
         else
-            tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态";
+            tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态。";
 
         if (InstallerWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
             this.Report(this.operations.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
@@ -111,9 +109,14 @@ internal sealed class PluginActions
     /// <param name="kind">按钮层级。</param>
     public void DrawInstallButton(PluginRow row, bool isBusy, string label, ButtonKind kind)
     {
-        var tooltip = isBusy           ? BUSY_TOOLTIP
-                      : row.CanInstall ? $"安装 {row.VersionText}"
-                                         : FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件";
+        string tooltip;
+        if (isBusy)
+            tooltip = BUSY_TOOLTIP;
+        else if (row.CanInstall)
+            tooltip = $"安装 {row.VersionText}";
+        else
+            tooltip = FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件。";
+
         if (InstallerWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
             this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, row.IsTesting));
     }
@@ -179,7 +182,7 @@ internal sealed class PluginActions
             this.DrawAvailableStateItems(row, isBusy);
 
         if (!string.IsNullOrEmpty(detail?.RepoHomeURL) && IsHttps(detail.RepoHomeURL) && ImGui.MenuItem("打开插件主页"))
-            OpenUrl(detail.RepoHomeURL);
+            OpenURL(detail.RepoHomeURL);
 
         if (ImGui.MenuItem("复制插件信息"))
         {
@@ -244,7 +247,7 @@ internal sealed class PluginActions
                    "下次重启时删除";
     }
 
-    private static void OpenUrl(string url)
+    private static void OpenURL(string url)
     {
         try
         {
@@ -374,7 +377,7 @@ internal sealed class PluginActions
 
         if (detail.Profiles.Count == 0)
         {
-            ImGui.MenuItem("还没有合集", false, false);
+            ImGui.MenuItem("暂无合集", false, false);
             return;
         }
 
@@ -390,4 +393,10 @@ internal sealed class PluginActions
         if (ImGui.MenuItem("从所有合集中移除"))
             this.Report(this.profiles.RemovePluginFromAllProfiles(detail.Summary.PluginKey));
     }
+
+    #region 常量
+
+    private const string BUSY_TOOLTIP = "操作进行中，请稍候。";
+
+    #endregion
 }

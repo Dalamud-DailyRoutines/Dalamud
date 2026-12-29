@@ -12,8 +12,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class InstallerModalsView : IDisposable
 {
-    private const string RESET_CONFIG_MODAL_TITLE = "重置插件数据###InstallerDeletePluginConfigWarning";
-
     private readonly string                 ownerWindowName;
     private readonly PluginOperationService operations;
 
@@ -106,8 +104,8 @@ internal sealed class InstallerModalsView : IDisposable
         (
             new Notification
             {
-                Content = "当前测试版将继续使用，直到正式版更新",
-                Title   = "已退出测试通道",
+                Content = "当前测试版仍会继续使用，直到正式版发布更新。",
+                Title   = "测试通道",
                 Type    = NotificationType.Warning
             }
         );
@@ -151,9 +149,9 @@ internal sealed class InstallerModalsView : IDisposable
         {
             var width = 360f * InstallerTheme.Scale;
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
-            ImGui.TextUnformatted($"将删除 {this.resetConfigPluginName} 的全部数据和设置，无法恢复。");
+            ImGui.TextUnformatted($"此操作会删除“{this.resetConfigPluginName}”的全部数据和设置，且无法恢复。");
             if (this.resetConfigExplainTesting)
-                ImGui.TextColored(InstallerTheme.Warning, "如果只是想停用测试版，请在菜单中取消“接收测试版”。");
+                ImGui.TextColored(InstallerTheme.Warning, "若只需停用测试版，请在菜单中取消勾选“接收测试版”。");
             ImGui.PopTextWrapPos();
             ImGui.Dummy(new Vector2(width, 1f));
 
@@ -180,4 +178,10 @@ internal sealed class InstallerModalsView : IDisposable
             this.resetConfigPluginKey = null;
         }
     }
+
+    #region 常量
+
+    private const string RESET_CONFIG_MODAL_TITLE = "重置插件数据###InstallerDeletePluginConfigWarning";
+
+    #endregion
 }

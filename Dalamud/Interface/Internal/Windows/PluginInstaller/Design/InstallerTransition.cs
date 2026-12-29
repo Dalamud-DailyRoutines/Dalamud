@@ -9,11 +9,12 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 /// </summary>
 /// <param name="seconds">过渡时长。</param>
 /// <param name="value">初始值。</param>
-internal sealed class InstallerTransition(float seconds, float value = 0f)
+internal sealed class InstallerTransition
+(
+    float seconds,
+    float value = 0f
+)
 {
-    // 首次绘制详情等耗时较长的帧不应让过渡直接跳到结尾
-    private const float MaxStepSeconds = 0.05f;
-
     private float from = value;
     private float elapsed;
 
@@ -43,8 +44,8 @@ internal sealed class InstallerTransition(float seconds, float value = 0f)
     /// <param name="target">目标值。</param>
     public void Snap(float target)
     {
-        this.Value = this.Target = target;
-        this.Progress = 1f;
+        this.Value     = this.Target = target;
+        this.Progress  = 1f;
         this.IsRunning = false;
     }
 
@@ -55,10 +56,10 @@ internal sealed class InstallerTransition(float seconds, float value = 0f)
     /// <param name="target">目标值。</param>
     public void Start(float start, float target)
     {
-        this.from = this.Value = start;
-        this.Target = target;
-        this.elapsed = 0f;
-        this.Progress = 0f;
+        this.from      = this.Value = start;
+        this.Target    = target;
+        this.elapsed   = 0f;
+        this.Progress  = 0f;
         this.IsRunning = true;
     }
 
@@ -69,7 +70,7 @@ internal sealed class InstallerTransition(float seconds, float value = 0f)
     /// <returns>推进后的当前值。</returns>
     public float MoveTo(float target)
     {
-        if (target != this.Target)
+        if (!target.Equals(this.Target))
             this.Start(this.Value, target);
         return this.Advance();
     }
@@ -83,7 +84,8 @@ internal sealed class InstallerTransition(float seconds, float value = 0f)
         if (!this.IsRunning)
             return this.Value;
 
-        this.elapsed += MathF.Min(ImGui.GetIO().DeltaTime, MaxStepSeconds);
+        this.elapsed += MathF.Min(ImGui.GetIO().DeltaTime, MAX_STEP_SECONDS);
+
         if (this.elapsed >= seconds || (Service<DalamudConfiguration>.Get().ReduceMotions ?? false))
         {
             this.Snap(this.Target);
@@ -91,7 +93,14 @@ internal sealed class InstallerTransition(float seconds, float value = 0f)
         }
 
         this.Progress = 1f - MathF.Pow(1f - (this.elapsed / seconds), 3f);
-        this.Value = float.Lerp(this.from, this.Target, this.Progress);
+        this.Value    = float.Lerp(this.from, this.Target, this.Progress);
         return this.Value;
     }
+
+    #region 常量
+
+    // 首次绘制详情等耗时较长的帧不应让过渡直接跳到结尾
+    private const float MAX_STEP_SECONDS = 0.05f;
+
+    #endregion
 }

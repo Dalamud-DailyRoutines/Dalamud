@@ -132,13 +132,13 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法安装插件");
+            return CommandResult.Fail("安全模式下无法安装插件。");
 
         if (string.IsNullOrWhiteSpace(repoURL) || string.IsNullOrWhiteSpace(internalName))
-            return CommandResult.Fail("插件信息不完整");
+            return CommandResult.Fail("插件信息不完整。");
 
         var (manifest, repoRefreshing, conflictingRepoURL, caps) = this.runtime.WithCatalog
         (
@@ -157,22 +157,22 @@ internal sealed class PluginOperationService
         );
 
         if (manifest == null)
-            return CommandResult.Fail("未找到该插件，请刷新仓库后重试");
+            return CommandResult.Fail("未找到该插件，请刷新仓库后重试。");
 
         if (repoRefreshing)
-            return CommandResult.Fail("该仓库正在刷新，请稍候");
+            return CommandResult.Fail("该仓库正在刷新，请稍候。");
 
         if (conflictingRepoURL != null)
         {
             var sourceName = new RepoDisplayNames(this.runtime.Configuration).Resolve(conflictingRepoURL);
-            return CommandResult.Fail($"已从“{sourceName}”安装同名插件，请先卸载后再从其他仓库安装");
+            return CommandResult.Fail($"同名插件从“{sourceName}”安装，请先卸载后再从其他仓库安装。");
         }
 
         if (pm.InstalledPlugins.Any(p => !p.IsDev && string.Equals(p.Manifest.InternalName, internalName, StringComparison.OrdinalIgnoreCase)))
-            return CommandResult.Fail($"插件“{manifest.Name}”已安装");
+            return CommandResult.Fail($"插件“{manifest.Name}”已安装。");
 
         if (!caps.CanInstall)
-            return CommandResult.Fail("当前无法安装此插件版本");
+            return CommandResult.Fail("当前无法安装此插件版本。");
 
         var effectiveUseTesting = useTesting || manifest.IsTestingExclusive;
         var lockKey             = PluginOperationKeys.GetLockKeyForRegular(internalName);
@@ -198,9 +198,9 @@ internal sealed class PluginOperationService
                                         .ConfigureAwait(false);
 
                 if (installed.State is PluginState.Loaded or PluginState.Unloaded)
-                    InstallerRuntimeContext.NotifyUser($"安装了“{manifest.Name}”。", "插件已安装", NotificationType.Success);
+                    InstallerRuntimeContext.NotifyUser($"安装了“{manifest.Name}”。", "安装成功", NotificationType.Success);
                 else
-                    InstallerRuntimeContext.NotifyUser($"已安装“{manifest.Name}”，但加载失败，请查看日志。", "插件加载失败", NotificationType.Error);
+                    InstallerRuntimeContext.NotifyUser($"安装了“{manifest.Name}”，但加载失败，请查看日志。", "加载失败", NotificationType.Error);
             },
             (opHandle, ex) =>
             {
@@ -209,20 +209,20 @@ internal sealed class PluginOperationService
                 if (opSnapshot.Stage == PluginOperationStage.Failed)
                 {
                     if (opSnapshot.ErrorCategory == PluginErrorCategory.LoadFailed)
-                        InstallerRuntimeContext.NotifyUser($"已安装“{manifest.Name}”，但加载失败，请查看日志。", "插件加载失败", NotificationType.Error);
+                        InstallerRuntimeContext.NotifyUser($"安装了“{manifest.Name}”，但加载失败，请查看日志。", "加载失败", NotificationType.Error);
                     else
                     {
                         var message = string.IsNullOrWhiteSpace(opSnapshot.ErrorMessage) ?
-                                          "发生未知错误" :
+                                          "发生了未知错误。" :
                                           opSnapshot.ErrorMessage;
-                        InstallerRuntimeContext.NotifyUser($"安装“{manifest.Name}”失败：{message}", "插件未安装", NotificationType.Error);
+                        InstallerRuntimeContext.NotifyUser($"安装“{manifest.Name}”失败：{message}", "安装失败", NotificationType.Error);
                     }
                 }
                 else
                 {
                     var (category, message) = PluginOperationTracker.ClassifyException(ex, opSnapshot.Stage);
                     opHandle.MarkFailed(category, message);
-                    InstallerRuntimeContext.NotifyUser($"安装“{manifest.Name}”失败：{message}", "插件未安装", NotificationType.Error);
+                    InstallerRuntimeContext.NotifyUser($"安装“{manifest.Name}”失败：{message}", "安装失败", NotificationType.Error);
                 }
             },
             retryHandler: _ =>
@@ -263,10 +263,10 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法更新插件");
+            return CommandResult.Fail("安全模式下无法更新插件。");
 
         var prof = this.runtime.GetProfileManager();
         var toUpdate = this.runtime.WithCatalog
@@ -316,7 +316,7 @@ internal sealed class PluginOperationService
 
                     if (targetRepos.Count == 0)
                     {
-                        InstallerRuntimeContext.NotifyUser("暂无可检查更新的已安装插件仓库", "检查更新", NotificationType.Info);
+                        InstallerRuntimeContext.NotifyUser("暂无可检查更新的已安装插件仓库。", "检查更新", NotificationType.Info);
                         return;
                     }
 
@@ -343,23 +343,23 @@ internal sealed class PluginOperationService
                     {
                         this.RunBatchUpdate(pm, readyUpdates, true);
                         if (failedRepoCount > 0)
-                            InstallerRuntimeContext.NotifyUser($"有 {failedRepoCount} 个仓库刷新失败，已先更新其余可更新插件", "检查更新", NotificationType.Warning);
+                            InstallerRuntimeContext.NotifyUser($"有{failedRepoCount}个仓库刷新失败，先更新了其余可更新插件。", "检查更新", NotificationType.Warning);
                     }
                     else if (eligible.Count > 0)
                     {
                         var anyBusy = eligible.Any
                             (u => pm.OperationTracker.IsPluginBusy(PluginOperationKeys.GetLockKeyForRegular(u.InstalledPlugin.InternalName)));
                         if (anyBusy)
-                            InstallerRuntimeContext.NotifyUser($"发现 {eligible.Count} 个可用更新，但对应插件正在操作中，请稍后重试", "检查更新", NotificationType.Info);
+                            InstallerRuntimeContext.NotifyUser($"发现了{eligible.Count}个可用更新，但对应插件正在操作中，请稍后重试。", "检查更新", NotificationType.Info);
                         else
-                            InstallerRuntimeContext.NotifyUser($"发现 {eligible.Count} 个可用更新，但当前无法执行更新", "检查更新", NotificationType.Warning);
+                            InstallerRuntimeContext.NotifyUser($"发现了{eligible.Count}个可用更新，但当前无法执行更新。", "检查更新", NotificationType.Warning);
                     }
                     else if (failedRepoCount == targetRepos.Count)
-                        InstallerRuntimeContext.NotifyUser("所有仓库刷新失败，无法检查更新", "检查更新", NotificationType.Error);
+                        InstallerRuntimeContext.NotifyUser("所有仓库均刷新失败，无法检查更新。", "检查更新", NotificationType.Error);
                     else if (failedRepoCount > 0)
-                        InstallerRuntimeContext.NotifyUser($"有 {failedRepoCount} 个仓库刷新失败，其余仓库插件均为最新版本", "检查更新", NotificationType.Warning);
+                        InstallerRuntimeContext.NotifyUser($"有{failedRepoCount}个仓库刷新失败，其余仓库插件均为最新版本。", "检查更新", NotificationType.Warning);
                     else
-                        InstallerRuntimeContext.NotifyUser("所有插件均已是最新版本", "检查更新", NotificationType.Info);
+                        InstallerRuntimeContext.NotifyUser("所有插件均为最新版本。", "检查更新", NotificationType.Info);
                 }
                 catch (Exception ex)
                 {
@@ -389,7 +389,7 @@ internal sealed class PluginOperationService
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         var (plugin, caps) = this.runtime.WithCatalog
         (
@@ -404,7 +404,7 @@ internal sealed class PluginOperationService
         );
 
         if (plugin == null)
-            return CommandResult.Fail("未找到指定插件");
+            return CommandResult.Fail("未找到指定插件。");
 
         if (enabled ?
                 !caps.CanEnable :
@@ -414,8 +414,8 @@ internal sealed class PluginOperationService
             (
                 caps.ToggleDisabledReason ??
                 (enabled ?
-                     "当前无法启用此插件" :
-                     "当前无法禁用此插件")
+                     "当前无法启用此插件。" :
+                     "当前无法禁用此插件。")
             );
         }
 
@@ -441,11 +441,11 @@ internal sealed class PluginOperationService
                     InstallerRuntimeContext.NotifyUser
                     (
                         enabled ?
-                            $"启用了“{plugin.Manifest.Name}”" :
-                            $"禁用了“{plugin.Manifest.Name}”",
+                            $"启用了“{plugin.Manifest.Name}”。" :
+                            $"禁用了“{plugin.Manifest.Name}”。",
                         enabled ?
-                            "插件已启用" :
-                            "插件已禁用",
+                            "插件启用" :
+                            "插件禁用",
                         NotificationType.Success
                     );
                 }
@@ -471,11 +471,11 @@ internal sealed class PluginOperationService
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         var plugin = this.runtime.FindLocalPlugin(pluginKey);
         if (plugin == null)
-            return CommandResult.Fail("未找到指定插件");
+            return CommandResult.Fail("未找到指定插件。");
 
         if (!this.catalogQuery.GetPluginCapabilities(pluginKey).CanStopAutoLoad)
             return CommandResult.Fail("插件正在运行，或未设置为自动加载。");
@@ -501,7 +501,7 @@ internal sealed class PluginOperationService
                 await prof.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false)
                           .ConfigureAwait(false);
                 opHandle.MarkCompleted();
-                InstallerRuntimeContext.NotifyUser($"{plugin.Manifest.Name} 已不再自动加载，重新启用即可恢复", "插件安装器", NotificationType.Success);
+                InstallerRuntimeContext.NotifyUser($"{plugin.Manifest.Name} 不再自动加载，重新启用即可恢复。", "插件安装器", NotificationType.Success);
             },
             (opHandle, ex) => this.runner.FailAndNotify(opHandle, ex, $"取消“{plugin.Name}”自动加载失败", "操作失败"),
             onFinally: () => this.runner.CompleteWithInvalidation(InstallerStateChangeKind.Catalog | InstallerStateChangeKind.Profiles)
@@ -517,16 +517,16 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         var plugin = this.runtime.FindLocalPlugin(pluginKey);
 
         switch (plugin)
         {
             case null:
-                return CommandResult.Fail("未找到指定插件");
+                return CommandResult.Fail("未找到指定插件。");
             case LocalDevPlugin { State: PluginState.Loading or PluginState.Unloading }:
-                return CommandResult.Fail("本地插件正在加载或卸载，请稍候");
+                return CommandResult.Fail("本地插件正在加载或卸载，请稍候。");
             case LocalDevPlugin devPlugin:
                 return this.runner.TrySubmitAsync
                 (
@@ -540,7 +540,7 @@ internal sealed class PluginOperationService
                         await pm.RemoveDevPluginAsync(devPlugin).ConfigureAwait(false);
                         opHandle.MarkCompleted();
                         this.runtime.MarkCatalogDirty(InstallerStateChangeKind.Catalog | InstallerStateChangeKind.Profiles);
-                        InstallerRuntimeContext.NotifyUser($"已移除本地插件“{devPlugin.Name}”。", "已移除", NotificationType.Info);
+                        InstallerRuntimeContext.NotifyUser($"移除了本地插件“{devPlugin.Name}”。", "移除成功", NotificationType.Info);
                     },
                     (opHandle, ex) =>
                     {
@@ -551,7 +551,7 @@ internal sealed class PluginOperationService
         }
 
         if (plugin.State == PluginState.Loaded)
-            return CommandResult.Fail("请先禁用此插件再删除");
+            return CommandResult.Fail("请先禁用此插件再删除。");
 
         if (!pm.OperationTracker.TryBegin
             (
@@ -563,7 +563,7 @@ internal sealed class PluginOperationService
                 null,
                 out var handle
             ))
-            return CommandResult.Fail("此插件正在操作中");
+            return CommandResult.Fail("此插件正在操作中。");
 
         using (var opHandle = handle!)
         {
@@ -600,7 +600,7 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         var (localPlugin, remoteManifest) = this.runtime.WithCatalog
         (
@@ -616,7 +616,7 @@ internal sealed class PluginOperationService
         );
 
         if (localPlugin == null && remoteManifest == null)
-            return CommandResult.Fail("未找到指定插件");
+            return CommandResult.Fail("未找到指定插件。");
 
         var displayName  = localPlugin?.Name         ?? remoteManifest!.Name;
         var internalName = localPlugin?.InternalName ?? remoteManifest!.InternalName;
@@ -666,13 +666,13 @@ internal sealed class PluginOperationService
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法更改插件状态");
+            return CommandResult.Fail("安全模式下无法更改插件状态。");
 
         if (prof.IsBusy)
-            return CommandResult.Fail("合集正在应用中，请稍候");
+            return CommandResult.Fail("合集正在应用中，请稍候。");
 
         var targets = this.runtime.WithCatalog
         (
@@ -701,8 +701,8 @@ internal sealed class PluginOperationService
             return CommandResult.Fail
             (
                 enabled ?
-                    "该来源没有可启用的插件" :
-                    "该来源没有可禁用的插件"
+                    "该来源没有可启用的插件。" :
+                    "该来源没有可禁用的插件。"
             );
 
         var batchID = Guid.NewGuid();
@@ -769,9 +769,9 @@ internal sealed class PluginOperationService
                                 "批量禁用";
                 if (failed > 0 || skipped > 0)
                     InstallerRuntimeContext.NotifyUser
-                        ($"已{(enabled ? "启用" : "禁用")} {succeeded} 个插件，{failed} 个失败，{skipped} 个因正在操作中而跳过", title, NotificationType.Warning);
+                        ($"{(enabled ? "启用" : "禁用")}了{succeeded}个插件，{failed}个失败，{skipped}个因正在操作中而跳过。", title, NotificationType.Warning);
                 else
-                    InstallerRuntimeContext.NotifyUser($"已{(enabled ? "启用" : "禁用")} {succeeded} 个插件", title, NotificationType.Success);
+                    InstallerRuntimeContext.NotifyUser($"{(enabled ? "启用" : "禁用")}了{succeeded}个插件。", title, NotificationType.Success);
             }
         );
 
@@ -787,10 +787,10 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法更新插件");
+            return CommandResult.Fail("安全模式下无法更新插件。");
 
         var isDevRepo = repoURL is PluginCatalog.DEV_PLUGIN_REPO_KEY or SpecialPluginSource.DevPlugin;
         var prof      = this.runtime.GetProfileManager();
@@ -820,10 +820,10 @@ internal sealed class PluginOperationService
         );
 
         if (repoRefreshing)
-            return CommandResult.Fail("该仓库正在刷新，请稍候");
+            return CommandResult.Fail("该仓库正在刷新，请稍候。");
 
         if (targets.Count == 0)
-            return CommandResult.Fail("该来源没有可更新的插件");
+            return CommandResult.Fail("该来源没有可更新的插件。");
 
         this.RunBatchUpdate(pm, targets, false);
         return CommandResult.Ok();
@@ -879,10 +879,10 @@ internal sealed class PluginOperationService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法更新插件");
+            return CommandResult.Fail("安全模式下无法更新插件。");
 
         var (plugin, update, repoRefreshing) = this.runtime.WithCatalog
         (
@@ -899,13 +899,13 @@ internal sealed class PluginOperationService
         );
 
         if (plugin == null || plugin.IsDev)
-            return CommandResult.Fail("未找到可更新的插件");
+            return CommandResult.Fail("未找到可更新的插件。");
 
         if (update == null)
-            return CommandResult.Fail("此插件当前没有可用更新");
+            return CommandResult.Fail("此插件当前没有可用更新。");
 
         if (repoRefreshing)
-            return CommandResult.Fail("该仓库正在刷新，请稍候");
+            return CommandResult.Fail("该仓库正在刷新，请稍候。");
 
         var lockKey = PluginOperationKeys.GetLockKeyForRegular(plugin.InternalName);
 
@@ -947,17 +947,17 @@ internal sealed class PluginOperationService
                 {
                     case PluginUpdateStatus.StatusKind.Success:
                         if (result.EnableAfterUpdateFailed)
-                            InstallerRuntimeContext.NotifyUser($"已更新“{plugin.Name}”，但启用失败。", "启用失败", NotificationType.Warning);
+                            InstallerRuntimeContext.NotifyUser($"更新了“{plugin.Name}”，但启用失败。", "启用失败", NotificationType.Warning);
                         else if (result.EnabledAfterUpdate)
-                            InstallerRuntimeContext.NotifyUser($"已更新并启用“{plugin.Name}”。", "插件已更新并启用", NotificationType.Success);
+                            InstallerRuntimeContext.NotifyUser($"更新并启用了“{plugin.Name}”。", "更新成功", NotificationType.Success);
                         else
-                            InstallerRuntimeContext.NotifyUser($"已更新“{plugin.Name}”。", "插件已更新", NotificationType.Success);
+                            InstallerRuntimeContext.NotifyUser($"更新了“{plugin.Name}”。", "更新成功", NotificationType.Success);
                         break;
                     case PluginUpdateStatus.StatusKind.AlreadyUpToDate:
                         InstallerRuntimeContext.NotifyUser($"“{plugin.Name}”已是最新版本。", "无需更新", NotificationType.Info);
                         break;
                     case PluginUpdateStatus.StatusKind.Canceled:
-                        InstallerRuntimeContext.NotifyUser($"已取消更新“{plugin.Name}”。", "已取消", NotificationType.Info);
+                        InstallerRuntimeContext.NotifyUser($"取消了“{plugin.Name}”的更新。", "取消更新", NotificationType.Info);
                         break;
                     default:
                         InstallerRuntimeContext.NotifyUser
@@ -1021,8 +1021,8 @@ internal sealed class PluginOperationService
 
                         InstallerRuntimeContext.NotifyUser
                         (
-                            $"更新了 {successes.Count} 个插件。\n\n{string.Join("，", successes.Select(x => x.AffectedPlugin.InternalName))}",
-                            "更新已安装",
+                            $"更新了{successes.Count}个插件。\n\n{string.Join("，", successes.Select(x => x.AffectedPlugin.InternalName))}",
+                            "更新成功",
                             NotificationType.Success
                         );
                     }
@@ -1031,13 +1031,13 @@ internal sealed class PluginOperationService
                     {
                         InstallerRuntimeContext.NotifyUser
                         (
-                            $"有 {failures.Count} 个插件更新失败：\n{string.Join("，", failures.Select(x => x.AffectedPlugin.InternalName))}",
+                            $"有{failures.Count}个插件更新失败：\n{string.Join("，", failures.Select(x => x.AffectedPlugin.InternalName))}",
                             "部分插件更新失败",
                             NotificationType.Error
                         );
                     }
                     else if (successes.Count == 0 && canceled.Count == 0)
-                        InstallerRuntimeContext.NotifyUser("没有插件需要更新", "批量更新", NotificationType.Info);
+                        InstallerRuntimeContext.NotifyUser("没有需要更新的插件。", "批量更新", NotificationType.Info);
 
                     this.runtime.NotifyStateChanged(InstallerStateChangeKind.Catalog | InstallerStateChangeKind.Repos | InstallerStateChangeKind.Preferences);
                 }

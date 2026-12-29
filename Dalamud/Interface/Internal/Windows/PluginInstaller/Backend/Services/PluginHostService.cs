@@ -42,14 +42,14 @@ internal sealed class PluginHostService
                     var result = await pm.ScanDevPluginsAsync().ConfigureAwait(false);
 
                     if (result.AddedCount > 0)
-                        InstallerRuntimeContext.NotifyUser($"发现 {result.AddedCount} 个新的本地插件", "扫描本地插件", NotificationType.Success);
+                        InstallerRuntimeContext.NotifyUser($"发现了{result.AddedCount}个新的本地插件。", "扫描本地插件", NotificationType.Success);
                     else if (isUserInitiated)
                     {
                         InstallerRuntimeContext.NotifyUser
                         (
                             !result.HasConfiguredPaths ?
-                                "尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径" :
-                                "未发现新的本地插件",
+                                "尚未配置本地插件路径，请在“设置 → 插件 → 本地插件”中添加 .dll 路径。" :
+                                "未发现新的本地插件。",
                             "扫描本地插件",
                             NotificationType.Info
                         );

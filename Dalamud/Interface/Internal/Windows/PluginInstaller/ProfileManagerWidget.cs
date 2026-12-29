@@ -14,24 +14,21 @@ using Dalamud.Interface.Utility.Raii;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 
 /// <summary>
-/// 插件合集管理视图（左右分栏，基于 <see cref="ProfilePresetService"/>）。
+///     插件合集管理视图（左右分栏，基于 <see cref="ProfilePresetService" />）。
 /// </summary>
 internal sealed class ProfileManagerWidget : IDisposable
 {
-    private const string ImportModalId        = "导入合集分享码###XlImportPresetModal";
-    private const string DeleteConfirmModalId = "删除合集###XlDeletePresetConfirmModal";
-
     private readonly ProfilePresetService                         profiles;
     private readonly Action<string>                               showError;
     private readonly Dictionary<Guid, Dictionary<string, string>> selectedMissingSourcesByPreset = [];
 
     private          PresetOverview?                       cachedOverview;
     private          IReadOnlyList<PresetInstalledPlugin>? cachedInstalledPlugins;
-    private volatile bool                                     overviewDirty         = true;
-    private volatile bool                                     installedPluginsDirty = true;
+    private volatile bool                                  overviewDirty         = true;
+    private volatile bool                                  installedPluginsDirty = true;
 
-    private Guid?  selectedPresetGuid;
-    private Guid?  lastSyncedNameGuid;
+    private Guid?  selectedPresetGUID;
+    private Guid?  lastSyncedNameGUID;
     private string presetNameEdit = string.Empty;
 
     private string pluginSearch = string.Empty;
@@ -42,12 +39,12 @@ internal sealed class ProfileManagerWidget : IDisposable
     private string importCodeInput = string.Empty;
     private string importError     = string.Empty;
 
-    private Guid?  pendingDeletePresetGuid;
+    private Guid?  pendingDeletePresetGUID;
     private string pendingDeletePresetName = string.Empty;
     private bool   openDeleteConfirmNextFrame;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ProfileManagerWidget"/> class.
+    ///     Initializes a new instance of the <see cref="ProfileManagerWidget" /> class.
     /// </summary>
     /// <param name="profiles">合集管理服务。</param>
     /// <param name="showError">错误提示回调。</param>
@@ -55,83 +52,95 @@ internal sealed class ProfileManagerWidget : IDisposable
     {
         this.profiles                 =  profiles  ?? throw new ArgumentNullException(nameof(profiles));
         this.showError                =  showError ?? throw new ArgumentNullException(nameof(showError));
-        this.profiles.OverviewChanged += this.OnOverviewChanged;
+        this.profiles.OverviewChanged += OnOverviewChanged;
     }
 
     /// <summary>
-    /// 取消订阅合集状态变更事件。
+    ///     取消订阅合集状态变更事件。
     /// </summary>
-    public void Dispose()
-    {
-        this.profiles.OverviewChanged -= this.OnOverviewChanged;
-    }
+    public void Dispose() =>
+        profiles.OverviewChanged -= OnOverviewChanged;
 
     /// <summary>
-    /// 绘制合集管理视图。
+    ///     绘制合集管理视图。
     /// </summary>
     public void Draw()
     {
-        if (!this.profiles.IsEnabled)
+        if (!profiles.IsEnabled)
         {
-            this.DrawEnablePrompt();
+            DrawEnablePrompt();
             return;
         }
 
-        var overview = this.GetOverview();
-        this.EnsureSelection(overview);
+        var overview = GetOverview();
+        EnsureSelection(overview);
 
         using var id = ImRaii.PushId("XlPresetManagerWidget"u8);
-        this.DrawTitle(overview);
+        DrawTitle(overview);
 
-        var selected = overview.Presets.FirstOrDefault(p => p.GUID == this.selectedPresetGuid);
+        var selected = overview.Presets.FirstOrDefault(p => p.GUID == selectedPresetGUID);
 
         if (selected == null)
-        {
-            InstallerWidgets.EmptyState(FontAwesomeIcon.LayerGroup, "还没有插件合集", "合集可以一次启用或禁用一组插件，点击右上角“新建合集”开始");
-        }
+            InstallerWidgets.EmptyState(FontAwesomeIcon.LayerGroup, "尚未创建插件合集", "合集可一次性切换一组插件的启用状态，点击右上角“新建合集”即可开始。");
         else
         {
             var gap       = 14f * InstallerTheme.Scale;
             var avail     = ImGui.GetContentRegionAvail();
             var listWidth = Math.Clamp(avail.X * 0.3f, 170f * InstallerTheme.Scale, 260f * InstallerTheme.Scale);
 
-            using (var list = ImRaii.Child("##PresetListPane"u8, new Vector2(listWidth, avail.Y), false))
+            using (var list = ImRaii.Child
+                   (
+                       "##PresetListPane"u8,
+                       avail with
+                       {
+                           X = listWidth
+                       },
+                       false
+                   ))
             {
                 if (list)
-                    this.DrawPresetList(overview);
+                    DrawPresetList(overview);
             }
 
             ImGui.SameLine(0f, gap);
 
             using (var detail = ImRaii.Child
-                       ("##PresetDetailPane"u8, new Vector2(-1, avail.Y), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+                   (
+                       "##PresetDetailPane"u8,
+                       avail with
+                       {
+                           X = -1
+                       },
+                       false,
+                       ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
+                   ))
             {
                 if (detail)
-                    this.DrawPresetDetail(overview, selected);
+                    DrawPresetDetail(overview, selected);
             }
         }
 
-        this.DrawImportModal();
-        this.DrawDeleteConfirmModal();
+        DrawImportModal();
+        DrawDeleteConfirmModal();
     }
 
     /// <summary>
-    /// 重置筛选与编辑状态。
+    ///     重置筛选与编辑状态。
     /// </summary>
     public void Reset()
     {
-        this.selectedPresetGuid      = null;
-        this.lastSyncedNameGuid      = null;
-        this.presetNameEdit          = string.Empty;
-        this.pluginSearch            = string.Empty;
-        this.onlyShowEnabled         = false;
-        this.onlyShowInPreset        = false;
-        this.importCodeInput         = string.Empty;
-        this.importError             = string.Empty;
-        this.pendingDeletePresetGuid = null;
-        this.pendingDeletePresetName = string.Empty;
-        this.overviewDirty           = true;
-        this.installedPluginsDirty   = true;
+        selectedPresetGUID      = null;
+        lastSyncedNameGUID      = null;
+        presetNameEdit          = string.Empty;
+        pluginSearch            = string.Empty;
+        onlyShowEnabled         = false;
+        onlyShowInPreset        = false;
+        importCodeInput         = string.Empty;
+        importError             = string.Empty;
+        pendingDeletePresetGUID = null;
+        pendingDeletePresetName = string.Empty;
+        overviewDirty           = true;
+        installedPluginsDirty   = true;
     }
 
     private static void Notify(string message, string title, NotificationType type) =>
@@ -139,14 +148,14 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private void OnOverviewChanged()
     {
-        this.overviewDirty         = true;
-        this.installedPluginsDirty = true;
+        overviewDirty         = true;
+        installedPluginsDirty = true;
     }
 
     private void Report(CommandResult result)
     {
         if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-            this.showError(result.ErrorMessage);
+            showError(result.ErrorMessage);
     }
 
     private void SelectCreated(CommandResult<Guid> result)
@@ -154,121 +163,128 @@ internal sealed class ProfileManagerWidget : IDisposable
         if (!result.Success)
         {
             if (!string.IsNullOrEmpty(result.ErrorMessage))
-                this.showError(result.ErrorMessage);
+                showError(result.ErrorMessage);
             return;
         }
 
-        this.selectedPresetGuid = result.Value;
-        this.lastSyncedNameGuid = null;
-        this.overviewDirty      = true;
+        selectedPresetGUID = result.Value;
+        lastSyncedNameGUID = null;
+        overviewDirty      = true;
     }
 
     private void DrawEnablePrompt()
     {
-        if (InstallerWidgets.EmptyState(FontAwesomeIcon.LayerGroup, "插件合集", "按场景分组插件，一次切换，也可以分享给他人", "启用插件合集"))
+        if (InstallerWidgets.EmptyState(FontAwesomeIcon.LayerGroup, "插件合集", "按场景分组管理插件，可一键切换，也能通过分享码分享。", "启用插件合集"))
         {
-            this.profiles.SetEnabled(true);
-            this.overviewDirty         = true;
-            this.installedPluginsDirty = true;
+            profiles.SetEnabled(true);
+            overviewDirty         = true;
+            installedPluginsDirty = true;
         }
     }
 
     private PresetOverview GetOverview()
     {
-        if (this.cachedOverview == null || this.overviewDirty)
+        if (cachedOverview == null || overviewDirty)
         {
-            this.overviewDirty  = false;
-            this.cachedOverview = this.profiles.GetOverview();
+            overviewDirty  = false;
+            cachedOverview = profiles.GetOverview();
         }
 
-        return this.cachedOverview;
+        return cachedOverview;
     }
 
     private IReadOnlyList<PresetInstalledPlugin> GetInstalledPlugins()
     {
-        if (this.cachedInstalledPlugins == null || this.installedPluginsDirty)
+        if (cachedInstalledPlugins == null || installedPluginsDirty)
         {
-            this.installedPluginsDirty  = false;
-            this.cachedInstalledPlugins = this.profiles.GetInstalledPlugins();
+            installedPluginsDirty  = false;
+            cachedInstalledPlugins = profiles.GetInstalledPlugins();
         }
 
-        return this.cachedInstalledPlugins;
+        return cachedInstalledPlugins;
     }
 
     private void EnsureSelection(PresetOverview overview)
     {
         if (overview.Presets.Count == 0)
         {
-            this.selectedPresetGuid = null;
-            this.lastSyncedNameGuid = null;
-            this.presetNameEdit     = string.Empty;
+            selectedPresetGUID = null;
+            lastSyncedNameGUID = null;
+            presetNameEdit     = string.Empty;
             return;
         }
 
-        if (this.selectedPresetGuid == null || overview.Presets.All(p => p.GUID != this.selectedPresetGuid))
+        if (selectedPresetGUID == null || overview.Presets.All(p => p.GUID != selectedPresetGUID))
         {
             var first = overview.Presets[0];
-            this.selectedPresetGuid = first.GUID;
-            this.lastSyncedNameGuid = first.GUID;
-            this.presetNameEdit     = first.Name;
+            selectedPresetGUID = first.GUID;
+            lastSyncedNameGUID = first.GUID;
+            presetNameEdit     = first.Name;
         }
     }
 
     private void SelectPreset(PresetOverview overview, PresetItem preset)
     {
-        if (this.selectedPresetGuid is { } oldGuid &&
-            oldGuid                 != preset.GUID &&
-            this.lastSyncedNameGuid == oldGuid)
+        if (selectedPresetGUID is { } oldGUID &&
+            oldGUID            != preset.GUID &&
+            lastSyncedNameGUID == oldGUID)
         {
-            var oldPreset = overview.Presets.FirstOrDefault(p => p.GUID == oldGuid);
+            var oldPreset = overview.Presets.FirstOrDefault(p => p.GUID == oldGUID);
 
             if (oldPreset != null)
             {
-                var trimmed = this.presetNameEdit.Trim();
+                var trimmed = presetNameEdit.Trim();
 
                 if (trimmed.Length > 0 && !string.Equals(trimmed, oldPreset.Name, StringComparison.Ordinal))
                 {
-                    this.Report(this.profiles.Rename(oldGuid, trimmed));
-                    this.overviewDirty = true;
+                    Report(profiles.Rename(oldGUID, trimmed));
+                    overviewDirty = true;
                 }
             }
         }
 
-        this.selectedPresetGuid = preset.GUID;
-        this.lastSyncedNameGuid = preset.GUID;
-        this.presetNameEdit     = preset.Name;
+        selectedPresetGUID = preset.GUID;
+        lastSyncedNameGUID = preset.GUID;
+        presetNameEdit     = preset.Name;
     }
 
     private void DrawTitle(PresetOverview overview)
     {
-        const string createLabel   = "新建合集";
-        const string createPopupId = "##create_preset";
-        var          start         = ImGui.GetCursorScreenPos();
-        var          x             = start.X + ImGui.GetContentRegionAvail().X - InstallerWidgets.GetButtonWidth(createLabel, FontAwesomeIcon.Plus);
+        const string CREATE_LABEL    = "新建合集";
+        const string CREATE_POPUP_ID = "##create_preset";
 
-        ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
-        if (InstallerWidgets.Button("##create", createLabel, icon: FontAwesomeIcon.Plus, enabled: !overview.IsBusy))
-            ImGui.OpenPopup(createPopupId);
+        var start = ImGui.GetCursorScreenPos();
+        var x     = start.X + ImGui.GetContentRegionAvail().X - InstallerWidgets.GetButtonWidth(CREATE_LABEL, FontAwesomeIcon.Plus);
+
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                X = x
+            }
+        );
+        if (InstallerWidgets.Button("##create", CREATE_LABEL, icon: FontAwesomeIcon.Plus, enabled: !overview.IsBusy))
+            ImGui.OpenPopup(CREATE_POPUP_ID);
 
         var popupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * InstallerTheme.Scale));
         ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
 
         using (InstallerWidgets.PushMenuStyle())
-        using (var popup = ImRaii.Popup(createPopupId))
+        using (var popup = ImRaii.Popup(CREATE_POPUP_ID))
         {
             if (popup)
             {
                 if (ImGui.MenuItem("空白合集"))
-                    this.SelectCreated(this.profiles.CreateBlank());
+                    SelectCreated(profiles.CreateBlank());
                 if (ImGui.MenuItem("使用当前已启用的插件"))
-                    this.SelectCreated(this.profiles.CreateFromCurrentlyEnabled());
+                    SelectCreated(profiles.CreateFromCurrentlyEnabled());
                 ImGui.Separator();
 
                 if (ImGui.MenuItem("导入分享码……"))
                 {
-                    this.importCodeInput          = string.Empty;
-                    this.importError              = string.Empty;
-                    this.openImportModalNextFrame = true;
+                    importCodeInput          = string.Empty;
+                    importError              = string.Empty;
+                    openImportModalNextFrame = true;
                 }
             }
         }
@@ -293,12 +309,12 @@ internal sealed class ProfileManagerWidget : IDisposable
             using var id         = ImRaii.PushId(preset.GUID.ToString("N"));
             var       min        = ImGui.GetCursorScreenPos();
             var       width      = ImGui.GetContentRegionAvail().X;
-            var       isSelected = preset.GUID == this.selectedPresetGuid;
+            var       isSelected = preset.GUID == selectedPresetGUID;
             var       buttonSize = InstallerWidgets.IconButtonSize;
             var       textRight  = min.X + width - buttonSize - (10f * scale);
 
             if (ImGui.InvisibleButton("##select", new Vector2(MathF.Max(1f, textRight - min.X), height)))
-                this.SelectPreset(overview, preset);
+                SelectPreset(overview, preset);
 
             if (isSelected || ImGui.IsItemHovered())
             {
@@ -339,12 +355,12 @@ internal sealed class ProfileManagerWidget : IDisposable
             }
 
             var missingText = preset.MissingCount > 0 ?
-                                  $"缺少 {preset.MissingCount} 个" :
+                                  $"缺少{preset.MissingCount}个" :
                                   null;
             var missingWidth = missingText == null ?
                                    0f :
                                    ImGui.CalcTextSize(missingText).X + (8f * scale);
-            var summary = InstallerText.Fit($"{preset.MatchingRunningCount}/{preset.DeclaredEnabledCount} 运行中", textRight - x - missingWidth);
+            var summary = InstallerText.Fit($"{preset.MatchingRunningCount}/{preset.DeclaredEnabledCount}运行中", textRight - x - missingWidth);
             drawList.AddText(new Vector2(x, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted), summary.Text ?? string.Empty);
             if (missingText != null)
                 drawList.AddText(new Vector2(x + summary.Width + (8f * scale), line2Y), InstallerTheme.U32(InstallerTheme.Warning), missingText);
@@ -353,8 +369,8 @@ internal sealed class ProfileManagerWidget : IDisposable
 
             if (InstallerWidgets.IconButton("##quick_apply", FontAwesomeIcon.Play, "应用合集", enabled: !overview.IsBusy))
             {
-                this.Report(this.profiles.Apply(preset.GUID, exclusive: false));
-                this.overviewDirty = true;
+                Report(profiles.Apply(preset.GUID));
+                overviewDirty = true;
             }
 
             ImGui.SetCursorScreenPos(min);
@@ -366,65 +382,70 @@ internal sealed class ProfileManagerWidget : IDisposable
     {
         using var presetId = ImRaii.PushId(preset.GUID.ToString("N"));
 
-        if (this.lastSyncedNameGuid != preset.GUID)
+        if (lastSyncedNameGUID != preset.GUID)
         {
-            this.lastSyncedNameGuid = preset.GUID;
-            this.presetNameEdit     = preset.Name;
+            lastSyncedNameGUID = preset.GUID;
+            presetNameEdit     = preset.Name;
         }
 
-        this.DrawDetailHeader(overview, preset);
+        DrawDetailHeader(overview, preset);
         ImGuiHelpers.ScaledDummy(6f);
-        this.DrawAutoApplySettings(overview, preset);
+        DrawAutoApplySettings(overview, preset);
         ImGuiHelpers.ScaledDummy(6f);
 
         if (preset.MissingPlugins.Count > 0)
         {
-            this.DrawMissingPluginsSection(overview, preset);
+            DrawMissingPluginsSection(overview, preset);
             ImGuiHelpers.ScaledDummy(6f);
         }
 
-        this.DrawPluginSelector(preset);
+        DrawPluginSelector(preset);
     }
 
     private void DrawDetailHeader(PresetOverview overview, PresetItem preset)
     {
-        const string applyLabel     = "应用";
-        const string exclusiveLabel = "独占应用";
-        const string menuId         = "##preset_menu";
-        var          gap            = 6f * InstallerTheme.Scale;
-        var actionsWidth = InstallerWidgets.GetButtonWidth
-                               (applyLabel)                                +
-                           InstallerWidgets.GetButtonWidth(exclusiveLabel) +
-                           InstallerWidgets.IconButtonSize                 +
+        const string APPLY_LABEL     = "应用";
+        const string EXCLUSIVE_LABEL = "独占应用";
+        const string MENU_ID         = "##preset_menu";
+
+        var gap = 6f * InstallerTheme.Scale;
+        var actionsWidth = InstallerWidgets.GetButtonWidth(APPLY_LABEL)     +
+                           InstallerWidgets.GetButtonWidth(EXCLUSIVE_LABEL) +
+                           InstallerWidgets.IconButtonSize                  +
                            (gap * 3f);
 
         ImGui.SetNextItemWidth(MathF.Max(80f * InstallerTheme.Scale, ImGui.GetContentRegionAvail().X - actionsWidth));
         bool enterPressed;
         using (InstallerWidgets.PushInputStyle())
         using (InstallerWidgets.PushInputColors())
-            enterPressed = ImGui.InputText("##PresetNameInput"u8, ref this.presetNameEdit, 255, ImGuiInputTextFlags.EnterReturnsTrue);
+            enterPressed = ImGui.InputText("##PresetNameInput"u8, ref presetNameEdit, 255, ImGuiInputTextFlags.EnterReturnsTrue);
 
         if (enterPressed || ImGui.IsItemDeactivatedAfterEdit())
         {
-            var trimmed = this.presetNameEdit.Trim();
+            var trimmed = presetNameEdit.Trim();
 
             if (trimmed.Length > 0 && !string.Equals(trimmed, preset.Name, StringComparison.Ordinal))
             {
-                this.Report(this.profiles.Rename(preset.GUID, trimmed));
-                this.overviewDirty = true;
+                Report(profiles.Rename(preset.GUID, trimmed));
+                overviewDirty = true;
             }
             else
-            {
-                this.presetNameEdit = preset.Name;
-            }
+                presetNameEdit = preset.Name;
         }
 
         ImGui.SameLine(0f, gap);
 
-        if (InstallerWidgets.Button("##apply", applyLabel, ButtonKind.Primary, enabled: !overview.IsBusy, tooltip: "仅改变合集内插件的状态"))
+        if (InstallerWidgets.Button
+            (
+                "##apply",
+                APPLY_LABEL,
+                ButtonKind.Primary,
+                enabled: !overview.IsBusy,
+                tooltip: "仅修改合集内插件的启用状态。"
+            ))
         {
-            this.Report(this.profiles.Apply(preset.GUID, exclusive: false));
-            this.overviewDirty = true;
+            Report(profiles.Apply(preset.GUID));
+            overviewDirty = true;
         }
 
         ImGui.SameLine(0f, gap);
@@ -433,46 +454,46 @@ internal sealed class ProfileManagerWidget : IDisposable
         if (InstallerWidgets.Button
             (
                 "##apply_exclusive",
-                exclusiveLabel,
+                EXCLUSIVE_LABEL,
                 enabled: !overview.IsBusy && canApplyExclusively,
                 tooltip: canApplyExclusively ?
-                             "应用此合集，并禁用其他插件" :
-                             "合集中没有可启用的已安装插件"
+                             "应用此合集，并禁用其他插件。" :
+                             "合集中没有可启用的已安装插件。"
             ))
         {
-            this.Report(this.profiles.Apply(preset.GUID, exclusive: true));
-            this.overviewDirty = true;
+            Report(profiles.Apply(preset.GUID, true));
+            overviewDirty = true;
         }
 
         ImGui.SameLine(0f, gap);
         if (InstallerWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作"))
-            ImGui.OpenPopup(menuId);
+            ImGui.OpenPopup(MENU_ID);
 
         using var style = InstallerWidgets.PushMenuStyle();
-        using var menu  = ImRaii.Popup(menuId);
+        using var menu  = ImRaii.Popup(MENU_ID);
         if (menu)
-            this.DrawPresetMenu(overview, preset);
+            DrawPresetMenu(overview, preset);
     }
 
     private void DrawPresetMenu(PresetOverview overview, PresetItem preset)
     {
         if (ImGui.MenuItem("停用合集", false, !overview.IsBusy))
         {
-            this.Report(this.profiles.Deactivate(preset.GUID));
-            this.overviewDirty = true;
+            Report(profiles.Deactivate(preset.GUID));
+            overviewDirty = true;
         }
 
         ImGui.Separator();
         if (ImGui.MenuItem("复制合集"))
-            this.SelectCreated(this.profiles.Clone(preset.GUID));
+            SelectCreated(profiles.Clone(preset.GUID));
 
         if (ImGui.MenuItem("复制分享码"))
         {
-            var shareResult = this.profiles.ExportShareCode(preset.GUID);
+            var shareResult = profiles.ExportShareCode(preset.GUID);
             if (shareResult.Success && !string.IsNullOrEmpty(shareResult.Value))
                 InstallerClipboard.Copy(shareResult.Value, "合集分享码");
             else
-                this.showError(shareResult.ErrorMessage ?? "无法导出此合集的分享码");
+                showError(shareResult.ErrorMessage ?? "无法导出此合集的分享码。");
         }
 
         ImGui.Separator();
@@ -481,9 +502,9 @@ internal sealed class ProfileManagerWidget : IDisposable
         {
             if (ImGui.MenuItem("删除合集……"))
             {
-                this.pendingDeletePresetGuid    = preset.GUID;
-                this.pendingDeletePresetName    = preset.Name;
-                this.openDeleteConfirmNextFrame = true;
+                pendingDeletePresetGUID    = preset.GUID;
+                pendingDeletePresetName    = preset.Name;
+                openDeleteConfirmNextFrame = true;
             }
         }
     }
@@ -492,8 +513,8 @@ internal sealed class ProfileManagerWidget : IDisposable
     {
         if (InstallerWidgets.ToggleRow("##auto_apply", "登录指定角色时自动应用", preset.AutoApplyForCharacters))
         {
-            this.Report(this.profiles.SetCharacterAutoApply(preset.GUID, !preset.AutoApplyForCharacters));
-            this.overviewDirty = true;
+            Report(profiles.SetCharacterAutoApply(preset.GUID, !preset.AutoApplyForCharacters));
+            overviewDirty = true;
         }
 
         if (!preset.AutoApplyForCharacters)
@@ -502,16 +523,16 @@ internal sealed class ProfileManagerWidget : IDisposable
         using var indent          = ImRaii.PushIndent(InstallerWidgets.ToggleWidth + (10f * InstallerTheme.Scale), false);
         ulong?    removeCharacter = null;
 
-        foreach (var (contentId, name) in preset.EnabledCharacters)
+        foreach (var (contentID, name) in preset.EnabledCharacters)
         {
-            using var id = ImRaii.PushId(contentId.ToString());
+            using var id = ImRaii.PushId(contentID.ToString());
             if (InstallerWidgets.IconButton("##remove", FontAwesomeIcon.Times, "移除角色", InstallerTheme.TextMuted))
-                removeCharacter = contentId;
+                removeCharacter = contentID;
             ImGui.SameLine(0f, 4f * InstallerTheme.Scale);
             InstallerWidgets.InlineText
             (
                 string.IsNullOrWhiteSpace(name) ?
-                    contentId.ToString() :
+                    contentID.ToString() :
                     name,
                 InstallerTheme.TextSecondary
             );
@@ -519,20 +540,18 @@ internal sealed class ProfileManagerWidget : IDisposable
 
         if (removeCharacter is { } removed)
         {
-            this.Report(this.profiles.RemoveCharacter(preset.GUID, removed));
-            this.overviewDirty = true;
+            Report(profiles.RemoveCharacter(preset.GUID, removed));
+            overviewDirty = true;
         }
 
         if (overview.CurrentCharacterContentID == 0 || string.IsNullOrEmpty(overview.CurrentCharacterName))
-        {
-            ImGui.TextColored(InstallerTheme.TextMuted, "登录角色后可在此添加");
-        }
+            ImGui.TextColored(InstallerTheme.TextMuted, "登录角色后可在此添加。");
         else if (preset.EnabledCharacters.All(c => c.ContentID != overview.CurrentCharacterContentID) &&
                  InstallerWidgets.Button("##add_character", $"添加 {overview.CurrentCharacterName}", ButtonKind.Ghost, FontAwesomeIcon.Plus))
         {
-            this.Report
+            Report
             (
-                this.profiles.AddCharacter
+                profiles.AddCharacter
                 (
                     preset.GUID,
                     overview.CurrentCharacterName,
@@ -540,10 +559,10 @@ internal sealed class ProfileManagerWidget : IDisposable
                     overview.CurrentCharacterServerName ?? string.Empty
                 )
             );
-            this.overviewDirty = true;
+            overviewDirty = true;
         }
 
-        ImGui.TextColoredWrapped(InstallerTheme.TextMuted, "登录其他角色时，此合集中已启用的插件会自动停用。");
+        ImGui.TextColoredWrapped(InstallerTheme.TextMuted, "登录其他角色时，此合集中启用的插件会自动停用。");
     }
 
     private void DrawPluginSelector(PresetItem preset)
@@ -551,17 +570,17 @@ internal sealed class ProfileManagerWidget : IDisposable
         var scale       = InstallerTheme.Scale;
         var gap         = 6f * scale;
         var searchWidth = ImGui.GetContentRegionAvail().X - (InstallerWidgets.IconButtonSize * 2f) - (gap * 2f);
-        InstallerWidgets.SearchBox("##PresetPluginSearch", "搜索已安装插件", ref this.pluginSearch, searchWidth);
+        InstallerWidgets.SearchBox("##PresetPluginSearch", "搜索已安装插件", ref pluginSearch, searchWidth);
 
         ImGui.SameLine(0f, gap);
-        if (InstallerWidgets.IconButton("##only_in_preset", FontAwesomeIcon.LayerGroup, "仅显示合集内的插件", selected: this.onlyShowInPreset, filled: true))
-            this.onlyShowInPreset = !this.onlyShowInPreset;
+        if (InstallerWidgets.IconButton("##only_in_preset", FontAwesomeIcon.LayerGroup, "仅显示合集内的插件", selected: onlyShowInPreset, filled: true))
+            onlyShowInPreset = !onlyShowInPreset;
 
         ImGui.SameLine(0f, gap);
-        if (InstallerWidgets.IconButton("##only_enabled", FontAwesomeIcon.PowerOff, "仅显示已启用的插件", selected: this.onlyShowEnabled, filled: true))
-            this.onlyShowEnabled = !this.onlyShowEnabled;
+        if (InstallerWidgets.IconButton("##only_enabled", FontAwesomeIcon.PowerOff, "仅显示已启用的插件", selected: onlyShowEnabled, filled: true))
+            onlyShowEnabled = !onlyShowEnabled;
 
-        var rows = this.FilterInstalledPlugins(preset);
+        var rows = FilterInstalledPlugins(preset);
         ImGuiHelpers.ScaledDummy(2f);
 
         using var child = ImRaii.Child("##PresetPluginSelectorList"u8, new Vector2(-1, -1), false);
@@ -574,23 +593,23 @@ internal sealed class ProfileManagerWidget : IDisposable
             (
                 FontAwesomeIcon.Search,
                 "没有符合条件的插件",
-                this.onlyShowInPreset ?
-                    "取消“仅显示合集内的插件”，即可添加插件" :
+                onlyShowInPreset ?
+                    "取消“仅显示合集内的插件”即可添加插件。" :
                     null
             );
             return;
         }
 
-        this.DrawPluginSelectorRows(preset, rows);
+        DrawPluginSelectorRows(preset, rows);
     }
 
     private List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)> FilterInstalledPlugins(PresetItem preset)
     {
-        var installedPlugins = this.GetInstalledPlugins();
-        var search           = this.pluginSearch.Trim();
-        var entriesById      = new Dictionary<Guid, PresetPluginItem>(preset.Plugins.Count);
+        var installedPlugins = GetInstalledPlugins();
+        var search           = pluginSearch.Trim();
+        var entriesByID      = new Dictionary<Guid, PresetPluginItem>(preset.Plugins.Count);
         foreach (var entry in preset.Plugins)
-            entriesById.TryAdd(entry.WorkingPluginID, entry);
+            entriesByID.TryAdd(entry.WorkingPluginID, entry);
 
         var rows = new List<(PresetInstalledPlugin Plugin, PresetPluginItem? Entry)>(installedPlugins.Count);
 
@@ -600,12 +619,10 @@ internal sealed class ProfileManagerWidget : IDisposable
                 !plugin.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)  &&
                 !plugin.InternalName.Contains(search, StringComparison.OrdinalIgnoreCase) &&
                 !plugin.Author.Contains(search, StringComparison.OrdinalIgnoreCase))
-            {
                 continue;
-            }
 
-            entriesById.TryGetValue(plugin.WorkingPluginID, out var entry);
-            if ((this.onlyShowEnabled && !plugin.IsLoaded && !plugin.IsWanted) || (this.onlyShowInPreset && entry == null))
+            entriesByID.TryGetValue(plugin.WorkingPluginID, out var entry);
+            if ((onlyShowEnabled && !plugin.IsLoaded && !plugin.IsWanted) || (onlyShowInPreset && entry == null))
                 continue;
 
             rows.Add((plugin, entry));
@@ -652,11 +669,13 @@ internal sealed class ProfileManagerWidget : IDisposable
 
             if (ImGui.Checkbox("##in_preset"u8, ref inPreset))
             {
-                if (inPreset)
-                    this.Report(this.profiles.SetPluginState(preset.GUID, plugin.WorkingPluginID, plugin.InternalName, enabled: true));
-                else
-                    this.Report(this.profiles.RemovePlugin(preset.GUID, plugin.WorkingPluginID, plugin.InternalName));
-                this.overviewDirty = true;
+                Report
+                (
+                    inPreset ?
+                        profiles.SetPluginState(preset.GUID, plugin.WorkingPluginID, plugin.InternalName, true) :
+                        profiles.RemovePlugin(preset.GUID, plugin.WorkingPluginID, plugin.InternalName)
+                );
+                overviewDirty = true;
             }
 
             var name = InstallerText.Fit
@@ -682,7 +701,7 @@ internal sealed class ProfileManagerWidget : IDisposable
             {
                 { IsLoaded: true } => ("运行中", InstallerTheme.Success),
                 { IsWanted: true } => ("等待启用", InstallerTheme.Warning),
-                _                  => ("已禁用", InstallerTheme.TextMuted),
+                _                  => ("已禁用", InstallerTheme.TextMuted)
             };
             drawList.AddText(new Vector2(min.X + stateX, textY), InstallerTheme.U32(stateColor), stateText);
 
@@ -699,8 +718,8 @@ internal sealed class ProfileManagerWidget : IDisposable
                                      "应用合集时禁用"
                     ))
                 {
-                    this.Report(this.profiles.SetPluginState(preset.GUID, plugin.WorkingPluginID, plugin.InternalName, !entry.TargetEnabled));
-                    this.overviewDirty = true;
+                    Report(profiles.SetPluginState(preset.GUID, plugin.WorkingPluginID, plugin.InternalName, !entry.TargetEnabled));
+                    overviewDirty = true;
                 }
             }
 
@@ -711,23 +730,23 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private void DrawMissingPluginsSection(PresetOverview overview, PresetItem preset)
     {
-        var selectedSources = this.ResolveMissingSources(preset);
+        var selectedSources = ResolveMissingSources(preset);
         var scale           = InstallerTheme.Scale;
         var installLabel = selectedSources.Count > 0 ?
-                               $"安装 {selectedSources.Count} 个" :
+                               $"安装{selectedSources.Count}个" :
                                "安装";
 
         if (InstallerWidgets.Notice
             (
                 "##missing",
                 NoticeTone.Warning,
-                $"缺少 {preset.MissingPlugins.Count} 个插件",
+                $"缺少{preset.MissingPlugins.Count}个插件",
                 new NoticeAction(installLabel, selectedSources.Count > 0 && !overview.IsBusy)
             ) ==
             0)
         {
-            this.Report(this.profiles.InstallMissingPlugins(preset.GUID, selectedSources));
-            this.overviewDirty = true;
+            Report(profiles.InstallMissingPlugins(preset.GUID, selectedSources));
+            overviewDirty = true;
         }
 
         var       rowHeight = InstallerTheme.ControlHeight + (4f * scale);
@@ -769,16 +788,14 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private static void DrawMissingSource(MissingPresetPlugin missing, Dictionary<string, string> selectedSources, float width)
     {
-        if (missing.Candidates.Count == 0)
+        switch (missing.Candidates.Count)
         {
-            InstallerWidgets.InlineText("没有可用来源", InstallerTheme.TextMuted);
-            return;
-        }
-
-        if (missing.Candidates.Count == 1)
-        {
-            InstallerWidgets.InlineText(InstallerText.Fit(FormatCandidate(missing.Candidates[0]), width).Text ?? string.Empty, InstallerTheme.TextMuted);
-            return;
+            case 0:
+                InstallerWidgets.InlineText("没有可用来源", InstallerTheme.TextMuted);
+                return;
+            case 1:
+                InstallerWidgets.InlineText(InstallerText.Fit(FormatCandidate(missing.Candidates[0]), width).Text ?? string.Empty, InstallerTheme.TextMuted);
+                return;
         }
 
         selectedSources.TryGetValue(missing.InternalName, out var currentKey);
@@ -805,14 +822,14 @@ internal sealed class ProfileManagerWidget : IDisposable
     }
 
     /// <summary>
-    /// 只有一个来源时自动选中；存在多个来源时须由用户选择。
+    ///     只有一个来源时自动选中；存在多个来源时须由用户选择。
     /// </summary>
     private Dictionary<string, string> ResolveMissingSources(PresetItem preset)
     {
-        if (!this.selectedMissingSourcesByPreset.TryGetValue(preset.GUID, out var selectedSources))
+        if (!selectedMissingSourcesByPreset.TryGetValue(preset.GUID, out var selectedSources))
         {
-            selectedSources                                  = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            this.selectedMissingSourcesByPreset[preset.GUID] = selectedSources;
+            selectedSources                             = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            selectedMissingSourcesByPreset[preset.GUID] = selectedSources;
         }
 
         foreach (var name in selectedSources.Keys.ToList())
@@ -835,14 +852,14 @@ internal sealed class ProfileManagerWidget : IDisposable
 
     private void DrawImportModal()
     {
-        if (this.openImportModalNextFrame)
+        if (openImportModalNextFrame)
         {
-            ImGui.OpenPopup(ImportModalId);
-            this.openImportModalNextFrame = false;
+            ImGui.OpenPopup(IMPORT_MODAL_ID);
+            openImportModalNextFrame = false;
         }
 
         var       open  = true;
-        using var modal = ImRaii.PopupModal(ImportModalId, ref open, ImGuiWindowFlags.AlwaysAutoResize);
+        using var modal = ImRaii.PopupModal(IMPORT_MODAL_ID, ref open, ImGuiWindowFlags.AlwaysAutoResize);
         if (!modal)
             return;
 
@@ -850,84 +867,89 @@ internal sealed class ProfileManagerWidget : IDisposable
 
         if (InstallerWidgets.Button("##paste", "从剪贴板粘贴", icon: FontAwesomeIcon.Paste))
         {
-            this.importCodeInput = ImGui.GetClipboardText() ?? string.Empty;
-            this.importError     = string.Empty;
+            importCodeInput = ImGui.GetClipboardText();
+            importError     = string.Empty;
         }
 
         using (InstallerWidgets.PushInputColors())
-            ImGui.InputTextMultiline("##ImportCodeInput"u8, ref this.importCodeInput, 65535, new Vector2(width, 120f * InstallerTheme.Scale));
+            ImGui.InputTextMultiline("##ImportCodeInput"u8, ref importCodeInput, 65535, new Vector2(width, 120f * InstallerTheme.Scale));
 
-        if (!string.IsNullOrEmpty(this.importError))
+        if (!string.IsNullOrEmpty(importError))
         {
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
-            ImGui.TextColored(InstallerTheme.Error, this.importError);
+            ImGui.TextColored(InstallerTheme.Error, importError);
             ImGui.PopTextWrapPos();
         }
 
-        if (InstallerWidgets.ModalFooter("导入", ButtonKind.Primary, out var cancelled, !string.IsNullOrWhiteSpace(this.importCodeInput)))
+        if (InstallerWidgets.ModalFooter("导入", ButtonKind.Primary, out var cancelled, !string.IsNullOrWhiteSpace(importCodeInput)))
         {
-            var imported = this.profiles.Import(this.importCodeInput.Trim());
+            var imported = profiles.Import(importCodeInput.Trim());
 
             if (imported.Success)
             {
-                this.SelectCreated(imported);
-                this.importCodeInput = string.Empty;
-                this.importError     = string.Empty;
-                Notify("合集导入成功", "导入分享码", NotificationType.Success);
+                SelectCreated(imported);
+                importCodeInput = string.Empty;
+                importError     = string.Empty;
+                Notify("导入了合集。", "导入分享码", NotificationType.Success);
                 ImGui.CloseCurrentPopup();
             }
             else
-            {
-                this.importError = imported.ErrorMessage ?? "分享码无效或不受支持";
-            }
+                importError = imported.ErrorMessage ?? "分享码无效或不受支持。";
         }
         else if (cancelled)
         {
-            this.importError = string.Empty;
+            importError = string.Empty;
             ImGui.CloseCurrentPopup();
         }
     }
 
     private void DrawDeleteConfirmModal()
     {
-        if (this.openDeleteConfirmNextFrame)
+        if (openDeleteConfirmNextFrame)
         {
-            ImGui.OpenPopup(DeleteConfirmModalId);
-            this.openDeleteConfirmNextFrame = false;
+            ImGui.OpenPopup(DELETE_CONFIRM_MODAL_ID);
+            openDeleteConfirmNextFrame = false;
         }
 
         var       open  = true;
-        using var modal = ImRaii.PopupModal(DeleteConfirmModalId, ref open, ImGuiWindowFlags.AlwaysAutoResize);
+        using var modal = ImRaii.PopupModal(DELETE_CONFIRM_MODAL_ID, ref open, ImGuiWindowFlags.AlwaysAutoResize);
         if (!modal)
             return;
 
         var width = 340f * InstallerTheme.Scale;
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
-        ImGui.TextUnformatted($"将删除合集“{this.pendingDeletePresetName}”，无法撤销。");
+        ImGui.TextUnformatted($"即将删除合集“{pendingDeletePresetName}”，此操作无法撤销。");
         ImGui.PopTextWrapPos();
         ImGui.Dummy(new Vector2(width, 1f));
 
         var confirmed = InstallerWidgets.ModalFooter("删除合集", ButtonKind.Danger, out var cancelled);
 
-        if (confirmed && this.pendingDeletePresetGuid is { } guid)
+        if (confirmed && pendingDeletePresetGUID is { } guid)
         {
-            this.selectedMissingSourcesByPreset.Remove(guid);
-            this.Report(this.profiles.Delete(guid));
+            selectedMissingSourcesByPreset.Remove(guid);
+            Report(profiles.Delete(guid));
 
-            if (this.selectedPresetGuid == guid)
+            if (selectedPresetGUID == guid)
             {
-                this.selectedPresetGuid = null;
-                this.lastSyncedNameGuid = null;
+                selectedPresetGUID = null;
+                lastSyncedNameGUID = null;
             }
 
-            this.overviewDirty = true;
+            overviewDirty = true;
         }
 
         if (confirmed || cancelled)
         {
-            this.pendingDeletePresetGuid = null;
-            this.pendingDeletePresetName = string.Empty;
+            pendingDeletePresetGUID = null;
+            pendingDeletePresetName = string.Empty;
             ImGui.CloseCurrentPopup();
         }
     }
+
+    #region 常量
+
+    private const string IMPORT_MODAL_ID         = "导入合集分享码###XlImportPresetModal";
+    private const string DELETE_CONFIRM_MODAL_ID = "删除合集###XlDeletePresetConfirmModal";
+
+    #endregion
 }

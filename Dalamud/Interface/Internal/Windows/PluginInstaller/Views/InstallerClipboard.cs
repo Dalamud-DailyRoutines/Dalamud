@@ -20,6 +20,6 @@ internal static class InstallerClipboard
             return;
 
         ImGui.SetClipboardText(text);
-        Service<NotificationManager>.GetNullable()?.AddNotification($"已复制{label}到剪贴板", "已复制", NotificationType.Success);
+        Service<NotificationManager>.GetNullable()?.AddNotification($"复制了{label}。", "剪贴板", NotificationType.Success);
     }
 }

@@ -1,13 +1,5 @@
 using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
-
-using Dalamud.Networking.Http;
-using Dalamud.Plugin.Internal;
-using Dalamud.Utility;
-
-using Serilog;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 
@@ -16,17 +8,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal class DalamudChangelogManager
 {
-    private readonly PluginManager manager;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="DalamudChangelogManager"/> class.
-    /// </summary>
-    /// <param name="manager">The responsible PluginManager.</param>
-    public DalamudChangelogManager(PluginManager manager)
-    {
-        this.manager = manager;
-    }
-
     /// <summary>
     /// Gets a list of all available changelogs.
     /// </summary>

@@ -673,9 +673,12 @@ internal sealed class PluginCatalogQuery
                                              repoNames.Resolve(conflictingRepoUrl) :
                                              null;
 
-        var warningText = isIncompatible ? "与当前 Dalamud 版本不兼容"
-                          : isOutdated   ? "API 版本不对应"
-                                           : null;
+        var warningText = (isIncompatible, isOutdated) switch
+        {
+            (true, _) => "与当前 Dalamud 版本不兼容。",
+            (_, true) => "API 版本不匹配。",
+            _         => null
+        };
 
         return new PluginRow
         (
@@ -776,26 +779,26 @@ internal sealed class PluginCatalogQuery
         if (plugin.IsBanned)
         {
             return string.IsNullOrEmpty(plugin.BanReason) ?
-                       "插件已被自动禁用" :
-                       $"插件已被自动禁用：{plugin.BanReason}";
+                       "插件被自动禁用了。" :
+                       $"插件被自动禁用了：{plugin.BanReason}";
         }
 
         if (plugin.IsOutdated)
-            return "API 版本不对应";
+            return "API 版本不匹配。";
 
         if (plugin.IsOrphaned)
-            return "插件已脱离所属仓库";
+            return "插件脱离了所属仓库。";
 
         if (plugin.IsDecommissioned)
-            return "插件已过时";
+            return "插件已过时。";
 
         return plugin.State switch
         {
-            PluginState.UnloadError                                                            => "插件卸载失败，请重启游戏后重试",
-            PluginState.LoadError or PluginState.DependencyResolutionFailed when policyBlocked => "插件因策略限制已禁用",
-            PluginState.LoadError or PluginState.DependencyResolutionFailed                    => "插件加载失败",
+            PluginState.UnloadError                                                            => "插件卸载失败，请重启游戏后重试。",
+            PluginState.LoadError or PluginState.DependencyResolutionFailed when policyBlocked => "插件因策略限制被禁用了。",
+            PluginState.LoadError or PluginState.DependencyResolutionFailed                    => "插件加载失败。",
             _ => policyBlocked ?
-                     "插件因策略限制已禁用" :
+                     "插件因策略限制被禁用了。" :
                      null
         };
     }

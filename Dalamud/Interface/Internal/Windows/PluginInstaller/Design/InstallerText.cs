@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Text;
-
 using Dalamud.Bindings.ImGui;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
@@ -10,9 +9,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 /// </summary>
 internal static class InstallerText
 {
-    private const string Ellipsis = "…";
-    private const int MaxCacheEntries = 2048;
-
     private static readonly Dictionary<CacheKey, FittedText> Cache = [];
 
     /// <summary>
@@ -30,7 +26,7 @@ internal static class InstallerText
         if (Cache.TryGetValue(key, out var cached))
             return cached;
 
-        if (Cache.Count >= MaxCacheEntries)
+        if (Cache.Count >= MAX_CACHE_ENTRIES)
             Cache.Clear();
 
         var fitted = Measure(CollapseWhitespace(text), maxWidth);
@@ -49,9 +45,12 @@ internal static class InstallerText
         if (fullWidth <= maxWidth)
             return new FittedText(text, fullWidth, false);
 
-        var available = maxWidth - ImGui.CalcTextSize(Ellipsis).X;
-        var low = 0;
-        var high = available > 0f ? text.Length : 0;
+        var available = maxWidth - ImGui.CalcTextSize(ELLIPSIS).X;
+        var low       = 0;
+        var high = available > 0f ?
+                       text.Length :
+                       0;
+
         while (low < high)
         {
             var mid = (low + high + 1) / 2;
@@ -64,7 +63,9 @@ internal static class InstallerText
         if (low > 0 && low < text.Length && char.IsLowSurrogate(text[low]))
             low--;
 
-        var result = low == 0 ? Ellipsis : $"{text[..low].TrimEnd()}{Ellipsis}";
+        var result = low == 0 ?
+                         ELLIPSIS :
+                         $"{text[..low].TrimEnd()}{ELLIPSIS}";
         return new FittedText(result, ImGui.CalcTextSize(result).X, true);
     }
 
@@ -74,6 +75,7 @@ internal static class InstallerText
             return text;
 
         var sb = new StringBuilder(text.Length);
+
         foreach (var c in text)
         {
             if (!char.IsWhiteSpace(c))
@@ -91,7 +93,38 @@ internal static class InstallerText
     /// <param name="Text">可绘制文本。</param>
     /// <param name="Width">文本宽度（像素）。</param>
     /// <param name="IsTruncated">是否发生了截断。</param>
-    internal readonly record struct FittedText(string? Text, float Width, bool IsTruncated);
+    internal readonly record struct FittedText
+    (
+        string? Text,
+        float   Width,
+        bool    IsTruncated
+    );
 
-    private readonly record struct CacheKey(string Text, int Width, float FontSize);
+    private readonly struct CacheKey
+    (
+        string text,
+        int    width,
+        float  fontSize
+    ) : IEquatable<CacheKey>
+    {
+        private readonly string text     = text;
+        private readonly int    width    = width;
+        private readonly float  fontSize = fontSize;
+
+        public bool Equals(CacheKey other) =>
+            string.Equals(this.text, other.text, StringComparison.Ordinal) &&
+            this.width == other.width                                      &&
+            this.fontSize.Equals(other.fontSize);
+
+        public override bool Equals(object? obj) => obj is CacheKey other && this.Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(this.text, this.width, this.fontSize);
+    }
+
+    #region 常量
+
+    private const string ELLIPSIS          = "…";
+    private const int    MAX_CACHE_ENTRIES = 2048;
+
+    #endregion
 }

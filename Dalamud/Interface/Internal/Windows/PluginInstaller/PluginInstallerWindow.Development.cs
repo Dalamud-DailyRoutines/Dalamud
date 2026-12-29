@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Threading.Tasks;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
@@ -30,7 +29,7 @@ internal partial class PluginInstallerWindow
 
     private void DisposeImageTester()
     {
-        _ = this.testerIcon?.ToContentDisposedTask();
+        _               = this.testerIcon?.ToContentDisposedTask();
         this.testerIcon = null;
 
         if (this.testerImages != null)
@@ -92,7 +91,7 @@ internal partial class PluginInstallerWindow
         ImGui.Text("示例插件"u8);
 
         // Download count
-        var downloadCountText = $"作者：示例作者（{69420:N0} 次下载）";
+        var downloadCountText = $"作者：示例作者（{69420:N0}次下载）";
 
         ImGui.SameLine();
         ImGui.TextColored(ImGuiColors.DalamudGrey3, downloadCountText);
@@ -117,7 +116,7 @@ internal partial class PluginInstallerWindow
 
         // Controls
         const string VERSION_STRING = "1.0.0.0";
-        const string BUTTON_TEXT = $"安装 v{VERSION_STRING}";
+        const string BUTTON_TEXT    = $"安装 v{VERSION_STRING}";
         ImGui.Button($"{BUTTON_TEXT}##{BUTTON_TEXT}testing");
 
         ImGui.SameLine();
@@ -156,7 +155,7 @@ internal partial class PluginInstallerWindow
 
                         if (!imageTask.IsCompleted)
                         {
-                            ImGui.Text("加载中……"u8);
+                            ImGui.Text("正在加载……"u8);
                             continue;
                         }
 
@@ -226,19 +225,19 @@ internal partial class PluginInstallerWindow
         ImGui.InputText("图标路径"u8, ref this.testerIconPath, 1000);
         if (this.testerIcon != null)
             CheckImageSize(this.testerIcon, PluginImageCache.PluginIconWidth, PluginImageCache.PluginIconHeight, true);
-        ImGui.InputText("图片 1 路径"u8, ref this.testerImagePaths[0], 1000);
+        ImGui.InputText("图片1路径"u8, ref this.testerImagePaths[0], 1000);
         if (this.testerImages?.Length > 0)
             CheckImageSize(this.testerImages[0], PluginImageCache.PluginImageWidth, PluginImageCache.PluginImageHeight, false);
-        ImGui.InputText("图片 2 路径"u8, ref this.testerImagePaths[1], 1000);
+        ImGui.InputText("图片2路径"u8, ref this.testerImagePaths[1], 1000);
         if (this.testerImages?.Length > 1)
             CheckImageSize(this.testerImages[1], PluginImageCache.PluginImageWidth, PluginImageCache.PluginImageHeight, false);
-        ImGui.InputText("图片 3 路径"u8, ref this.testerImagePaths[2], 1000);
+        ImGui.InputText("图片3路径"u8, ref this.testerImagePaths[2], 1000);
         if (this.testerImages?.Length > 2)
             CheckImageSize(this.testerImages[2], PluginImageCache.PluginImageWidth, PluginImageCache.PluginImageHeight, false);
-        ImGui.InputText("图片 4 路径"u8, ref this.testerImagePaths[3], 1000);
+        ImGui.InputText("图片4路径"u8, ref this.testerImagePaths[3], 1000);
         if (this.testerImages?.Length > 3)
             CheckImageSize(this.testerImages[3], PluginImageCache.PluginImageWidth, PluginImageCache.PluginImageHeight, false);
-        ImGui.InputText("图片 5 路径"u8, ref this.testerImagePaths[4], 1000);
+        ImGui.InputText("图片5路径"u8, ref this.testerImagePaths[4], 1000);
         if (this.testerImages?.Length > 4)
             CheckImageSize(this.testerImages[4], PluginImageCache.PluginImageWidth, PluginImageCache.PluginImageHeight, false);
 
@@ -314,7 +313,7 @@ internal partial class PluginInstallerWindow
                 {
                     ImGui.Text
                     (
-                        $"图片分辨率超出限制（{image.Width} × {image.Height}，最大为 {maxWidth} × {maxHeight}）"
+                        $"图片分辨率超出限制（{image.Width} × {image.Height}，最大为 {maxWidth} × {maxHeight}）。"
                     );
                 }
 

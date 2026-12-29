@@ -30,7 +30,7 @@ internal sealed class PluginPreferenceService
     {
         var pm = this.runtime.GetPluginManager();
         if (pm == null)
-            return new SetTestingOptInResult(false, false, "插件管理器尚未就绪");
+            return new SetTestingOptInResult(false, false, "插件管理器尚未就绪。");
 
         var (localPlugin, remoteManifest) = this.runtime.WithCatalog
         (
@@ -47,7 +47,7 @@ internal sealed class PluginPreferenceService
 
         var internalName = localPlugin?.InternalName ?? remoteManifest?.InternalName;
         if (string.IsNullOrEmpty(internalName))
-            return new SetTestingOptInResult(false, false, "未找到指定插件");
+            return new SetTestingOptInResult(false, false, "未找到指定插件。");
 
         var shouldWarnDowngrade = !optIn                                         &&
                                   remoteManifest?.TestingAssemblyVersion != null &&

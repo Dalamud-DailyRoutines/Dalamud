@@ -14,18 +14,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class OperationBarView
 {
-    /// <summary>
-    ///     任务栏高度（未缩放）。
-    /// </summary>
-    public const float BASE_HEIGHT = 36f;
-
-    private const string POPUP_ID = "##XlInstallerOpsPopup";
-
-    /// <summary>
-    ///     启用、禁用等短操作在此时长内完成时不显示任务栏，避免列表随任务栏出现而跳动。
-    /// </summary>
-    private static readonly TimeSpan QuickOperationGrace = TimeSpan.FromSeconds(1.5);
-
     private readonly PluginOperationService        operations;
     private readonly List<PluginOperationSnapshot> visibleOperations = [];
     private readonly InstallerTransition           reveal            = new(0.18f);
@@ -155,16 +143,16 @@ internal sealed class OperationBarView
 
         if (current == null)
         {
-            Append($"{failedCount} 个任务失败", InstallerTheme.Text, size.X);
+            Append($"{failedCount}个任务失败", InstallerTheme.Text, size.X);
             return;
         }
 
         var kind = PluginInstallerFormatting.FormatOperationKindLabel(current.Kind);
         Append($"正在{(kind.Length > 0 ? kind : "处理")} {current.DisplayName}", InstallerTheme.Text, size.X * 0.4f);
         if (activeCount > 1)
-            Append($"另有 {activeCount - 1} 项", InstallerTheme.TextMuted, size.X);
+            Append($"另有{activeCount - 1}项", InstallerTheme.TextMuted, size.X);
         if (failedCount > 0)
-            Append($"{failedCount} 项失败", InstallerTheme.Error, size.X);
+            Append($"{failedCount}项失败", InstallerTheme.Error, size.X);
 
         var rate = PluginInstallerFormatting.FormatTransferRate(totalSpeed);
 
@@ -256,13 +244,6 @@ internal sealed class OperationBarView
         var       right    = start.X + width - (4f                                      * scale);
         var       isFailed = operation.Stage == PluginOperationStage.Failed;
 
-        bool Action(string actionId, string label)
-        {
-            right -= InstallerWidgets.GetButtonWidth(label);
-            ImGui.SetCursorScreenPos(new Vector2(right, controlY));
-            return InstallerWidgets.Button(actionId, label, ButtonKind.Ghost);
-        }
-
         if (isFailed)
         {
             if (Action("##log", "日志"))
@@ -277,15 +258,26 @@ internal sealed class OperationBarView
         var line1Y    = start.Y + (height * 0.5f) - ImGui.GetTextLineHeight() - scale;
         var line2Y    = start.Y                   + (height * 0.5f)           + (2f * scale);
         var title     = InstallerText.Fit($"{PluginInstallerFormatting.FormatOperationKindLabel(operation.Kind)} {operation.DisplayName}".Trim(), textWidth);
-        drawList.AddText(new Vector2(start.X, line1Y), InstallerTheme.U32(InstallerTheme.Text), title.Text ?? string.Empty);
+        drawList.AddText
+        (
+            start with
+            {
+                Y = line1Y
+            },
+            InstallerTheme.U32(InstallerTheme.Text),
+            title.Text ?? string.Empty
+        );
 
         var message = isFailed ?
-                          operation.ErrorMessage ?? "操作失败" :
+                          operation.ErrorMessage ?? "操作失败。" :
                           PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
         var detail = InstallerText.Fit(message, textWidth);
         drawList.AddText
         (
-            new Vector2(start.X, line2Y),
+            start with
+            {
+                Y = line2Y
+            },
             InstallerTheme.U32
             (
                 isFailed ?
@@ -296,11 +288,45 @@ internal sealed class OperationBarView
         );
 
         if (GetDownloadFraction(operation) is { } fraction)
-            InstallerWidgets.DrawProgressLine(drawList, new Vector2(start.X, start.Y + height - (3f * scale)), new Vector2(width, 2f * scale), fraction);
+            InstallerWidgets.DrawProgressLine
+            (
+                drawList,
+                start with
+                {
+                    Y = start.Y + height - (3f * scale)
+                },
+                new Vector2(width, 2f * scale),
+                fraction
+            );
 
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(new Vector2(width, height));
         if (detail.IsTruncated && ImGui.IsMouseHoveringRect(start, new Vector2(right, start.Y + height)))
             ImGui.SetTooltip(message);
+
+        return;
+
+        bool Action(string actionID, string label)
+        {
+            right -= InstallerWidgets.GetButtonWidth(label);
+            ImGui.SetCursorScreenPos(new Vector2(right, controlY));
+            return InstallerWidgets.Button(actionID, label, ButtonKind.Ghost);
+        }
     }
+
+    #region 常量
+
+    /// <summary>
+    ///     任务栏高度（未缩放）。
+    /// </summary>
+    public const float BASE_HEIGHT = 36f;
+
+    private const string POPUP_ID = "##XlInstallerOpsPopup";
+
+    /// <summary>
+    ///     启用、禁用等短操作在此时长内完成时不显示任务栏，避免列表随任务栏出现而跳动。
+    /// </summary>
+    private static readonly TimeSpan QuickOperationGrace = TimeSpan.FromSeconds(1.5);
+
+    #endregion
 }

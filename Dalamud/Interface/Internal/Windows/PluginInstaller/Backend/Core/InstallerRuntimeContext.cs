@@ -489,7 +489,7 @@ internal sealed class InstallerRuntimeContext : IDisposable
                         return;
 
                     pluginManager    = pm;
-                    changelogManager = new DalamudChangelogManager(pm);
+                    changelogManager = new DalamudChangelogManager();
                     catalogDirty     = true;
                     CatalogQuery.InvalidateAll();
                     attached = true;

@@ -7,7 +7,6 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
-using Dalamud.Plugin.Internal.Types;
 using CategoryKind = Dalamud.Interface.Internal.PluginCategoryManager.CategoryKind;
 using GroupKind = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
 
@@ -23,61 +22,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class SidebarView
 {
-    /// <summary>
-    /// 收起时的宽度（未缩放）。
-    /// </summary>
-    public const float CollapsedWidth = 44f;
-
-    private const float  MinExpandedWidth = 164f;
-    private const string FlyoutPopupId    = "##sidebar_flyout";
-    private const string MorePopupId      = "##sidebar_more";
-    private const string ShieldPopupId    = "##sidebar_shield";
-    private const string SettingsLabel    = "Dalamud 设置";
-    private const int    FirstTagCategory = 100;
-    private const float  ItemGap          = 2f;
-    private const float  FooterGap        = 6f;
-    private const float  Inset            = 6f;
-
-    // 浮层关闭后仍短暂拦截点击，防止双击的第二下点开下方的插件
-    private const double ShieldSeconds = 0.3;
-
-    private static readonly (GroupKind Group, CategoryKind Category)[] MyPluginItems =
-    [
-        (GroupKind.Installed, CategoryKind.All),
-        (GroupKind.Installed, CategoryKind.UpdateablePlugins),
-        (GroupKind.Installed, CategoryKind.EnabledPlugins),
-        (GroupKind.Installed, CategoryKind.DisabledPlugins),
-        (GroupKind.Installed, CategoryKind.FavoritePlugins),
-        (GroupKind.Installed, CategoryKind.IsTesting),
-        (GroupKind.Installed, CategoryKind.IncompatiblePlugins),
-    ];
-
-    private static readonly (GroupKind Group, CategoryKind Category)[] ManagementItems =
-    [
-        (GroupKind.Management, CategoryKind.PluginProfiles),
-        (GroupKind.Management, CategoryKind.Repositories),
-        (GroupKind.Management, CategoryKind.PluginChangelogs),
-    ];
-
-    private static readonly (GroupKind Group, CategoryKind Category)[] DevToolItems =
-    [
-        (GroupKind.DevTools, CategoryKind.DevInstalled),
-        (GroupKind.DevTools, CategoryKind.IconTester),
-    ];
-
-    // 高度不足时依次收入“更多”的条目；带提醒的页面（可更新、不兼容、仓库）始终留在外面
-    private static readonly CategoryKind[] CollapseOrder =
-    [
-        CategoryKind.IconTester,
-        CategoryKind.DevInstalled,
-        CategoryKind.DisabledPlugins,
-        CategoryKind.EnabledPlugins,
-        CategoryKind.IsTesting,
-        CategoryKind.PluginChangelogs,
-        CategoryKind.FavoritePlugins,
-        CategoryKind.PluginProfiles,
-    ];
-
     private readonly CatalogQueryService                            catalog;
     private readonly DalamudConfiguration                           configuration;
     private readonly Action<GroupKind, CategoryKind>                onSelect;
@@ -126,7 +70,7 @@ internal sealed class SidebarView
         (GroupKind.Available, CategoryKind.All)               => "全部插件",
         (GroupKind.Installed, CategoryKind.All)               => "已安装",
         (GroupKind.Management, CategoryKind.PluginChangelogs) => "更新日志",
-        _                                                     => this.FindCategory(category)?.Name,
+        _                                                     => this.FindCategory(category)?.Name
     };
 
     /// <summary>
@@ -150,7 +94,7 @@ internal sealed class SidebarView
         (GroupKind.Installed, CategoryKind.IsTesting)           => result.TestingCount,
         (GroupKind.Management, CategoryKind.PluginProfiles)     => result.PresetCount,
         (GroupKind.DevTools, CategoryKind.DevInstalled)         => result.DevCount,
-        _                                                       => null,
+        _                                                       => null
     };
 
     /// <summary>
@@ -162,7 +106,7 @@ internal sealed class SidebarView
     {
         this.CollectTagItems(result);
 
-        var width = MathF.Max(InstallerWidgets.GetNavItemWidth(SettingsLabel, null), InstallerWidgets.GetNavItemWidth(GetDensityLabel(false), null));
+        var width = MathF.Max(InstallerWidgets.GetNavItemWidth(SETTINGS_LABEL, null), InstallerWidgets.GetNavItemWidth(GetDensityLabel(false), null));
         width = MathF.Max(width, this.MeasureLabels(result, [(GroupKind.Available, CategoryKind.All)]));
         width = MathF.Max(width, this.MeasureLabels(result, MyPluginItems));
         width = MathF.Max(width, this.MeasureLabels(result, ManagementItems));
@@ -170,7 +114,7 @@ internal sealed class SidebarView
         if (this.configuration.DevMode == true)
             width = MathF.Max(width, this.MeasureLabels(result, DevToolItems));
 
-        this.expandedWidth = MathF.Ceiling(MathF.Max(MinExpandedWidth * InstallerTheme.Scale, width + (Inset * 2f * InstallerTheme.Scale)));
+        this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * InstallerTheme.Scale, width + (INSET * 2f * InstallerTheme.Scale)));
         return this.expandedWidth;
     }
 
@@ -220,7 +164,7 @@ internal sealed class SidebarView
     public void Draw(in SidebarContext context)
     {
         var       expanded = this.IsExpanded(context.HasRoom);
-        using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, ItemGap * InstallerTheme.Scale));
+        using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, ITEM_GAP * InstallerTheme.Scale));
 
         this.DrawExpandButton(in context, expanded);
         this.DrawFlyout(in context);
@@ -255,7 +199,7 @@ internal sealed class SidebarView
         (_, CategoryKind.Sound)                 => FontAwesomeIcon.Music,
         (_, CategoryKind.Social)                => FontAwesomeIcon.Users,
         (_, CategoryKind.Utility)               => FontAwesomeIcon.Tools,
-        _                                       => FontAwesomeIcon.Shapes,
+        _                                       => FontAwesomeIcon.Shapes
     };
 
     /// <summary>
@@ -300,7 +244,7 @@ internal sealed class SidebarView
         return ImRaii.Popup(id, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoMove);
     }
 
-    private static string FormatFailedCount(int count) => $"{count} 失败";
+    private static string FormatFailedCount(int count) => $"{count}失败";
 
     private static string GetDensityLabel(bool isCompactLayout) => isCompactLayout ?
                                                                        "切换为宽松" :
@@ -310,7 +254,7 @@ internal sealed class SidebarView
         float.Lerp(9f * InstallerTheme.Scale, ImGui.GetTextLineHeight() + (12f * InstallerTheme.Scale), expansion);
 
     private float GetVisibleWidth(float amount) =>
-        MathF.Round(float.Lerp(CollapsedWidth * InstallerTheme.Scale, this.expandedWidth, amount));
+        MathF.Round(float.Lerp(COLLAPSED_WIDTH * InstallerTheme.Scale, this.expandedWidth, amount));
 
     private void DrawExpandButton(in SidebarContext context, bool expanded)
     {
@@ -329,7 +273,7 @@ internal sealed class SidebarView
         {
             this.isFlyoutClosing = false;
             this.flyoutExpansion.Snap(0f);
-            ImGui.OpenPopup(FlyoutPopupId);
+            ImGui.OpenPopup(FLYOUT_POPUP_ID);
         }
     }
 
@@ -338,7 +282,7 @@ internal sealed class SidebarView
     /// </summary>
     private void DrawFlyout(in SidebarContext context)
     {
-        using var flyout = BeginOverlay(FlyoutPopupId, in context);
+        using var flyout = BeginOverlay(FLYOUT_POPUP_ID, in context);
         if (!flyout)
             return;
 
@@ -358,7 +302,7 @@ internal sealed class SidebarView
         }
 
         var scale      = InstallerTheme.Scale;
-        var inset      = Inset * scale;
+        var inset      = INSET * scale;
         var min        = context.BodyMin;
         var max        = context.BodyMin + context.BodySize;
         var panelRight = min.X           + this.GetVisibleWidth(amount);
@@ -391,10 +335,10 @@ internal sealed class SidebarView
             (
                 Vector2.One,
                 max -
-                (min with
-                    {
-                        X = panelRight
-                    })
+                min with
+                {
+                    X = panelRight
+                }
             ),
             ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight
         );
@@ -431,15 +375,15 @@ internal sealed class SidebarView
         this.isFlyoutClosing |= dismissed;
     }
 
-    private void RaiseShield() => this.shieldUntil = ImGui.GetTime() + ShieldSeconds;
+    private void RaiseShield() => this.shieldUntil = ImGui.GetTime() + SHIELD_SECONDS;
 
     private void DrawShield(in SidebarContext context)
     {
         var isActive = ImGui.GetTime() < this.shieldUntil;
-        if (isActive && !ImGui.IsPopupOpen(ShieldPopupId))
-            ImGui.OpenPopup(ShieldPopupId);
+        if (isActive && !ImGui.IsPopupOpen(SHIELD_POPUP_ID))
+            ImGui.OpenPopup(SHIELD_POPUP_ID);
 
-        using var shield = BeginOverlay(ShieldPopupId, in context);
+        using var shield = BeginOverlay(SHIELD_POPUP_ID, in context);
         if (!shield)
             return;
 
@@ -454,7 +398,7 @@ internal sealed class SidebarView
     /// <returns>是否离开了安装器，浮层应随之关闭。</returns>
     private bool DrawFooter(float amount)
     {
-        ImGui.SetCursorPosY(ImGui.GetWindowHeight() - (InstallerTheme.ControlHeight * 2f) - (ItemGap * InstallerTheme.Scale));
+        ImGui.SetCursorPosY(ImGui.GetWindowHeight() - (InstallerTheme.ControlHeight * 2f) - (ITEM_GAP * InstallerTheme.Scale));
 
         var isCompactLayout = this.configuration.PluginInstallerCompact;
 
@@ -474,7 +418,7 @@ internal sealed class SidebarView
             this.configuration.QueueSave();
         }
 
-        if (!InstallerWidgets.NavItem("##settings", FontAwesomeIcon.Cog, SettingsLabel, null, false, expansion: amount))
+        if (!InstallerWidgets.NavItem("##settings", FontAwesomeIcon.Cog, SETTINGS_LABEL, null, false, expansion: amount))
             return false;
 
         Service<DalamudInterface>.Get().OpenSettings();
@@ -508,13 +452,13 @@ internal sealed class SidebarView
             return this.DrawGroup(in context, "分类", this.tagItems, amount);
 
         var start         = ImGui.GetCursorScreenPos();
-        var gap           = ItemGap * InstallerTheme.Scale;
+        var gap           = ITEM_GAP * InstallerTheme.Scale;
         var itemHeight    = InstallerTheme.ControlHeight + gap;
         var sectionHeight = GetSectionHeight(amount) + gap;
         var height        = sectionHeight + (itemHeight * float.Lerp(1f, this.tagItems.Count, amount));
         var iconCenter    = start + new Vector2(InstallerWidgets.GetNavIconCenter(amount), sectionHeight + (InstallerTheme.ControlHeight * 0.5f));
 
-        var selected = false;
+        bool selected;
         ImGui.PushClipRect(start, start + new Vector2(ImGui.GetContentRegionAvail().X, height), true);
         using (InstallerWidgets.PushAlpha(amount))
             selected = this.DrawGroup(in context, "分类", this.tagItems, amount);
@@ -575,17 +519,17 @@ internal sealed class SidebarView
     private bool CollapseToFit(in SidebarContext context, bool compact)
     {
         this.collapsedItems.Clear();
-        var itemHeight = InstallerTheme.ControlHeight + (ItemGap * InstallerTheme.Scale);
+        var itemHeight = InstallerTheme.ControlHeight + (ITEM_GAP * InstallerTheme.Scale);
         var sectionHeight = GetSectionHeight
                             (
                                 compact ?
                                     0f :
                                     1f
                             ) +
-                            (ItemGap * InstallerTheme.Scale);
+                            (ITEM_GAP * InstallerTheme.Scale);
 
         // 顶部的展开按钮、“全部插件”与底部的布局切换、设置始终保留
-        var available = context.ItemsHeight - (itemHeight * 4f) - (FooterGap * InstallerTheme.Scale);
+        var available = context.ItemsHeight - (itemHeight * 4f) - (FOOTER_GAP * InstallerTheme.Scale);
         var required = this.MeasureGroup(in context, MyPluginItems,   itemHeight, sectionHeight) +
                        this.MeasureGroup(in context, ManagementItems, itemHeight, sectionHeight);
         if (this.configuration.DevMode == true)
@@ -594,7 +538,7 @@ internal sealed class SidebarView
         if (!compact && required + this.MeasureGroup(in context, this.tagItems, itemHeight, sectionHeight) <= available)
             return true;
 
-        required += itemHeight + GetSectionHeight(0f) + (ItemGap * InstallerTheme.Scale);
+        required += itemHeight + GetSectionHeight(0f) + (ITEM_GAP * InstallerTheme.Scale);
 
         foreach (var category in CollapseOrder)
         {
@@ -605,7 +549,7 @@ internal sealed class SidebarView
             {
                 CategoryKind.IconTester or CategoryKind.DevInstalled         => GroupKind.DevTools,
                 CategoryKind.PluginChangelogs or CategoryKind.PluginProfiles => GroupKind.Management,
-                _                                                            => GroupKind.Installed,
+                _                                                            => GroupKind.Installed
             };
             if (!this.IsVisible(in context, group, category))
                 continue;
@@ -669,13 +613,29 @@ internal sealed class SidebarView
                        "更多" :
                        "分类";
 
+        FontAwesomeIcon icon;
+        if (isSelected)
+            icon = GetIcon(context.Group, context.Category);
+        else if (this.collapsedItems.Count > 0)
+            icon = FontAwesomeIcon.EllipsisH;
+        else
+            icon = FontAwesomeIcon.Tags;
+
+        string label;
+        if (!isSelected)
+            label = name;
+        else if (compact)
+            label = $"{name}：{this.GetTitle(context.Group, context.Category)}";
+        else
+            label = this.GetTitle(context.Group, context.Category) ?? name;
+
         if (InstallerWidgets.NavItem
             (
                 "##more",
-                isSelected  ? GetIcon(context.Group, context.Category) : this.collapsedItems.Count > 0 ? FontAwesomeIcon.EllipsisH : FontAwesomeIcon.Tags,
-                !isSelected ? name : compact ? $"{name}：{this.GetTitle(context.Group, context.Category)}" : this.GetTitle(context.Group, context.Category) ?? name,
+                icon,
+                label,
                 isHighlighted && compact ?
-                    "有匹配的分类" :
+                    "有匹配分类" :
                     null,
                 isSelected,
                 isHighlighted ?
@@ -685,7 +645,7 @@ internal sealed class SidebarView
                 amount
             ))
         {
-            ImGui.OpenPopup(MorePopupId);
+            ImGui.OpenPopup(MORE_POPUP_ID);
         }
 
         var scale = InstallerTheme.Scale;
@@ -705,10 +665,18 @@ internal sealed class SidebarView
             );
         }
 
-        ImGui.SetNextWindowPos(new Vector2(max.X + (8f * scale), min.Y), ImGuiCond.Always, new Vector2(0f, 0.3f));
-        ImGui.SetNextWindowSize(new Vector2(this.expandedWidth,  0f));
+        ImGui.SetNextWindowPos
+        (
+            min with
+            {
+                X = max.X + (8f * scale)
+            },
+            ImGuiCond.Always,
+            new Vector2(0f, 0.3f)
+        );
+        ImGui.SetNextWindowSize(new Vector2(this.expandedWidth, 0f));
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, ImGuiHelpers.ScaledVector2(6f, 6f));
-        using var popup   = ImRaii.Popup(MorePopupId);
+        using var popup   = ImRaii.Popup(MORE_POPUP_ID);
         if (!popup)
             return false;
 
@@ -739,7 +707,7 @@ internal sealed class SidebarView
 
             foreach (var category in group.Categories)
             {
-                if ((int)category >= FirstTagCategory)
+                if ((int)category >= FIRST_TAG_CATEGORY)
                     this.tagItems.Add((GroupKind.Available, category));
             }
         }
@@ -752,7 +720,7 @@ internal sealed class SidebarView
     {
         CategoryKind.IsTesting           => this.configuration.DoPluginTest,
         CategoryKind.IncompatiblePlugins => GetCount(context.Result, group, category) > 0,
-        _                                => !string.IsNullOrEmpty(this.GetTitle(group, category)),
+        _                                => !string.IsNullOrEmpty(this.GetTitle(group, category))
     };
 
     private bool DrawItem(in SidebarContext context, GroupKind group, CategoryKind category, float amount)
@@ -765,18 +733,18 @@ internal sealed class SidebarView
         var      trailing      = count?.ToString();
         Vector4? trailingColor = null;
 
-        if (category == CategoryKind.UpdateablePlugins && count > 0)
+        switch (category)
         {
-            trailingColor = InstallerTheme.AccentText;
-        }
-        else if (category == CategoryKind.IncompatiblePlugins)
-        {
-            trailingColor = InstallerTheme.Error;
-        }
-        else if (category == CategoryKind.Repositories && context.FailedRepoCount > 0)
-        {
-            trailing      = FormatFailedCount(context.FailedRepoCount);
-            trailingColor = InstallerTheme.Error;
+            case CategoryKind.UpdateablePlugins when count > 0:
+                trailingColor = InstallerTheme.AccentText;
+                break;
+            case CategoryKind.IncompatiblePlugins:
+                trailingColor = InstallerTheme.Error;
+                break;
+            case CategoryKind.Repositories when context.FailedRepoCount > 0:
+                trailing      = FormatFailedCount(context.FailedRepoCount);
+                trailingColor = InstallerTheme.Error;
+                break;
         }
 
         if (!InstallerWidgets.NavItem
@@ -833,4 +801,63 @@ internal sealed class SidebarView
         Vector2                    BodySize,
         float                      ItemsHeight
     );
+
+    #region 常量
+
+    /// <summary>
+    /// 收起时的宽度（未缩放）。
+    /// </summary>
+    public const float COLLAPSED_WIDTH = 44f;
+
+    private const float  MIN_EXPANDED_WIDTH = 164f;
+    private const string FLYOUT_POPUP_ID    = "##sidebar_flyout";
+    private const string MORE_POPUP_ID      = "##sidebar_more";
+    private const string SHIELD_POPUP_ID    = "##sidebar_shield";
+    private const string SETTINGS_LABEL     = "Dalamud 设置";
+    private const int    FIRST_TAG_CATEGORY = 100;
+    private const float  ITEM_GAP           = 2f;
+    private const float  FOOTER_GAP         = 6f;
+    private const float  INSET              = 6f;
+
+    // 浮层关闭后仍短暂拦截点击，防止双击的第二下点开下方的插件
+    private const double SHIELD_SECONDS = 0.3;
+
+    private static readonly (GroupKind Group, CategoryKind Category)[] MyPluginItems =
+    [
+        (GroupKind.Installed, CategoryKind.All),
+        (GroupKind.Installed, CategoryKind.UpdateablePlugins),
+        (GroupKind.Installed, CategoryKind.EnabledPlugins),
+        (GroupKind.Installed, CategoryKind.DisabledPlugins),
+        (GroupKind.Installed, CategoryKind.FavoritePlugins),
+        (GroupKind.Installed, CategoryKind.IsTesting),
+        (GroupKind.Installed, CategoryKind.IncompatiblePlugins)
+    ];
+
+    private static readonly (GroupKind Group, CategoryKind Category)[] ManagementItems =
+    [
+        (GroupKind.Management, CategoryKind.PluginProfiles),
+        (GroupKind.Management, CategoryKind.Repositories),
+        (GroupKind.Management, CategoryKind.PluginChangelogs)
+    ];
+
+    private static readonly (GroupKind Group, CategoryKind Category)[] DevToolItems =
+    [
+        (GroupKind.DevTools, CategoryKind.DevInstalled),
+        (GroupKind.DevTools, CategoryKind.IconTester)
+    ];
+
+    // 高度不足时依次收入“更多”的条目；带提醒的页面（可更新、不兼容、仓库）始终留在外面
+    private static readonly CategoryKind[] CollapseOrder =
+    [
+        CategoryKind.IconTester,
+        CategoryKind.DevInstalled,
+        CategoryKind.DisabledPlugins,
+        CategoryKind.EnabledPlugins,
+        CategoryKind.IsTesting,
+        CategoryKind.PluginChangelogs,
+        CategoryKind.FavoritePlugins,
+        CategoryKind.PluginProfiles
+    ];
+
+    #endregion
 }

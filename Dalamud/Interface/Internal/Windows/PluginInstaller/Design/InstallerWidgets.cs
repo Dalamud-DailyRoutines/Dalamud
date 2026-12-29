@@ -1,5 +1,4 @@
 using System.Numerics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Utility;
@@ -8,74 +7,10 @@ using Dalamud.Interface.Utility.Raii;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 
 /// <summary>
-/// 按钮层级。
-/// </summary>
-internal enum ButtonKind
-{
-    /// <summary>
-    /// 主操作：每行、每个页头最多一个。
-    /// </summary>
-    Primary,
-
-    /// <summary>
-    /// 次要操作。
-    /// </summary>
-    Secondary,
-
-    /// <summary>
-    /// 文字操作：提示条、任务栏等低干扰场景。
-    /// </summary>
-    Ghost,
-
-    /// <summary>
-    /// 危险操作：仅用于确认弹窗。
-    /// </summary>
-    Danger,
-}
-
-/// <summary>
-/// 提示条语气。
-/// </summary>
-internal enum NoticeTone
-{
-    /// <summary>
-    /// 一般信息。
-    /// </summary>
-    Info,
-
-    /// <summary>
-    /// 需要留意。
-    /// </summary>
-    Warning,
-
-    /// <summary>
-    /// 出现错误。
-    /// </summary>
-    Error,
-}
-
-/// <summary>
-/// 提示条右侧的操作。
-/// </summary>
-/// <param name="Label">操作文本；为空时不绘制。</param>
-/// <param name="Enabled">是否可点击。</param>
-internal readonly record struct NoticeAction(string? Label, bool Enabled = true);
-
-/// <summary>
 /// 插件安装器统一控件集。
 /// </summary>
 internal static class InstallerWidgets
 {
-    private const float NavRailIconCenter = 16f;
-    private const float NavIconCenter = 17f;
-    private const float NavTextLeft = 33f;
-    private const float NavPaddingRight = 9f;
-    private const float NavTrailingGap = 6f;
-
-    private const float ToggleBaseWidth = 34f;
-    private const float ToggleBaseHeight = 18f;
-    private const float ToggleAnimationSeconds = 0.12f;
-
     /// <summary>
     /// Gets 图标按钮的边长（像素）。
     /// </summary>
@@ -84,7 +19,7 @@ internal static class InstallerWidgets
     /// <summary>
     /// Gets 开关宽度（像素）。
     /// </summary>
-    public static float ToggleWidth => ToggleBaseWidth * InstallerTheme.Scale;
+    public static float ToggleWidth => TOGGLE_BASE_WIDTH * InstallerTheme.Scale;
 
     /// <summary>
     /// 计算文字按钮宽度。
@@ -96,7 +31,9 @@ internal static class InstallerWidgets
     {
         var scale = InstallerTheme.Scale;
         var width = ImGui.CalcTextSize(text).X + (22f * scale);
-        return icon is { } value ? width + CalcIconSize(value).X + (6f * scale) : width;
+        return icon is { } value ?
+                   width + CalcIconSize(value).X + (6f * scale) :
+                   width;
     }
 
     /// <summary>
@@ -110,38 +47,56 @@ internal static class InstallerWidgets
     /// <param name="tooltip">悬停提示；禁用时同样显示。</param>
     /// <param name="width">固定宽度；为 0 时按内容计算。</param>
     /// <returns>是否被点击。</returns>
-    public static bool Button(
-        string id,
-        string text,
-        ButtonKind kind = ButtonKind.Secondary,
-        FontAwesomeIcon? icon = null,
-        bool enabled = true,
-        string? tooltip = null,
-        float width = 0f)
+    public static bool Button
+    (
+        string           id,
+        string           text,
+        ButtonKind       kind    = ButtonKind.Secondary,
+        FontAwesomeIcon? icon    = null,
+        bool             enabled = true,
+        string?          tooltip = null,
+        float            width   = 0f
+    )
     {
         var scale = InstallerTheme.Scale;
-        var size = new Vector2(width > 0f ? width : GetButtonWidth(text, icon), InstallerTheme.ControlHeight);
-        var (fill, hover, active, foreground) = GetButtonColors(kind);
+        var size = new Vector2
+        (
+            width > 0f ?
+                width :
+                GetButtonWidth(text, icon),
+            InstallerTheme.ControlHeight
+        );
+        var colors = GetButtonColors(kind);
 
         using var disabled = ImRaii.Disabled(!enabled);
-        var clicked = DrawButtonBase(id, size, fill, hover, active);
+        var       clicked  = DrawButtonBase(id, size, colors.Fill, colors.Hover, colors.Active);
 
-        var min = ImGui.GetItemRectMin();
+        var min      = ImGui.GetItemRectMin();
         var drawList = ImGui.GetWindowDrawList();
-        var iconSize = icon is { } iconValue ? CalcIconSize(iconValue) : Vector2.Zero;
-        var iconAdvance = icon.HasValue ? iconSize.X + (6f * scale) : 0f;
-        var label = InstallerText.Fit(text, size.X - iconAdvance - (8f * scale));
-        var x = min.X + ((size.X - iconAdvance - label.Width) * 0.5f);
-        var centerY = min.Y + (size.Y * 0.5f);
-        var color = InstallerTheme.U32(foreground);
+        var iconSize = icon is { } iconValue ?
+                           CalcIconSize(iconValue) :
+                           Vector2.Zero;
+        var iconAdvance = icon.HasValue ?
+                              iconSize.X + (6f * scale) :
+                              0f;
+        var label   = InstallerText.Fit(text, size.X - iconAdvance - (8f * scale));
+        var x       = min.X + ((size.X - iconAdvance - label.Width) * 0.5f);
+        var centerY = min.Y + (size.Y                               * 0.5f);
+        var color   = InstallerTheme.U32(colors.Foreground);
 
         if (icon is { } drawnIcon)
-            DrawIcon(drawList, drawnIcon, new Vector2(x + (iconSize.X * 0.5f), centerY), foreground);
+            DrawIcon(drawList, drawnIcon, new Vector2(x + (iconSize.X * 0.5f), centerY), colors.Foreground);
 
         if (label.Text != null)
             drawList.AddText(new Vector2(x + iconAdvance, centerY - (ImGui.GetTextLineHeight() * 0.5f)), color, label.Text);
 
-        Tooltip(tooltip ?? (label.IsTruncated ? text : null));
+        Tooltip
+        (
+            tooltip ??
+            (label.IsTruncated ?
+                 text :
+                 null)
+        );
         return clicked;
     }
 
@@ -156,26 +111,43 @@ internal static class InstallerWidgets
     /// <param name="selected">是否处于选中（按下）状态。</param>
     /// <param name="filled">是否带底色，用于与输入框并排的工具按钮。</param>
     /// <returns>是否被点击。</returns>
-    public static bool IconButton(
-        string id,
+    public static bool IconButton
+    (
+        string          id,
         FontAwesomeIcon icon,
-        string tooltip,
-        Vector4? color = null,
-        bool enabled = true,
-        bool selected = false,
-        bool filled = false)
+        string          tooltip,
+        Vector4?        color    = null,
+        bool            enabled  = true,
+        bool            selected = false,
+        bool            filled   = false
+    )
     {
         var size = new Vector2(IconButtonSize);
-        var fill = selected ? InstallerTheme.Selected : filled ? InstallerTheme.Control : Vector4.Zero;
-        var foreground = color ?? (selected ? InstallerTheme.AccentText : InstallerTheme.TextSecondary);
+        var fill = (selected, filled) switch
+        {
+            (true, _) => InstallerTheme.Selected,
+            (_, true) => InstallerTheme.Control,
+            _         => Vector4.Zero
+        };
+        var foreground = color ??
+                         (selected ?
+                              InstallerTheme.AccentText :
+                              InstallerTheme.TextSecondary);
 
         using var disabled = ImRaii.Disabled(!enabled);
-        var clicked = DrawButtonBase(
+        var clicked = DrawButtonBase
+        (
             id,
             size,
             fill,
-            selected ? InstallerTheme.AccentText with { W = 0.24f } : InstallerTheme.Hover,
-            InstallerTheme.Pressed);
+            selected ?
+                InstallerTheme.AccentText with
+                {
+                    W = 0.24f
+                } :
+                InstallerTheme.Hover,
+            InstallerTheme.Pressed
+        );
         DrawIcon(ImGui.GetWindowDrawList(), icon, ImGui.GetItemRectMin() + (size * 0.5f), foreground);
         Tooltip(tooltip);
         return clicked;
@@ -191,26 +163,40 @@ internal static class InstallerWidgets
     /// <returns>是否被点击；调用方据此切换取值。</returns>
     public static bool Toggle(string id, bool value, bool enabled = true, string? tooltip = null)
     {
-        var scale = InstallerTheme.Scale;
+        var scale   = InstallerTheme.Scale;
         var hitSize = new Vector2(ToggleWidth, InstallerTheme.ControlHeight);
 
-        using var disabled = ImRaii.Disabled(!enabled);
-        var clicked = DrawButtonBase(id, hitSize, Vector4.Zero, Vector4.Zero, Vector4.Zero);
-        var isHovered = ImGui.IsItemHovered();
+        using var disabled  = ImRaii.Disabled(!enabled);
+        var       clicked   = DrawButtonBase(id, hitSize, Vector4.Zero, Vector4.Zero, Vector4.Zero);
+        var       isHovered = ImGui.IsItemHovered();
 
-        var progress = Animate(ImGuiP.GetItemID(), value ? 1f : 0f, ToggleAnimationSeconds);
-        var trackSize = new Vector2(ToggleWidth, ToggleBaseHeight * scale);
-        var min = ImGui.GetItemRectMin() + new Vector2(0f, (hitSize.Y - trackSize.Y) * 0.5f);
-        var radius = trackSize.Y * 0.5f;
+        var progress = Animate
+        (
+            ImGuiP.GetItemID(),
+            value ?
+                1f :
+                0f,
+            TOGGLE_ANIMATION_SECONDS
+        );
+        var trackSize  = new Vector2(ToggleWidth, TOGGLE_BASE_HEIGHT * scale);
+        var min        = ImGui.GetItemRectMin() + new Vector2(0f, (hitSize.Y - trackSize.Y) * 0.5f);
+        var radius     = trackSize.Y * 0.5f;
         var knobRadius = radius - (2.5f * scale);
-        var drawList = ImGui.GetWindowDrawList();
+        var drawList   = ImGui.GetWindowDrawList();
 
-        var off = InstallerTheme.Text with { W = isHovered ? 0.28f : 0.20f };
-        var on = isHovered ? InstallerTheme.Mix(InstallerTheme.ToggleOn, Vector4.One, 0.12f) : InstallerTheme.ToggleOn;
+        var off = InstallerTheme.Text with
+        {
+            W = isHovered ?
+                    0.28f :
+                    0.20f
+        };
+        var on = isHovered ?
+                     InstallerTheme.Mix(InstallerTheme.ToggleOn, Vector4.One, 0.12f) :
+                     InstallerTheme.ToggleOn;
         drawList.AddRectFilled(min, min + trackSize, InstallerTheme.U32(Vector4.Lerp(off, on, progress)), radius);
 
         var knobX = min.X + radius + ((trackSize.X - (radius * 2f)) * progress);
-        var knob = Vector4.Lerp(InstallerTheme.TextSecondary, Vector4.One, progress);
+        var knob  = Vector4.Lerp(InstallerTheme.TextSecondary, Vector4.One, progress);
         drawList.AddCircleFilled(new Vector2(knobX, min.Y + radius), knobRadius, InstallerTheme.U32(knob), 24);
 
         Tooltip(tooltip);
@@ -240,12 +226,17 @@ internal static class InstallerWidgets
     public static void InlineText(string text, Vector4 color)
     {
         var start = ImGui.GetCursorScreenPos();
-        var size = new Vector2(ImGui.CalcTextSize(text).X, InstallerTheme.ControlHeight);
+        var size  = new Vector2(ImGui.CalcTextSize(text).X, InstallerTheme.ControlHeight);
         ImGui.Dummy(size);
-        ImGui.GetWindowDrawList().AddText(
-            new Vector2(start.X, start.Y + ((size.Y - ImGui.GetTextLineHeight()) * 0.5f)),
+        ImGui.GetWindowDrawList().AddText
+        (
+            start with
+            {
+                Y = start.Y + ((size.Y - ImGui.GetTextLineHeight()) * 0.5f)
+            },
             InstallerTheme.U32(color),
-            text);
+            text
+        );
     }
 
     /// <summary>
@@ -259,20 +250,22 @@ internal static class InstallerWidgets
     public static bool SearchBox(string id, string hint, ref string text, float width)
     {
         using var searchId = ImRaii.PushId(id);
-        var scale = InstallerTheme.Scale;
-        var height = InstallerTheme.ControlHeight;
-        var start = ImGui.GetCursorScreenPos();
-        var hasText = text.Length > 0;
-        var leading = height;
-        var trailing = hasText ? height : 0f;
+        var       scale    = InstallerTheme.Scale;
+        var       height   = InstallerTheme.ControlHeight;
+        var       start    = ImGui.GetCursorScreenPos();
+        var       hasText  = text.Length > 0;
+        var trailing = hasText ?
+                           height :
+                           0f;
         var drawList = ImGui.GetWindowDrawList();
 
-        drawList.AddRectFilled(start, start + new Vector2(width, height), InstallerTheme.U32(InstallerTheme.Control), InstallerTheme.Rounding);
-        DrawIcon(drawList, FontAwesomeIcon.Search, start + new Vector2(leading * 0.5f, height * 0.5f), InstallerTheme.TextMuted);
+        drawList.AddRectFilled(start, start              + new Vector2(width,         height), InstallerTheme.U32(InstallerTheme.Control), InstallerTheme.Rounding);
+        DrawIcon(drawList, FontAwesomeIcon.Search, start + new Vector2(height * 0.5f, height * 0.5f), InstallerTheme.TextMuted);
 
         bool changed;
-        ImGui.SetCursorScreenPos(start + new Vector2(leading, 0f));
-        ImGui.SetNextItemWidth(MathF.Max(20f * scale, width - leading - trailing));
+        ImGui.SetCursorScreenPos(start + new Vector2(height, 0f));
+        ImGui.SetNextItemWidth(MathF.Max(20f * scale, width - height - trailing));
+
         using (PushInputStyle())
         using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
         using (ImRaii.PushColor(ImGuiCol.FrameBgHovered, Vector4.Zero))
@@ -283,7 +276,7 @@ internal static class InstallerWidgets
         }
 
         var isActive = ImGui.IsItemActive();
-        var clear = isActive && ImGui.IsKeyPressed(ImGuiKey.Escape);
+        var clear    = isActive && ImGui.IsKeyPressed(ImGuiKey.Escape);
 
         if (hasText)
         {
@@ -292,7 +285,19 @@ internal static class InstallerWidgets
         }
 
         if (isActive)
-            drawList.AddRect(start, start + new Vector2(width, height), InstallerTheme.U32(InstallerTheme.AccentText with { W = 0.7f }), InstallerTheme.Rounding);
+            drawList.AddRect
+            (
+                start,
+                start + new Vector2(width, height),
+                InstallerTheme.U32
+                (
+                    InstallerTheme.AccentText with
+                    {
+                        W = 0.7f
+                    }
+                ),
+                InstallerTheme.Rounding
+            );
 
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(new Vector2(width, height));
@@ -316,37 +321,61 @@ internal static class InstallerWidgets
     /// <returns>被点击的操作序号；未点击时为 -1。</returns>
     public static int Notice(string id, NoticeTone tone, string text, params ReadOnlySpan<NoticeAction> actions)
     {
-        using var noticeId = ImRaii.PushId(id);
-        var scale = InstallerTheme.Scale;
-        var start = ImGui.GetCursorScreenPos();
-        var width = ImGui.GetContentRegionAvail().X;
-        var controlHeight = InstallerTheme.ControlHeight;
+        using var noticeId      = ImRaii.PushId(id);
+        var       scale         = InstallerTheme.Scale;
+        var       start         = ImGui.GetCursorScreenPos();
+        var       width         = ImGui.GetContentRegionAvail().X;
+        var       controlHeight = InstallerTheme.ControlHeight;
         var (icon, color) = GetToneVisual(tone);
 
         var actionsWidth = 0f;
+
         foreach (var action in actions)
         {
             if (!string.IsNullOrEmpty(action.Label))
                 actionsWidth += GetButtonWidth(action.Label);
         }
 
-        var padX = 10f * scale;
-        var padY = 3f * scale;
-        var textX = padX + (22f * InstallerTheme.GlyphScale);
+        var padX        = 10f * scale;
+        var padY        = 3f  * scale;
+        var textX       = padX  + (22f * InstallerTheme.GlyphScale);
         var inlineWidth = width - textX - actionsWidth - padX;
 
         // 空间不足时操作换到文本下方，避免文本被挤成窄列
         var stacked = actionsWidth > 0f && inlineWidth < 150f * scale && ImGui.CalcTextSize(text).X > inlineWidth;
-        var textWidth = MathF.Max(40f * scale, stacked ? width - textX - padX : inlineWidth);
-        var textHeight = ImGui.CalcTextSize(text, false, textWidth).Y;
+        var textWidth = MathF.Max
+        (
+            40f * scale,
+            stacked ?
+                width - textX - padX :
+                inlineWidth
+        );
+        var textHeight    = ImGui.CalcTextSize(text, false, textWidth).Y;
         var textRowHeight = MathF.Max(controlHeight, textHeight + (6f * scale));
-        var height = textRowHeight + (padY * 2f) + (stacked ? controlHeight : 0f);
+        var height = textRowHeight +
+                     (padY * 2f)   +
+                     (stacked ?
+                          controlHeight :
+                          0f);
 
         var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(start, start + new Vector2(width, height), InstallerTheme.U32(color with { W = 0.11f }), InstallerTheme.Rounding);
+        drawList.AddRectFilled
+        (
+            start,
+            start + new Vector2(width, height),
+            InstallerTheme.U32
+            (
+                color with
+                {
+                    W = 0.11f
+                }
+            ),
+            InstallerTheme.Rounding
+        );
         DrawIcon(drawList, icon, start + new Vector2(padX + (7f * InstallerTheme.GlyphScale), padY + (controlHeight * 0.5f)), color);
 
         ImGui.SetCursorScreenPos(start + new Vector2(textX, padY + ((textRowHeight - textHeight) * 0.5f)));
+
         using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Text))
         {
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + textWidth + scale);
@@ -355,8 +384,15 @@ internal static class InstallerWidgets
         }
 
         var clicked = -1;
-        var x = stacked ? start.X + textX - (11f * scale) : start.X + width - actionsWidth - (4f * scale);
-        var y = start.Y + padY + (stacked ? textRowHeight : 0f);
+        var x = stacked ?
+                    start.X + textX - (11f               * scale) :
+                    start.X + width - actionsWidth - (4f * scale);
+        var y = start.Y +
+                padY    +
+                (stacked ?
+                     textRowHeight :
+                     0f);
+
         for (var i = 0; i < actions.Length; i++)
         {
             var action = actions[i];
@@ -382,17 +418,17 @@ internal static class InstallerWidgets
     /// <param name="fill">底色。</param>
     public static void TextPanel(string title, string text, Vector4 fill)
     {
-        var padding = ImGuiHelpers.ScaledVector2(12f, 10f);
-        var start = ImGui.GetCursorScreenPos();
-        var width = MathF.Max(40f * InstallerTheme.Scale, ImGui.GetContentRegionAvail().X);
-        var wrapWidth = width - (padding.X * 2f);
-        var titleHeight = ImGui.GetTextLineHeight() + (6f * InstallerTheme.Scale);
-        var size = new Vector2(width, (padding.Y * 2f) + titleHeight + ImGui.CalcTextSize(text, false, wrapWidth).Y);
+        var padding     = ImGuiHelpers.ScaledVector2(12f, 10f);
+        var start       = ImGui.GetCursorScreenPos();
+        var width       = MathF.Max(40f * InstallerTheme.Scale, ImGui.GetContentRegionAvail().X);
+        var wrapWidth   = width                     - (padding.X * 2f);
+        var titleHeight = ImGui.GetTextLineHeight() + (6f        * InstallerTheme.Scale);
+        var size        = new Vector2(width, (padding.Y * 2f) + titleHeight + ImGui.CalcTextSize(text, false, wrapWidth).Y);
         ImGui.GetWindowDrawList().AddRectFilled(start, start + size, InstallerTheme.U32(fill), InstallerTheme.Rounding);
 
         ImGui.SetCursorScreenPos(start + padding);
         ImGui.TextColored(InstallerTheme.Text, title);
-        ImGui.SetCursorScreenPos(start + padding + new Vector2(0f, titleHeight));
+        ImGui.SetCursorScreenPos(start              + padding   + new Vector2(0f, titleHeight));
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + wrapWidth + 1f);
         using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.TextSecondary))
             ImGui.TextUnformatted(text);
@@ -412,8 +448,8 @@ internal static class InstallerWidgets
     /// <returns>操作按钮是否被点击。</returns>
     public static bool EmptyState(FontAwesomeIcon icon, string title, string? hint = null, string? actionLabel = null)
     {
-        var scale = InstallerTheme.Scale;
-        var avail = ImGui.GetContentRegionAvail();
+        var scale      = InstallerTheme.Scale;
+        var avail      = ImGui.GetContentRegionAvail();
         var iconCenter = ImGui.GetCursorScreenPos() + new Vector2(avail.X * 0.5f, MathF.Max(48f * scale, avail.Y * 0.28f));
         DrawIcon(ImGui.GetWindowDrawList(), icon, iconCenter, InstallerTheme.TextMuted, 2f);
 
@@ -438,9 +474,9 @@ internal static class InstallerWidgets
     /// <returns>宽度（像素）。</returns>
     public static float GetNavItemWidth(string label, string? trailing)
     {
-        var width = ImGui.CalcTextSize(label).X + (NavTextLeft * InstallerTheme.GlyphScale) + (NavPaddingRight * InstallerTheme.Scale);
+        var width = ImGui.CalcTextSize(label).X + (NAV_TEXT_LEFT * InstallerTheme.GlyphScale) + (NAV_PADDING_RIGHT * InstallerTheme.Scale);
         if (!string.IsNullOrEmpty(trailing))
-            width += ImGui.CalcTextSize(trailing).X + (NavTrailingGap * InstallerTheme.Scale);
+            width += ImGui.CalcTextSize(trailing).X + (NAV_TRAILING_GAP * InstallerTheme.Scale);
         return MathF.Ceiling(width);
     }
 
@@ -450,7 +486,7 @@ internal static class InstallerWidgets
     /// <param name="expansion">展开程度，0 为图标条。</param>
     /// <returns>偏移（像素）。</returns>
     public static float GetNavIconCenter(float expansion) =>
-        float.Lerp(NavRailIconCenter * InstallerTheme.Scale, NavIconCenter * InstallerTheme.GlyphScale, expansion);
+        float.Lerp(NAV_RAIL_ICON_CENTER * InstallerTheme.Scale, NAV_ICON_CENTER * InstallerTheme.GlyphScale, expansion);
 
     /// <summary>
     /// 绘制侧栏导航项。
@@ -464,62 +500,91 @@ internal static class InstallerWidgets
     /// <param name="emphasized">是否强调文本，用于标记命中搜索的分类。</param>
     /// <param name="expansion">展开程度：1 显示完整内容；0 仅显示图标，文本与计数改由悬停提示给出；其间为过渡。</param>
     /// <returns>是否被点击。</returns>
-    public static bool NavItem(
-        string id,
+    public static bool NavItem
+    (
+        string          id,
         FontAwesomeIcon icon,
-        string label,
-        string? trailing,
-        bool selected,
-        Vector4? trailingColor = null,
-        bool emphasized = false,
-        float expansion = 1f)
+        string          label,
+        string?         trailing,
+        bool            selected,
+        Vector4?        trailingColor = null,
+        bool            emphasized    = false,
+        float           expansion     = 1f
+    )
     {
         var scale = InstallerTheme.Scale;
-        var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), InstallerTheme.ControlHeight);
-        var clicked = DrawButtonBase(
+        var size  = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), InstallerTheme.ControlHeight);
+        var clicked = DrawButtonBase
+        (
             id,
             size,
-            selected ? InstallerTheme.Selected : Vector4.Zero,
-            selected ? InstallerTheme.Selected : InstallerTheme.RowHover,
-            InstallerTheme.Hover);
+            selected ?
+                InstallerTheme.Selected :
+                Vector4.Zero,
+            selected ?
+                InstallerTheme.Selected :
+                InstallerTheme.RowHover,
+            InstallerTheme.Hover
+        );
 
-        var min = ImGui.GetItemRectMin();
+        var min      = ImGui.GetItemRectMin();
         var drawList = ImGui.GetWindowDrawList();
-        var centerY = min.Y + (size.Y * 0.5f);
-        var textY = centerY - (ImGui.GetTextLineHeight() * 0.5f);
-        var iconX = min.X + GetNavIconCenter(expansion);
-        var iconColor = selected ? InstallerTheme.AccentText : Vector4.Lerp(InstallerTheme.TextSecondary, InstallerTheme.TextMuted, expansion);
+        var centerY  = min.Y   + (size.Y                    * 0.5f);
+        var textY    = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+        var iconX    = min.X   + GetNavIconCenter(expansion);
+        var iconColor = selected ?
+                            InstallerTheme.AccentText :
+                            Vector4.Lerp(InstallerTheme.TextSecondary, InstallerTheme.TextMuted, expansion);
         DrawIcon(drawList, icon, new Vector2(iconX, centerY), iconColor, float.Lerp(0.95f, 0.86f, expansion));
 
         // 收起时用圆点保留“有更新 / 有失败”这类需要处理的信号
         if (expansion < 1f && trailingColor is { } signal && !string.IsNullOrEmpty(trailing))
         {
-            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, (NavRailIconCenter - 4f) * scale);
-            drawList.AddCircleFilled(
+            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, (NAV_RAIL_ICON_CENTER - 4f) * scale);
+            drawList.AddCircleFilled
+            (
                 new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)),
                 3.5f * scale,
-                InstallerTheme.U32(signal with { W = signal.W * (1f - expansion) }),
-                16);
+                InstallerTheme.U32
+                (
+                    signal with
+                    {
+                        W = signal.W * (1f - expansion)
+                    }
+                ),
+                16
+            );
         }
 
         if (expansion <= 0f)
         {
-            Tooltip(string.IsNullOrEmpty(trailing) ? label : $"{label}  {trailing}");
+            Tooltip
+            (
+                string.IsNullOrEmpty(trailing) ?
+                    label :
+                    $"{label}  {trailing}"
+            );
             return clicked;
         }
 
         using var alpha = PushAlpha(expansion);
-        var right = min.X + size.X - (NavPaddingRight * scale);
+        var       right = min.X + size.X - (NAV_PADDING_RIGHT * scale);
+
         if (!string.IsNullOrEmpty(trailing))
         {
             right -= ImGui.CalcTextSize(trailing).X;
             drawList.AddText(new Vector2(right, textY), InstallerTheme.U32(trailingColor ?? InstallerTheme.TextMuted), trailing);
-            right -= NavTrailingGap * scale;
+            right -= NAV_TRAILING_GAP * scale;
         }
 
-        var textX = min.X + (NavTextLeft * InstallerTheme.GlyphScale);
+        var textX  = min.X + (NAV_TEXT_LEFT * InstallerTheme.GlyphScale);
         var fitted = InstallerText.Fit(label, right - textX);
-        var color = emphasized ? InstallerTheme.AccentText : selected ? InstallerTheme.Text : InstallerTheme.TextSecondary;
+        var color = (emphasized, selected) switch
+        {
+            (true, _) => InstallerTheme.AccentText,
+            (_, true) => InstallerTheme.Text,
+            _         => InstallerTheme.TextSecondary
+        };
         if (fitted.Text != null)
             drawList.AddText(new Vector2(textX, textY), InstallerTheme.U32(color), fitted.Text);
         if (fitted.IsTruncated)
@@ -536,19 +601,29 @@ internal static class InstallerWidgets
     /// <param name="maxWidth">可用宽度（像素）。</param>
     public static void PageTitle(string title, string? detail, float maxWidth)
     {
-        var start = ImGui.GetCursorScreenPos();
-        var height = InstallerTheme.ControlHeight;
-        var drawList = ImGui.GetWindowDrawList();
-        var fontSize = ImGui.GetFontSize();
+        var start         = ImGui.GetCursorScreenPos();
+        var height        = InstallerTheme.ControlHeight;
+        var drawList      = ImGui.GetWindowDrawList();
+        var fontSize      = ImGui.GetFontSize();
         var titleFontSize = fontSize * 1.25f;
 
         var titleWidth = ImGui.CalcTextSize(title).X * 1.25f;
-        var titleY = start.Y + ((height - titleFontSize) * 0.5f);
-        drawList.AddText(ImGui.GetFont(), titleFontSize, new Vector2(start.X, titleY), InstallerTheme.U32(InstallerTheme.Text), title);
+        var titleY     = start.Y + ((height - titleFontSize) * 0.5f);
+        drawList.AddText
+        (
+            ImGui.GetFont(),
+            titleFontSize,
+            start with
+            {
+                Y = titleY
+            },
+            InstallerTheme.U32(InstallerTheme.Text),
+            title
+        );
 
         if (!string.IsNullOrEmpty(detail))
         {
-            var x = start.X + titleWidth + (9f * InstallerTheme.Scale);
+            var x      = start.X + titleWidth + (9f * InstallerTheme.Scale);
             var fitted = InstallerText.Fit(detail, maxWidth - (x - start.X));
             if (fitted.Text != null)
                 drawList.AddText(new Vector2(x, titleY + ((titleFontSize - fontSize) * 0.75f)), InstallerTheme.U32(InstallerTheme.TextMuted), fitted.Text);
@@ -582,11 +657,17 @@ internal static class InstallerWidgets
 
         var fitted = InstallerText.Fit(value, ImGui.GetContentRegionAvail().X);
         ImGui.TextColored(InstallerTheme.TextSecondary, fitted.Text ?? string.Empty);
+
         if (ImGui.IsItemHovered() && (tooltip != null || fitted.IsTruncated))
         {
             if (tooltip != null)
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip(fitted.IsTruncated && tooltip != null ? $"{value}\n{tooltip}" : tooltip ?? value);
+            ImGui.SetTooltip
+            (
+                fitted.IsTruncated && tooltip != null ?
+                    $"{value}\n{tooltip}" :
+                    tooltip ?? value
+            );
         }
 
         return ImGui.IsItemClicked();
@@ -609,9 +690,21 @@ internal static class InstallerWidgets
     public static void DrawBadge(ImDrawListPtr drawList, string label, Vector4 color, Vector2 position)
     {
         var scale = InstallerTheme.Scale;
-        var min = position - new Vector2(0f, scale);
-        var max = position + new Vector2(GetBadgeWidth(label), ImGui.GetTextLineHeight() + scale);
-        drawList.AddRectFilled(min, max, InstallerTheme.U32(color with { W = 0.15f }), MathF.Min(InstallerTheme.Rounding, 4f * scale));
+        var min   = position - new Vector2(0f,                   scale);
+        var max   = position + new Vector2(GetBadgeWidth(label), ImGui.GetTextLineHeight() + scale);
+        drawList.AddRectFilled
+        (
+            min,
+            max,
+            InstallerTheme.U32
+            (
+                color with
+                {
+                    W = 0.15f
+                }
+            ),
+            MathF.Min(InstallerTheme.Rounding, 4f * scale)
+        );
         drawList.AddText(position + new Vector2(6f * scale, 0f), InstallerTheme.U32(color), label);
     }
 
@@ -631,7 +724,17 @@ internal static class InstallerWidgets
 
         var filled = size.X * Math.Clamp(fraction, 0f, 1f);
         if (filled >= 1f)
-            drawList.AddRectFilled(min, min + new Vector2(filled, size.Y), InstallerTheme.U32(InstallerTheme.AccentText), radius);
+            drawList.AddRectFilled
+            (
+                min,
+                min +
+                size with
+                {
+                    X = filled
+                },
+                InstallerTheme.U32(InstallerTheme.AccentText),
+                radius
+            );
     }
 
     /// <summary>
@@ -647,7 +750,7 @@ internal static class InstallerWidgets
         using (ImRaii.PushFont(InterfaceManager.IconFont))
         {
             var text = icon.ToIconString();
-            var size = ImGui.CalcTextSize(text) * sizeFactor;
+            var size = ImGui.CalcTextSize(text)                   * sizeFactor;
             drawList.AddText(ImGui.GetFont(), ImGui.GetFontSize() * sizeFactor, center - (size * 0.5f), InstallerTheme.U32(color), text);
         }
     }
@@ -667,9 +770,11 @@ internal static class InstallerWidgets
     public static ImRaii.StyleDisposable PushInputStyle()
     {
         var padding = ImGui.GetStyle().FramePadding;
-        return ImRaii.PushStyle(
+        return ImRaii.PushStyle
+        (
             ImGuiStyleVar.FramePadding,
-            new Vector2(MathF.Max(padding.X, 6f * InstallerTheme.Scale), MathF.Max(0f, (InstallerTheme.ControlHeight - ImGui.GetFontSize()) * 0.5f)));
+            new Vector2(MathF.Max(padding.X, 6f * InstallerTheme.Scale), MathF.Max(0f, (InstallerTheme.ControlHeight - ImGui.GetFontSize()) * 0.5f))
+        );
     }
 
     /// <summary>
@@ -679,11 +784,11 @@ internal static class InstallerWidgets
     public static ImRaii.ColorDisposable PushInputColors() =>
         ImRaii.PushColor(ImGuiCol.FrameBg, InstallerTheme.Control)
               .Push(ImGuiCol.FrameBgHovered, InstallerTheme.Hover)
-              .Push(ImGuiCol.FrameBgActive, InstallerTheme.Pressed)
-              .Push(ImGuiCol.CheckMark, InstallerTheme.AccentText)
-              .Push(ImGuiCol.Button, InstallerTheme.Control)
-              .Push(ImGuiCol.ButtonHovered, InstallerTheme.Hover)
-              .Push(ImGuiCol.ButtonActive, InstallerTheme.Pressed);
+              .Push(ImGuiCol.FrameBgActive,  InstallerTheme.Pressed)
+              .Push(ImGuiCol.CheckMark,      InstallerTheme.AccentText)
+              .Push(ImGuiCol.Button,         InstallerTheme.Control)
+              .Push(ImGuiCol.ButtonHovered,  InstallerTheme.Hover)
+              .Push(ImGuiCol.ButtonActive,   InstallerTheme.Pressed);
 
     /// <summary>
     /// 压入菜单与浮层样式。须在打开浮层前压入。
@@ -691,7 +796,7 @@ internal static class InstallerWidgets
     /// <returns>释放时还原样式。</returns>
     public static ImRaii.StyleDisposable PushMenuStyle() =>
         ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, ImGuiHelpers.ScaledVector2(10f, 8f))
-              .Push(ImGuiStyleVar.ItemSpacing, ImGuiHelpers.ScaledVector2(8f, 6f));
+              .Push(ImGuiStyleVar.ItemSpacing, ImGuiHelpers.ScaledVector2(8f,         6f));
 
     /// <summary>
     /// 绘制确认弹窗底部的右对齐按钮组。
@@ -703,15 +808,15 @@ internal static class InstallerWidgets
     /// <returns>是否点击了确认。</returns>
     public static bool ModalFooter(string confirmLabel, ButtonKind kind, out bool cancelled, bool canConfirm = true)
     {
-        const string cancelLabel = "取消";
-        var scale = InstallerTheme.Scale;
-        var cancelWidth = MathF.Max(80f * scale, GetButtonWidth(cancelLabel));
-        var confirmWidth = MathF.Max(80f * scale, GetButtonWidth(confirmLabel));
-        var gap = 8f * scale;
+        const string CANCEL_LABEL = "取消";
+        var          scale        = InstallerTheme.Scale;
+        var          cancelWidth  = MathF.Max(80f * scale, GetButtonWidth(CANCEL_LABEL));
+        var          confirmWidth = MathF.Max(80f * scale, GetButtonWidth(confirmLabel));
+        var          gap          = 8f * scale;
 
         ImGuiHelpers.ScaledDummy(8f);
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - cancelWidth - confirmWidth - gap));
-        cancelled = Button("##modal_cancel", cancelLabel, width: cancelWidth);
+        cancelled = Button("##modal_cancel", CANCEL_LABEL, width: cancelWidth);
         ImGui.SameLine(0f, gap);
         return Button("##modal_confirm", confirmLabel, kind, enabled: canConfirm, width: confirmWidth);
     }
@@ -730,33 +835,61 @@ internal static class InstallerWidgets
     {
         using var color = ImRaii.PushColor(ImGuiCol.Button, fill)
                                 .Push(ImGuiCol.ButtonHovered, hover)
-                                .Push(ImGuiCol.ButtonActive, active);
+                                .Push(ImGuiCol.ButtonActive,  active);
         using var style = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f);
         return ImGui.Button(id, size);
     }
 
-    private static (Vector4 Fill, Vector4 Hover, Vector4 Active, Vector4 Foreground) GetButtonColors(ButtonKind kind)
+    private static ButtonColors GetButtonColors(ButtonKind kind)
     {
         switch (kind)
         {
             case ButtonKind.Primary:
                 var fill = InstallerTheme.AccentFill;
-                return (fill, InstallerTheme.Mix(fill, Vector4.One, 0.12f), InstallerTheme.Mix(fill, new Vector4(0f, 0f, 0f, 1f), 0.12f), InstallerTheme.OnAccent);
+                return new ButtonColors
+                    (fill, InstallerTheme.Mix(fill, Vector4.One, 0.12f), InstallerTheme.Mix(fill, new Vector4(0f, 0f, 0f, 1f), 0.12f), InstallerTheme.OnAccent);
             case ButtonKind.Danger:
                 var error = InstallerTheme.Error;
-                return (error with { W = 0.16f }, error with { W = 0.26f }, error with { W = 0.36f }, error);
+                return new ButtonColors
+                (
+                    error with
+                    {
+                        W = 0.16f
+                    },
+                    error with
+                    {
+                        W = 0.26f
+                    },
+                    error with
+                    {
+                        W = 0.36f
+                    },
+                    error
+                );
             case ButtonKind.Ghost:
-                return (Vector4.Zero, InstallerTheme.Hover, InstallerTheme.Pressed, InstallerTheme.AccentText);
+                return new ButtonColors(Vector4.Zero, InstallerTheme.Hover, InstallerTheme.Pressed, InstallerTheme.AccentText);
             default:
-                return (InstallerTheme.Control, InstallerTheme.Text with { W = 0.14f }, InstallerTheme.Text with { W = 0.19f }, InstallerTheme.Text);
+                return new ButtonColors
+                (
+                    InstallerTheme.Control,
+                    InstallerTheme.Text with
+                    {
+                        W = 0.14f
+                    },
+                    InstallerTheme.Text with
+                    {
+                        W = 0.19f
+                    },
+                    InstallerTheme.Text
+                );
         }
     }
 
     private static (FontAwesomeIcon Icon, Vector4 Color) GetToneVisual(NoticeTone tone) => tone switch
     {
-        NoticeTone.Error => (FontAwesomeIcon.ExclamationTriangle, InstallerTheme.Error),
+        NoticeTone.Error   => (FontAwesomeIcon.ExclamationTriangle, InstallerTheme.Error),
         NoticeTone.Warning => (FontAwesomeIcon.ExclamationTriangle, InstallerTheme.Warning),
-        _ => (FontAwesomeIcon.InfoCircle, InstallerTheme.AccentText),
+        _                  => (FontAwesomeIcon.InfoCircle, InstallerTheme.AccentText)
     };
 
     private static Vector2 CalcIconSize(FontAwesomeIcon icon)
@@ -775,14 +908,38 @@ internal static class InstallerWidgets
     private static float Animate(uint id, float target, float seconds)
     {
         ref var value = ref ImGui.GetStateStorage().GetFloatRef(id, target);
-        if (value == target)
+        if (value.Equals(target))
             return target;
 
         if (Service<DalamudConfiguration>.Get().ReduceMotions ?? false)
             return value = target;
 
         var step = ImGui.GetIO().DeltaTime / seconds;
-        value = value < target ? MathF.Min(target, value + step) : MathF.Max(target, value - step);
+        value = value < target ?
+                    MathF.Min(target, value + step) :
+                    MathF.Max(target, value - step);
         return value;
     }
+
+    private readonly record struct ButtonColors
+    (
+        Vector4 Fill,
+        Vector4 Hover,
+        Vector4 Active,
+        Vector4 Foreground
+    );
+
+    #region 常量
+
+    private const float NAV_RAIL_ICON_CENTER = 16f;
+    private const float NAV_ICON_CENTER      = 17f;
+    private const float NAV_TEXT_LEFT        = 33f;
+    private const float NAV_PADDING_RIGHT    = 9f;
+    private const float NAV_TRAILING_GAP     = 6f;
+
+    private const float TOGGLE_BASE_WIDTH        = 34f;
+    private const float TOGGLE_BASE_HEIGHT       = 18f;
+    private const float TOGGLE_ANIMATION_SECONDS = 0.12f;
+
+    #endregion
 }

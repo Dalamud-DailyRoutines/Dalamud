@@ -25,11 +25,11 @@ internal static class PluginInstallerFormatting
             return "刚刚";
 
         if (elapsed < TimeSpan.FromHours(1))
-            return $"{(int)elapsed.TotalMinutes} 分钟前";
+            return $"{(int)elapsed.TotalMinutes}分钟前";
 
         return elapsed < TimeSpan.FromDays(1) ?
-                   $"{(int)elapsed.TotalHours} 小时前" :
-                   $"{(int)elapsed.TotalDays} 天前";
+                   $"{(int)elapsed.TotalHours}小时前" :
+                   $"{(int)elapsed.TotalDays}天前";
     }
 
     /// <summary>
@@ -189,7 +189,7 @@ internal static class PluginInstallerFormatting
     private static string FormatDownloadingProgressText(DownloadProgress? download)
     {
         if (download is not { } progress)
-            return "下载中……";
+            return "正在下载……";
 
         var received = FormatBytes(progress.BytesReceived);
         var rate     = FormatTransferRate(progress.BytesPerSecond);
@@ -198,13 +198,13 @@ internal static class PluginInstallerFormatting
         {
             var total = FormatBytes(progress.TotalBytes.Value);
             return rate.Length > 0 ?
-                       $"下载中  {received} / {total}    {rate}" :
-                       $"下载中  {received} / {total}";
+                       $"正在下载 {received} / {total}  {rate}" :
+                       $"正在下载 {received} / {total}";
         }
 
         return rate.Length > 0 ?
-                   $"下载中  {received}    {rate}" :
-                   $"下载中  {received}";
+                   $"正在下载 {received}  {rate}" :
+                   $"正在下载 {received}";
     }
 
     #region 常量

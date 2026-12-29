@@ -1,5 +1,4 @@
 using System.Numerics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
@@ -12,8 +11,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 /// </summary>
 internal static class InstallerTheme
 {
-    private const float BaseFontSize = 16f;
-
     /// <summary>
     /// Gets 主要文本颜色：名称、标题。
     /// </summary>
@@ -77,37 +74,58 @@ internal static class InstallerTheme
     /// <summary>
     /// Gets 面板底色：相对窗口背景抬升一层。
     /// </summary>
-    public static Vector4 Raised => Text with { W = 0.045f };
+    public static Vector4 Raised => Text with
+    {
+        W = 0.045f
+    };
 
     /// <summary>
     /// Gets 输入框与次要按钮底色。
     /// </summary>
-    public static Vector4 Control => Text with { W = 0.085f };
+    public static Vector4 Control => Text with
+    {
+        W = 0.085f
+    };
 
     /// <summary>
     /// Gets 悬停底色。
     /// </summary>
-    public static Vector4 Hover => Text with { W = 0.10f };
+    public static Vector4 Hover => Text with
+    {
+        W = 0.10f
+    };
 
     /// <summary>
     /// Gets 按下底色。
     /// </summary>
-    public static Vector4 Pressed => Text with { W = 0.16f };
+    public static Vector4 Pressed => Text with
+    {
+        W = 0.16f
+    };
 
     /// <summary>
     /// Gets 列表行悬停底色。
     /// </summary>
-    public static Vector4 RowHover => Text with { W = 0.05f };
+    public static Vector4 RowHover => Text with
+    {
+        W = 0.05f
+    };
 
     /// <summary>
     /// Gets 选中项底色。
     /// </summary>
-    public static Vector4 Selected => AccentText with { W = 0.16f };
+    public static Vector4 Selected => AccentText with
+    {
+        W = 0.16f
+    };
 
     /// <summary>
     /// Gets 分隔线颜色。
     /// </summary>
-    public static Vector4 Divider => Text with { W = 0.09f };
+    public static Vector4 Divider => Text with
+    {
+        W = 0.09f
+    };
 
     /// <summary>
     /// Gets a value indicating whether 使用紧凑布局。
@@ -122,7 +140,7 @@ internal static class InstallerTheme
     /// <summary>
     /// Gets 图标及其占位的缩放。图标随字号变化，用户字体大于基准字号时占位须同步放大，否则会与文字重叠。
     /// </summary>
-    public static float GlyphScale => MathF.Max(Scale, ImGui.GetFontSize() / BaseFontSize);
+    public static float GlyphScale => MathF.Max(Scale, ImGui.GetFontSize() / BASE_FONT_SIZE);
 
     /// <summary>
     /// Gets 控件高度（像素），随布局密度与用户字号变化。
@@ -148,25 +166,50 @@ internal static class InstallerTheme
     {
         IsCompact = isCompact;
 
-        var text = GetStyleColor(ImGuiCol.Text) with { W = 1f };
+        var text = GetStyleColor(ImGuiCol.Text) with
+        {
+            W = 1f
+        };
         var isDark = Luminance(text) >= 0.5f;
-        var accent = ImGuiColors.TankBlue with { W = 1f };
+        var accent = ImGuiColors.TankBlue with
+        {
+            W = 1f
+        };
 
         Text = text;
-        TextSecondary = text with { W = 0.76f };
-        TextMuted = text with { W = 0.58f };
+        TextSecondary = text with
+        {
+            W = 0.76f
+        };
+        TextMuted = text with
+        {
+            W = 0.58f
+        };
 
-        AccentText = Mix(accent, text, 0.35f);
+        AccentText = Mix(accent, text,                        0.35f);
         AccentFill = Mix(accent, new Vector4(0f, 0f, 0f, 1f), 0.30f);
-        ToggleOn = Mix(accent, new Vector4(0f, 0f, 0f, 1f), 0.15f);
-        OnAccent = Luminance(AccentFill) > 0.6f ? new Vector4(0f, 0f, 0f, 1f) : Vector4.One;
+        ToggleOn   = Mix(accent, new Vector4(0f, 0f, 0f, 1f), 0.15f);
+        OnAccent = Luminance(AccentFill) > 0.6f ?
+                       new Vector4(0f, 0f, 0f, 1f) :
+                       Vector4.One;
 
         Success = Mix(ImGuiColors.SuccessForeground, text, 0.35f);
         Warning = Mix(ImGuiColors.WarningForeground, text, 0.25f);
-        Error = Mix(ImGuiColors.ErrorForeground, text, 0.45f);
+        Error   = Mix(ImGuiColors.ErrorForeground,   text, 0.45f);
 
-        Popup = GetStyleColor(ImGuiCol.PopupBg) with { W = 0.98f };
-        Sunken = new Vector4(0f, 0f, 0f, isDark ? 0.22f : 0.05f);
+        Popup = GetStyleColor(ImGuiCol.PopupBg) with
+        {
+            W = 0.98f
+        };
+        Sunken = new Vector4
+        (
+            0f,
+            0f,
+            0f,
+            isDark ?
+                0.22f :
+                0.05f
+        );
     }
 
     /// <summary>
@@ -175,7 +218,9 @@ internal static class InstallerTheme
     /// <param name="comfortable">宽松布局的取值。</param>
     /// <param name="compact">紧凑布局的取值。</param>
     /// <returns>当前布局的取值。</returns>
-    public static float ByDensity(float comfortable, float compact) => IsCompact ? compact : comfortable;
+    public static float ByDensity(float comfortable, float compact) => IsCompact ?
+                                                                           compact :
+                                                                           comfortable;
 
     /// <summary>
     /// 将颜色转换为绘制列表使用的整数色，并叠加当前样式透明度（使禁用态自动变淡）。
@@ -191,13 +236,24 @@ internal static class InstallerTheme
     /// <param name="to">目标颜色。</param>
     /// <param name="amount">混合比例。</param>
     /// <returns>不透明的混合结果。</returns>
-    public static Vector4 Mix(Vector4 from, Vector4 to, float amount) => Vector4.Lerp(from, to, amount) with { W = 1f };
+    public static Vector4 Mix(Vector4 from, Vector4 to, float amount) => Vector4.Lerp(from, to, amount) with
+    {
+        W = 1f
+    };
 
     private static float Luminance(Vector4 color) => (0.2126f * color.X) + (0.7152f * color.Y) + (0.0722f * color.Z);
 
     private static unsafe Vector4 GetStyleColor(ImGuiCol col)
     {
         var ptr = ImGui.GetStyleColorVec4(col);
-        return ptr == null ? Vector4.One : *ptr;
+        return ptr == null ?
+                   Vector4.One :
+                   *ptr;
     }
+
+    #region 常量
+
+    private const float BASE_FONT_SIZE = 16f;
+
+    #endregion
 }

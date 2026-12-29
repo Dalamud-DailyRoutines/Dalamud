@@ -148,11 +148,11 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (profile == null)
-            return CommandResult<string>.Fail("未找到指定合集");
+            return CommandResult<string>.Fail("未找到指定合集。");
 
         var shareCode = profile.Model.SerializeForShare();
         return string.IsNullOrEmpty(shareCode) ?
-                   CommandResult<string>.Fail("无法导出此合集的分享码") :
+                   CommandResult<string>.Fail("无法导出此合集的分享码。") :
                    CommandResult<string>.Ok(shareCode);
     }
 
@@ -165,7 +165,7 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪");
+            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
 
         var created = prof.AddNewProfile(name);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -182,7 +182,7 @@ internal sealed class ProfilePresetService : IDisposable
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪");
+            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
 
         var snapshot = this.runtime.WithCatalog
         (
@@ -216,11 +216,11 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult.Fail("合集管理器尚未就绪");
+            return CommandResult.Fail("合集管理器尚未就绪。");
 
         var profile = FindProfile(prof, presetGUID);
         if (profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         this.RunProfileMutation
         (
@@ -233,8 +233,8 @@ internal sealed class ProfilePresetService : IDisposable
                 {
                     InstallerRuntimeContext.NotifyUser
                     (
-                        $"合集“{profile.Name}”已部分应用（成功 {applyResult.Succeeded}，跳过 {applyResult.Skipped}，失败 {applyResult.Failed}）。",
-                        "合集已部分应用",
+                        $"部分应用了合集“{profile.Name}”（成功{applyResult.Succeeded}，跳过{applyResult.Skipped}，失败{applyResult.Failed}）。",
+                        "合集部分应用",
                         NotificationType.Warning
                     );
                 }
@@ -242,8 +242,8 @@ internal sealed class ProfilePresetService : IDisposable
                 {
                     InstallerRuntimeContext.NotifyUser
                     (
-                        $"已应用合集“{profile.Name}”，变更 {applyResult.Succeeded} 个插件。",
-                        "合集已应用",
+                        $"应用了合集“{profile.Name}”，变更了{applyResult.Succeeded}个插件。",
+                        "应用合集",
                         NotificationType.Success
                     );
                 }
@@ -251,8 +251,8 @@ internal sealed class ProfilePresetService : IDisposable
                 {
                     InstallerRuntimeContext.NotifyUser
                     (
-                        $"已应用合集“{profile.Name}”，相关插件已处于目标状态。",
-                        "合集已应用",
+                        $"应用了合集“{profile.Name}”，相关插件均已处于目标状态。",
+                        "应用合集",
                         NotificationType.Info
                     );
                 }
@@ -273,11 +273,11 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult.Fail("合集管理器尚未就绪");
+            return CommandResult.Fail("合集管理器尚未就绪。");
 
         var profile = FindProfile(prof, presetGUID);
         if (profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         this.RunProfileMutation
         (
@@ -290,14 +290,14 @@ internal sealed class ProfilePresetService : IDisposable
                 {
                     InstallerRuntimeContext.NotifyUser
                     (
-                        $"合集“{profile.Name}”已部分停用（成功 {applyResult.Succeeded}，跳过 {applyResult.Skipped}，失败 {applyResult.Failed}）。",
-                        "合集已部分停用",
+                        $"部分停用了合集“{profile.Name}”（成功{applyResult.Succeeded}，跳过{applyResult.Skipped}，失败{applyResult.Failed}）。",
+                        "合集部分停用",
                         NotificationType.Warning
                     );
                 }
                 else
                 {
-                    InstallerRuntimeContext.NotifyUser($"已停用合集“{profile.Name}”。", "合集已停用", NotificationType.Info);
+                    InstallerRuntimeContext.NotifyUser($"停用了合集“{profile.Name}”。", "停用合集", NotificationType.Info);
                 }
             },
             "停用合集",
@@ -322,10 +322,10 @@ internal sealed class ProfilePresetService : IDisposable
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult.Fail("插件管理器尚未就绪");
+            return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
-            return CommandResult.Fail("安全模式下无法安装插件");
+            return CommandResult.Fail("安全模式下无法安装插件。");
 
         var selectedLookup = selectedPluginKeyByInternalName != null ?
                                  new Dictionary<string, string>(selectedPluginKeyByInternalName, StringComparer.OrdinalIgnoreCase) :
@@ -358,7 +358,7 @@ internal sealed class ProfilePresetService : IDisposable
         );
 
         if (preset == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         var submitted = 0;
         var skipped   = 0;
@@ -402,10 +402,10 @@ internal sealed class ProfilePresetService : IDisposable
         switch (submitted, skipped)
         {
             case (> 0, > 0):
-                InstallerRuntimeContext.NotifyUser($"已提交 {submitted} 个缺失插件安装任务，跳过 {skipped} 个。", "安装缺失插件", NotificationType.Warning);
+                InstallerRuntimeContext.NotifyUser($"提交了{submitted}个缺失插件的安装任务，跳过了{skipped}个。", "安装缺失插件", NotificationType.Warning);
                 break;
             case (> 0, _):
-                InstallerRuntimeContext.NotifyUser($"已提交 {submitted} 个缺失插件安装任务。", "安装缺失插件", NotificationType.Success);
+                InstallerRuntimeContext.NotifyUser($"提交了{submitted}个缺失插件的安装任务。", "安装缺失插件", NotificationType.Success);
                 break;
             default:
                 InstallerRuntimeContext.NotifyUser("没有可安装的缺失插件。", "安装缺失插件", NotificationType.Info);
@@ -427,11 +427,11 @@ internal sealed class ProfilePresetService : IDisposable
         var prof   = this.runtime.GetProfileManager();
         var plugin = this.runtime.FindLocalPlugin(pluginKey);
         if (prof == null || plugin == null)
-            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪");
+            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪。");
 
         var targetProfile = FindProfile(prof, profileGUID);
         if (targetProfile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
         if (add)
@@ -453,7 +453,7 @@ internal sealed class ProfilePresetService : IDisposable
         var prof   = this.runtime.GetProfileManager();
         var plugin = this.runtime.FindLocalPlugin(pluginKey);
         if (prof == null || plugin == null)
-            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪");
+            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪。");
 
         var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
         foreach (var profile in prof.Profiles)
@@ -476,7 +476,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         profile.SetCharacterAutoApply(enabled);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -498,7 +498,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         var (installedIDs, resolvedInternalName) = this.runtime.GetInstalledIDSetAndName(workingPluginID, internalName);
         profile.AddOrUpdatePlugin(workingPluginID, resolvedInternalName, enabled, installedIDs);
@@ -520,7 +520,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         var (installedIDs, resolvedInternalName) = this.runtime.GetInstalledIDSetAndName(workingPluginID, internalName);
         profile.RemovePlugin(workingPluginID, resolvedInternalName, installedIDs);
@@ -540,7 +540,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         prof.DeleteProfile(profile);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -557,14 +557,14 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var trimmed = newName?.Trim() ?? string.Empty;
         if (trimmed.Length == 0)
-            return CommandResult.Fail("合集名称不能为空");
+            return CommandResult.Fail("合集名称不能为空。");
 
         var prof = this.runtime.GetProfileManager();
         var profile = prof != null ?
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         profile.Name = trimmed;
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -583,7 +583,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult<Guid>.Fail("未找到指定合集");
+            return CommandResult<Guid>.Fail("未找到指定合集。");
 
         var cloned = prof.CloneProfile(profile);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -599,11 +599,11 @@ internal sealed class ProfilePresetService : IDisposable
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪");
+            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
 
         var imported = prof.ImportProfile(data);
         if (imported == null)
-            return CommandResult<Guid>.Fail("导入数据无效或不受支持");
+            return CommandResult<Guid>.Fail("导入数据无效或不受支持。");
 
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult<Guid>.Ok(imported.Guid);
@@ -624,7 +624,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         if (profile.AddEnabledCharacter(characterName, contentID, serverName))
             this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
@@ -645,7 +645,7 @@ internal sealed class ProfilePresetService : IDisposable
                           FindProfile(prof, presetGUID) :
                           null;
         if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集");
+            return CommandResult.Fail("未找到指定合集。");
 
         if (profile.RemoveEnabledCharacter(contentID))
             this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);

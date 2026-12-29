@@ -6,7 +6,6 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
-using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
@@ -18,39 +17,31 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginListView
 {
-    private const float RowPaddingX = 10f;
-    private const float ItemGap     = 4f;
+    private readonly CatalogQueryService            catalog;
+    private readonly PluginOperationService         operations;
+    private readonly RepoManagementService          repos;
+    private readonly PluginHostService              host;
+    private readonly ProfilePresetService           profiles;
+    private readonly PluginImageCache               imageCache;
+    private readonly DalamudConfiguration           configuration;
+    private readonly PluginActions                  actions;
+    private readonly HashSet<string>                collapsedRepoGroups = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RepoStatus> repoStatusByURL     = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// 行宽低于此值时隐藏“打开 / 设置”图标，改由右键菜单与详情提供，优先保证名称可读。
-    /// </summary>
-    private const float CompactRowWidth = 400f;
-
-    private readonly CatalogQueryService               catalog;
-    private readonly PluginOperationService            operations;
-    private readonly RepoManagementService             repos;
-    private readonly PluginHostService                 host;
-    private readonly ProfilePresetService              profiles;
-    private readonly PluginImageCache                  imageCache;
-    private readonly DalamudConfiguration              configuration;
-    private readonly PluginActions                     actions;
-    private readonly HashSet<string>                   collapsedRepoGroups = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, RepoStatus> repoStatusByUrl     = new(StringComparer.OrdinalIgnoreCase);
-
-    private DisplayEntry[]                displayEntries = [];
-    private float[]                       entryOffsets   = [0f];
-    private float                         rowHeight;
-    private float                         groupHeaderHeight;
+    private DisplayEntry[]             displayEntries = [];
+    private float[]                    entryOffsets   = [0f];
+    private float                      rowHeight;
+    private float                      groupHeaderHeight;
     private IReadOnlyList<PluginRow>?  lastRows;
     private IReadOnlyList<RepoGroup>?  lastRepoGroups;
     private IReadOnlyList<RepoStatus>? lastRepos;
-    private bool                          lastGroupByRepo;
-    private int                           collapsedVersion;
-    private int                           lastCollapsedVersion = -1;
+    private bool                       lastGroupByRepo;
+    private int                        collapsedVersion;
+    private int                        lastCollapsedVersion = -1;
 
     private float   savedScrollY;
     private bool    restoreScrollPending;
-    private string? activeRepoMenuUrl;
+    private string? activeRepoMenuURL;
     private bool    openRepoMenuNextFrame;
 
     /// <summary>
@@ -142,9 +133,12 @@ internal sealed class PluginListView
                 break;
 
             var bottom = MathF.Round(origin.Y + this.entryOffsets[i + 1]);
-            var min    = new Vector2(origin.X,         top);
-            var max    = new Vector2(origin.X + width, bottom);
-            var entry  = this.displayEntries[i];
+            var min = origin with
+            {
+                Y = top
+            };
+            var max   = new Vector2(origin.X + width, bottom);
+            var entry = this.displayEntries[i];
 
             if (entry.IsGroupHeader)
             {
@@ -196,7 +190,7 @@ internal sealed class PluginListView
     private static void DrawFailedOperationButton(PluginOperationSnapshot operation)
     {
         var message = string.IsNullOrWhiteSpace(operation.ErrorMessage) ?
-                          "上次操作失败" :
+                          "上次操作失败。" :
                           operation.ErrorMessage;
         if (InstallerWidgets.IconButton("##failed", FontAwesomeIcon.ExclamationTriangle, $"{message}\n点击查看日志", InstallerTheme.Error))
             Service<DalamudInterface>.Get().OpenLogWindow();
@@ -219,12 +213,12 @@ internal sealed class PluginListView
             if (InstallerWidgets.EmptyState
                 (
                     FontAwesomeIcon.Search,
-                    $"没有与“{context.SearchText.Trim()}”匹配的插件",
+                    $"未找到与“{context.SearchText.Trim()}”匹配的插件",
                     matches > 0 ?
                         null :
-                        "换个关键词，或检查筛选条件",
+                        "请更换关键词，或调整筛选条件。",
                     matches > 0 ?
-                        $"在全部插件中查看 {matches} 个结果" :
+                        $"在全部插件中查看{matches}个结果" :
                         null
                 ))
             {
@@ -234,33 +228,38 @@ internal sealed class PluginListView
             return;
         }
 
-        var (icon, title, hint) = (context.Group, context.Category) switch
+        var emptyState = (context.Group, context.Category) switch
         {
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.All) =>
-                (FontAwesomeIcon.BoxOpen, "还没有安装插件", (string?)null),
+                new EmptyStateInfo(FontAwesomeIcon.BoxOpen, "尚未安装插件", null),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins) =>
-                (FontAwesomeIcon.CheckCircle, "所有插件都是最新版本", null),
+                new EmptyStateInfo(FontAwesomeIcon.CheckCircle, "所有插件均为最新版本", null),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.FavoritePlugins) =>
-                (FontAwesomeIcon.Star, "还没有收藏插件", "右键点击已安装的插件即可收藏"),
+                new EmptyStateInfo(FontAwesomeIcon.Star, "尚未收藏插件", "右键点击已安装的插件即可收藏。"),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.IsTesting) =>
-                (FontAwesomeIcon.Flask, "没有使用测试版的插件", "右键点击已安装的插件即可接收测试版"),
+                new EmptyStateInfo(FontAwesomeIcon.Flask, "没有使用测试版的插件", "右键点击已安装的插件即可开启测试版。"),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.EnabledPlugins) =>
-                (FontAwesomeIcon.PowerOff, "没有已启用的插件", null),
+                new EmptyStateInfo(FontAwesomeIcon.PowerOff, "没有启用的插件", null),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DisabledPlugins) =>
-                (FontAwesomeIcon.PowerOff, "没有已禁用的插件", null),
+                new EmptyStateInfo(FontAwesomeIcon.PowerOff, "没有禁用的插件", null),
             (PluginCategoryManager.GroupKind.DevTools, _) =>
-                (FontAwesomeIcon.Wrench, "没有本地插件", "可在 Dalamud 设置中添加本地插件路径"),
-            _ => (FontAwesomeIcon.BoxOpen, "这里没有插件", context.HasActiveFilters ?
-                                                         "试试调整筛选条件" :
-                                                         null),
+                new EmptyStateInfo(FontAwesomeIcon.Wrench, "没有本地插件", "可在 Dalamud 设置中添加本地插件路径。"),
+            _ => new EmptyStateInfo
+            (
+                FontAwesomeIcon.BoxOpen,
+                "没有符合条件的插件",
+                context.HasActiveFilters ?
+                    "请尝试调整筛选条件。" :
+                    null
+            )
         };
 
         var isInstalledRoot = context is { Group: PluginCategoryManager.GroupKind.Installed, Category: PluginCategoryManager.CategoryKind.All };
         if (InstallerWidgets.EmptyState
             (
-                icon,
-                title,
-                hint,
+                emptyState.Icon,
+                emptyState.Title,
+                emptyState.Hint,
                 isInstalledRoot ?
                     "浏览全部插件" :
                     null
@@ -273,11 +272,11 @@ internal sealed class PluginListView
         var newRowHeight         = InstallerTheme.RowHeight;
         var newGroupHeaderHeight = MathF.Round(MathF.Max(InstallerTheme.ControlHeight, InstallerTheme.ByDensity(36f, 28f) * InstallerTheme.Scale));
 
-        if (ReferenceEquals(this.lastRows, rows)              &&
-            this.rowHeight         == newRowHeight            &&
-            this.groupHeaderHeight == newGroupHeaderHeight    &&
-            ReferenceEquals(this.lastRepoGroups, repoGroups)  &&
-            this.lastGroupByRepo      == (repoGroups != null) &&
+        if (ReferenceEquals(this.lastRows, rows)                &&
+            this.rowHeight.Equals(newRowHeight)                 &&
+            this.groupHeaderHeight.Equals(newGroupHeaderHeight) &&
+            ReferenceEquals(this.lastRepoGroups, repoGroups)    &&
+            this.lastGroupByRepo      == (repoGroups != null)   &&
             this.lastCollapsedVersion == this.collapsedVersion)
         {
             return;
@@ -327,9 +326,9 @@ internal sealed class PluginListView
             return;
 
         this.lastRepos = repos;
-        this.repoStatusByUrl.Clear();
-        for (var i = 0; i < repos.Count; i++)
-            this.repoStatusByUrl.TryAdd(repos[i].RepoURL, repos[i]);
+        this.repoStatusByURL.Clear();
+        foreach (var repo in repos)
+            this.repoStatusByURL.TryAdd(repo.RepoURL, repo);
     }
 
     private int FindEntryAt(float offset)
@@ -345,16 +344,16 @@ internal sealed class PluginListView
         );
     }
 
-    private void ToggleGroup(string repoUrl)
+    private void ToggleGroup(string repoURL)
     {
-        if (!this.collapsedRepoGroups.Remove(repoUrl))
-            this.collapsedRepoGroups.Add(repoUrl);
+        if (!this.collapsedRepoGroups.Remove(repoURL))
+            this.collapsedRepoGroups.Add(repoURL);
         this.collapsedVersion++;
     }
 
-    private void RequestRepoMenu(string repoUrl)
+    private void RequestRepoMenu(string repoURL)
     {
-        this.activeRepoMenuUrl     = repoUrl;
+        this.activeRepoMenuURL     = repoURL;
         this.openRepoMenuNextFrame = true;
     }
 
@@ -368,7 +367,7 @@ internal sealed class PluginListView
         var menuSize   = InstallerWidgets.IconButtonSize;
         var menuX      = max.X - menuSize - (6f * scale);
         var isDevGroup = string.Equals(group.RepoURL, PluginCatalog.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
-        this.repoStatusByUrl.TryGetValue(group.RepoURL, out var status);
+        this.repoStatusByURL.TryGetValue(group.RepoURL, out var status);
 
         ImGui.SetCursorScreenPos(min);
         if (ImGui.InvisibleButton("##toggle_group", new Vector2(MathF.Max(1f, menuX - min.X), max.Y - min.Y)))
@@ -384,7 +383,7 @@ internal sealed class PluginListView
             {
                 RepoPinMode.Top    => "\n已置顶",
                 RepoPinMode.Bottom => "\n已置底",
-                _                  => string.Empty,
+                _                  => string.Empty
             };
             ImGui.SetTooltip($"{group.RepoURL}{pinText}");
         }
@@ -407,7 +406,7 @@ internal sealed class PluginListView
 
         var countText = $"{group.Count}";
         var updateText = group.UpdatableCount > 0 ?
-                             $"{group.UpdatableCount} 个可更新" :
+                             $"{group.UpdatableCount}个可更新" :
                              null;
         var isPinned = status?.PinMode == RepoPinMode.Top;
         var reserved = ImGui.CalcTextSize(countText).X +
@@ -456,7 +455,7 @@ internal sealed class PluginListView
     private bool DrawRow
     (
         int                      rowIndex,
-        PluginRow             row,
+        PluginRow                row,
         PluginOperationSnapshot? operation,
         bool                     isBusy,
         in PluginListContext     context,
@@ -492,13 +491,13 @@ internal sealed class PluginListView
         var activeOperation = operation != null && OperationBarView.IsActiveStage(operation.Stage) ?
                                   operation :
                                   null;
-        var right = max.X - (RowPaddingX * scale);
+        var right = max.X - (ROW_PADDING_X * scale);
         var actionsLeft = activeOperation != null ?
                               this.DrawOperationStatus(activeOperation, right, min, max, drawList) :
                               this.DrawRowActions(row, operation, isBusy, max.X - min.X, right, min, max, drawList);
 
         ImGui.SetCursorScreenPos(min);
-        var clicked       = ImGui.InvisibleButton("##row", new Vector2(MathF.Max(1f, actionsLeft - min.X - (ItemGap * scale)), max.Y - min.Y));
+        var clicked       = ImGui.InvisibleButton("##row", new Vector2(MathF.Max(1f, actionsLeft - min.X - (ITEM_GAP * scale)), max.Y - min.Y));
         var isTextHovered = ImGui.IsItemHovered();
 
         using (InstallerWidgets.PushMenuStyle())
@@ -509,7 +508,7 @@ internal sealed class PluginListView
         }
 
         var iconSize = InstallerTheme.ByDensity(44f, 34f) * scale;
-        var iconMin  = new Vector2(min.X + (RowPaddingX * scale), MathF.Round(min.Y + ((max.Y - min.Y - iconSize) * 0.5f)));
+        var iconMin  = new Vector2(min.X + (ROW_PADDING_X * scale), MathF.Round(min.Y + ((max.Y - min.Y - iconSize) * 0.5f)));
         this.DrawRowIcon(row, iconMin, iconSize, drawList);
         this.DrawRowText
         (
@@ -528,8 +527,11 @@ internal sealed class PluginListView
             InstallerWidgets.DrawProgressLine
             (
                 drawList,
-                new Vector2(min.X, max.Y - (3f * scale)),
-                new Vector2(max.X        - min.X, 2f * scale),
+                min with
+                {
+                    Y = max.Y - (3f * scale)
+                },
+                new Vector2(max.X - min.X, 2f * scale),
                 fraction,
                 false
             );
@@ -580,7 +582,7 @@ internal sealed class PluginListView
 
     private void DrawRowText
     (
-        PluginRow         row,
+        PluginRow            row,
         in PluginListContext context,
         bool                 isGrouped,
         float                left,
@@ -775,7 +777,7 @@ internal sealed class PluginListView
             ImGui.SetCursorScreenPos(new Vector2(x, centerY - (InstallerWidgets.IconButtonSize * 0.5f)));
             if (InstallerWidgets.IconButton("##cancel", FontAwesomeIcon.Times, "取消"))
                 this.operations.CancelOperation(operation.OperationId);
-            x -= ItemGap * scale;
+            x -= ITEM_GAP * scale;
         }
 
         var text = InstallerText.Fit(FormatOperationText(operation), (max.X - min.X) * 0.4f);
@@ -794,7 +796,7 @@ internal sealed class PluginListView
     /// </summary>
     private float DrawRowActions
     (
-        PluginRow             row,
+        PluginRow                row,
         PluginOperationSnapshot? operation,
         bool                     isBusy,
         float                    rowWidth,
@@ -805,16 +807,9 @@ internal sealed class PluginListView
     )
     {
         var scale = InstallerTheme.Scale;
-        var gap   = ItemGap * scale;
+        var gap   = ITEM_GAP * scale;
         var top   = MathF.Round(((min.Y + max.Y) * 0.5f) - (InstallerTheme.ControlHeight * 0.5f));
         var x     = right;
-
-        void Place(float width)
-        {
-            x -= width;
-            ImGui.SetCursorScreenPos(new Vector2(x, top));
-            x -= gap;
-        }
 
         if (row.IsInstalled)
         {
@@ -828,7 +823,7 @@ internal sealed class PluginListView
                 this.actions.DrawDeleteIconButton(row, isBusy);
             }
 
-            if (row.IsLoaded && rowWidth >= CompactRowWidth * scale)
+            if (row.IsLoaded && rowWidth >= COMPACT_ROW_WIDTH * scale)
             {
                 if (row.HasConfigUI)
                 {
@@ -847,30 +842,37 @@ internal sealed class PluginListView
 
             if (row.AvailableUpdateVersion != null && !row.IsDev)
             {
-                const string label = "更新";
-                Place(InstallerWidgets.GetButtonWidth(label));
-                this.actions.DrawUpdateButton(row, isBusy, label);
+                const string LABEL = "更新";
+                Place(InstallerWidgets.GetButtonWidth(LABEL));
+                this.actions.DrawUpdateButton(row, isBusy, LABEL);
             }
         }
         else if (!string.IsNullOrEmpty(row.InstalledFromOtherRepoName))
         {
-            const string label = "已从其他仓库安装";
-            var          size  = ImGui.CalcTextSize(label);
+            const string LABEL = "来自其他仓库";
+            var          size  = ImGui.CalcTextSize(LABEL);
             Place(size.X);
-            ImGui.InvisibleButton("##other_repo", new Vector2(size.X, InstallerTheme.ControlHeight));
-            InstallerWidgets.Tooltip($"已从 {row.InstalledFromOtherRepoName} 安装，卸载后可改用此来源");
+            ImGui.InvisibleButton
+            (
+                "##other_repo",
+                size with
+                {
+                    Y = InstallerTheme.ControlHeight
+                }
+            );
+            InstallerWidgets.Tooltip($"此插件从 {row.InstalledFromOtherRepoName} 安装，卸载后才能改用当前来源。");
             drawList.AddText
             (
                 new Vector2(x + gap, top + ((InstallerTheme.ControlHeight - size.Y) * 0.5f)),
                 InstallerTheme.U32(InstallerTheme.TextMuted),
-                label
+                LABEL
             );
         }
         else
         {
-            const string label = "安装";
-            Place(InstallerWidgets.GetButtonWidth(label));
-            this.actions.DrawInstallButton(row, isBusy, label, ButtonKind.Secondary);
+            const string LABEL = "安装";
+            Place(InstallerWidgets.GetButtonWidth(LABEL));
+            this.actions.DrawInstallButton(row, isBusy, LABEL, ButtonKind.Secondary);
         }
 
         if (operation is { Stage: PluginOperationStage.Failed })
@@ -880,31 +882,38 @@ internal sealed class PluginListView
         }
 
         return x + gap;
+
+        void Place(float width)
+        {
+            x -= width;
+            ImGui.SetCursorScreenPos(new Vector2(x, top));
+            x -= gap;
+        }
     }
 
     private void DrawRepoContextMenuPopup
     (
         IReadOnlyList<RepoGroup>? repoGroups,
         IReadOnlyList<RepoStatus> repos,
-        bool                         safeMode,
-        Action?                      onOpenRepositoriesRequested
+        bool                      safeMode,
+        Action?                   onOpenRepositoriesRequested
     )
     {
-        const string popupId = "##XlInstallerRepoCtxPopup";
+        const string POPUP_ID = "##XlInstallerRepoCtxPopup";
 
-        if (this.openRepoMenuNextFrame && !string.IsNullOrEmpty(this.activeRepoMenuUrl))
+        if (this.openRepoMenuNextFrame && !string.IsNullOrEmpty(this.activeRepoMenuURL))
         {
-            ImGui.OpenPopup(popupId);
+            ImGui.OpenPopup(POPUP_ID);
             this.openRepoMenuNextFrame = false;
         }
 
         using var menuStyle = InstallerWidgets.PushMenuStyle();
-        using var popup     = ImRaii.Popup(popupId);
-        if (!popup || string.IsNullOrEmpty(this.activeRepoMenuUrl))
+        using var popup     = ImRaii.Popup(POPUP_ID);
+        if (!popup || string.IsNullOrEmpty(this.activeRepoMenuURL))
             return;
 
-        var repoUrl     = this.activeRepoMenuUrl;
-        var isCollapsed = this.collapsedRepoGroups.Contains(repoUrl);
+        var repoURL     = this.activeRepoMenuURL;
+        var isCollapsed = this.collapsedRepoGroups.Contains(repoURL);
 
         if (ImGui.MenuItem
             (
@@ -912,12 +921,12 @@ internal sealed class PluginListView
                     "展开分组" :
                     "折叠分组"
             ))
-            this.ToggleGroup(repoUrl);
+            this.ToggleGroup(repoURL);
 
         if (repoGroups != null && ImGui.MenuItem("折叠全部"))
         {
-            for (var i = 0; i < repoGroups.Count; i++)
-                this.collapsedRepoGroups.Add(repoGroups[i].RepoURL);
+            foreach (var repoGroup in repoGroups)
+                this.collapsedRepoGroups.Add(repoGroup.RepoURL);
             this.collapsedVersion++;
         }
 
@@ -927,24 +936,24 @@ internal sealed class PluginListView
             this.collapsedVersion++;
         }
 
-        var isDevGroup     = string.Equals(repoUrl, PluginCatalog.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
+        var isDevGroup     = string.Equals(repoURL, PluginCatalog.DEV_PLUGIN_REPO_KEY, StringComparison.Ordinal);
         var repoRefreshing = false;
 
         if (!isDevGroup)
         {
             if (ImGui.MenuItem("复制仓库链接"))
-                InstallerClipboard.Copy(repoUrl, "仓库链接");
+                InstallerClipboard.Copy(repoURL, "仓库链接");
 
             ImGui.Separator();
 
             var pinMode = RepoPinMode.None;
 
-            for (var i = 0; i < repos.Count; i++)
+            foreach (var repo in repos)
             {
-                if (string.Equals(repos[i].RepoURL, repoUrl, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(repo.RepoURL, repoURL, StringComparison.OrdinalIgnoreCase))
                 {
-                    pinMode        = repos[i].PinMode;
-                    repoRefreshing = repos[i].State == PluginRepositoryState.InProgress;
+                    pinMode        = repo.PinMode;
+                    repoRefreshing = repo.State == PluginRepositoryState.InProgress;
                     break;
                 }
             }
@@ -952,12 +961,12 @@ internal sealed class PluginListView
             if (ImGui.MenuItem
                 (
                     repoRefreshing ?
-                        "正在刷新该仓库……" :
-                        "刷新该仓库",
+                        "正在刷新仓库……" :
+                        "刷新仓库",
                     false,
                     !repoRefreshing
                 ))
-                this.repos.RefreshSingleRepo(repoUrl);
+                this.repos.RefreshSingleRepo(repoURL);
 
             if (onOpenRepositoriesRequested != null && ImGui.MenuItem("管理仓库"))
                 onOpenRepositoriesRequested();
@@ -972,7 +981,7 @@ internal sealed class PluginListView
                 ))
                 this.repos.SetRepoPin
                 (
-                    repoUrl,
+                    repoURL,
                     pinMode == RepoPinMode.Top ?
                         RepoPinMode.None :
                         RepoPinMode.Top
@@ -986,7 +995,7 @@ internal sealed class PluginListView
                 ))
                 this.repos.SetRepoPin
                 (
-                    repoUrl,
+                    repoURL,
                     pinMode == RepoPinMode.Bottom ?
                         RepoPinMode.None :
                         RepoPinMode.Bottom
@@ -1008,13 +1017,13 @@ internal sealed class PluginListView
 
         if (repoGroups != null)
         {
-            for (var i = 0; i < repoGroups.Count; i++)
+            foreach (var repoGroup in repoGroups)
             {
-                if (string.Equals(repoGroups[i].RepoURL, repoUrl, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(repoGroup.RepoURL, repoURL, StringComparison.OrdinalIgnoreCase))
                 {
-                    enableable  = repoGroups[i].EnableableCount;
-                    disableable = repoGroups[i].DisableableCount;
-                    updatable   = repoGroups[i].UpdatableCount;
+                    enableable  = repoGroup.EnableableCount;
+                    disableable = repoGroup.DisableableCount;
+                    updatable   = repoGroup.UpdatableCount;
                     break;
                 }
             }
@@ -1022,14 +1031,14 @@ internal sealed class PluginListView
 
         var canBatch = !safeMode && !this.profiles.IsBusy;
 
-        if (ImGui.MenuItem($"启用全部已安装插件（{enableable}）", false, canBatch && enableable > 0))
-            this.actions.Report(this.operations.SubmitBatchSetEnabledByRepo(repoUrl, true));
+        if (ImGui.MenuItem($"启用全部插件（{enableable}）", false, canBatch && enableable > 0))
+            this.actions.Report(this.operations.SubmitBatchSetEnabledByRepo(repoURL, true));
 
-        if (ImGui.MenuItem($"禁用全部已安装插件（{disableable}）", false, canBatch && disableable > 0))
-            this.actions.Report(this.operations.SubmitBatchSetEnabledByRepo(repoUrl, false));
+        if (ImGui.MenuItem($"禁用全部插件（{disableable}）", false, canBatch && disableable > 0))
+            this.actions.Report(this.operations.SubmitBatchSetEnabledByRepo(repoURL, false));
 
-        if (ImGui.MenuItem($"更新全部已安装插件（{updatable}）", false, !safeMode && !repoRefreshing && updatable > 0))
-            this.actions.Report(this.operations.SubmitBatchUpdateByRepo(repoUrl));
+        if (ImGui.MenuItem($"更新全部插件（{updatable}）", false, !safeMode && !repoRefreshing && updatable > 0))
+            this.actions.Report(this.operations.SubmitBatchUpdateByRepo(repoURL));
     }
 
     private readonly record struct DisplayEntry
@@ -1040,4 +1049,23 @@ internal sealed class PluginListView
     {
         public bool IsGroupHeader => this.RowIndex < 0;
     }
+
+    private readonly record struct EmptyStateInfo
+    (
+        FontAwesomeIcon Icon,
+        string          Title,
+        string?         Hint
+    );
+
+    #region 常量
+
+    private const float ROW_PADDING_X = 10f;
+    private const float ITEM_GAP      = 4f;
+
+    /// <summary>
+    /// 行宽低于此值时隐藏“打开 / 设置”图标，改由右键菜单与详情提供，优先保证名称可读。
+    /// </summary>
+    private const float COMPACT_ROW_WIDTH = 400f;
+
+    #endregion
 }

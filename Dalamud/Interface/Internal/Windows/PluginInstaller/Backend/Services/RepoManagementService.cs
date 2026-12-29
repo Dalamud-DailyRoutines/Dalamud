@@ -115,14 +115,14 @@ internal sealed class RepoManagementService : IDisposable
 
         if (failedRepos.Length == 0)
         {
-            InstallerRuntimeContext.NotifyUser("当前没有失败的插件仓库", "插件仓库", NotificationType.Info);
+            InstallerRuntimeContext.NotifyUser("当前没有刷新失败的插件仓库。", "插件仓库", NotificationType.Info);
             return;
         }
 
         foreach (var repo in failedRepos)
             _ = pm.ReloadRepoAsync(repo);
 
-        InstallerRuntimeContext.NotifyUser($"已重新请求刷新 {failedRepos.Length} 个失败仓库", "插件仓库", NotificationType.Info);
+        InstallerRuntimeContext.NotifyUser($"重新请求刷新了{failedRepos.Length}个失败仓库。", "插件仓库", NotificationType.Info);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Repos | InstallerStateChangeKind.Catalog);
     }
 
@@ -160,7 +160,7 @@ internal sealed class RepoManagementService : IDisposable
         );
 
         if (!added)
-            return CommandResult.Fail("该仓库地址已存在");
+            return CommandResult.Fail("该仓库地址已存在。");
 
         this.SyncReposAndNotify();
         return CommandResult.Ok();
@@ -181,7 +181,7 @@ internal sealed class RepoManagementService : IDisposable
 
         var trimmedOld = oldURL?.Trim() ?? string.Empty;
         if (trimmedOld.Length == 0)
-            return CommandResult.Fail("原仓库地址不能为空");
+            return CommandResult.Fail("原仓库地址不能为空。");
 
         var newName = string.IsNullOrWhiteSpace(name) ?
                           null :
@@ -194,7 +194,7 @@ internal sealed class RepoManagementService : IDisposable
                 var target = config.RepoList.FirstOrDefault
                     (r => string.Equals(r.Url?.Trim(), trimmedOld, StringComparison.OrdinalIgnoreCase));
                 if (target == null)
-                    return "未找到要修改的仓库";
+                    return "未找到要修改的仓库。";
 
                 var urlChanged = !string.Equals(trimmedOld, normalizedNewURL, StringComparison.OrdinalIgnoreCase);
 
@@ -204,10 +204,10 @@ internal sealed class RepoManagementService : IDisposable
                         (r => !ReferenceEquals(r, target) &&
                               string.Equals(r.Url?.Trim(), normalizedNewURL, StringComparison.OrdinalIgnoreCase)
                         ))
-                        return "目标仓库地址已存在";
+                        return "目标仓库地址已存在。";
 
                     if (this.runtime.HasActiveOperations)
-                        return "当前有插件操作正在进行，请等待完成后再修改仓库地址";
+                        return "当前有插件操作正在进行，请等待完成后再修改仓库地址。";
                 }
 
                 return null;
@@ -250,7 +250,7 @@ internal sealed class RepoManagementService : IDisposable
 
                 if (failedNames.Count > 0 && migrated == 0)
                 {
-                    var failMsg = $"以下插件来源保存失败，未修改仓库地址：{string.Join("、", failedNames)}";
+                    var failMsg = $"以下插件来源保存失败，未修改仓库地址：{string.Join("、", failedNames)}。";
                     InstallerRuntimeContext.NotifyUser(failMsg, "仓库地址未修改", NotificationType.Error);
                     return CommandResult.Fail(failMsg);
                 }
@@ -298,14 +298,14 @@ internal sealed class RepoManagementService : IDisposable
         {
             InstallerRuntimeContext.NotifyUser
             (
-                $"已迁移 {migrated} 个插件并保留原仓库配置；以下插件来源保存失败：{string.Join("、", failedNames)}",
+                $"迁移了{migrated}个插件并保留了原仓库配置；以下插件来源保存失败：{string.Join("、", failedNames)}。",
                 "仓库地址部分迁移",
                 NotificationType.Warning
             );
         }
         else if (migrated > 0)
         {
-            InstallerRuntimeContext.NotifyUser($"已将 {migrated} 个已安装插件的更新来源迁移到新地址", "仓库地址已修改", NotificationType.Info);
+            InstallerRuntimeContext.NotifyUser($"将{migrated}个已安装插件的更新来源迁移到了新地址。", "仓库地址已修改", NotificationType.Info);
         }
 
         this.runtime.Configuration.QueueSave();
@@ -332,7 +332,7 @@ internal sealed class RepoManagementService : IDisposable
     {
         var trimmed = url?.Trim() ?? string.Empty;
         if (trimmed.Length == 0)
-            return CommandResult.Fail("仓库地址不能为空");
+            return CommandResult.Fail("仓库地址不能为空。");
 
         var removed = this.runtime.MutateConfiguration
         (
@@ -352,7 +352,7 @@ internal sealed class RepoManagementService : IDisposable
         );
 
         if (!removed)
-            return CommandResult.Fail("未找到要移除的仓库");
+            return CommandResult.Fail("未找到要移除的仓库。");
 
         this.SyncReposAndNotify();
         return CommandResult.Ok();
@@ -368,7 +368,7 @@ internal sealed class RepoManagementService : IDisposable
     {
         var trimmed = url?.Trim() ?? string.Empty;
         if (trimmed.Length == 0)
-            return CommandResult.Fail("仓库地址不能为空");
+            return CommandResult.Fail("仓库地址不能为空。");
 
         var found = false;
         var changed = this.runtime.MutateConfiguration
@@ -392,7 +392,7 @@ internal sealed class RepoManagementService : IDisposable
         );
 
         if (!found)
-            return CommandResult.Fail("未找到指定仓库");
+            return CommandResult.Fail("未找到指定仓库。");
 
         if (changed)
             this.SyncReposAndNotify();
@@ -442,11 +442,11 @@ internal sealed class RepoManagementService : IDisposable
         if (added > 0)
         {
             this.SyncReposAndNotify();
-            InstallerRuntimeContext.NotifyUser($"已补回 {added} 个预置插件仓库", "插件仓库", NotificationType.Success);
+            InstallerRuntimeContext.NotifyUser($"补回了{added}个预置插件仓库。", "插件仓库", NotificationType.Success);
         }
         else
         {
-            InstallerRuntimeContext.NotifyUser("所有预置插件仓库均已存在", "插件仓库", NotificationType.Info);
+            InstallerRuntimeContext.NotifyUser("所有预置插件仓库均已存在。", "插件仓库", NotificationType.Info);
         }
 
         return added;
@@ -668,7 +668,7 @@ internal sealed class RepoManagementService : IDisposable
 
         if (normalizedURL.Length == 0)
         {
-            errorMessage = "仓库地址不能为空";
+            errorMessage = "仓库地址不能为空。";
             return false;
         }
 
@@ -676,7 +676,7 @@ internal sealed class RepoManagementService : IDisposable
             (!string.Equals(uri.Scheme, Uri.UriSchemeHttp,  StringComparison.OrdinalIgnoreCase) &&
              !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
         {
-            errorMessage = "仓库地址必须是有效的 HTTP 或 HTTPS URL";
+            errorMessage = "仓库地址必须是有效的 HTTP 或 HTTPS 链接。";
             return false;
         }
 

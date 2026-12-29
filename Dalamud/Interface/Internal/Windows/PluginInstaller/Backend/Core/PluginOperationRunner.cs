@@ -120,7 +120,7 @@ internal sealed class PluginOperationRunner
                 retryHandler,
                 out var handle
             ))
-            return CommandResult.Fail("此插件正在操作中");
+            return CommandResult.Fail("此插件正在操作中。");
 
         var opHandle    = handle!;
         var operationID = opHandle.OperationId;

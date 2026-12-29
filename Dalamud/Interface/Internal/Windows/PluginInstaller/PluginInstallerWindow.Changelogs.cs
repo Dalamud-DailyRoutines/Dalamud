@@ -29,8 +29,8 @@ internal partial class PluginInstallerWindow
                     "没有匹配的更新日志" :
                     "暂无更新日志",
                 isSearching ?
-                    "换个关键词试试" :
-                    "已安装插件的更新内容会显示在这里"
+                    "请更换关键词后重试。" :
+                    "已安装插件的更新内容会显示在这里。"
             );
             return;
         }
@@ -86,14 +86,38 @@ internal partial class PluginInstallerWindow
 
         var title = InstallerText.Fit(entry.Title, (width - textLeft - dateWidth) * 0.6f);
         var x     = start.X + textLeft;
-        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.Text), title.Text ?? string.Empty);
+        drawList.AddText
+        (
+            start with
+            {
+                X = x
+            },
+            InstallerTheme.U32(InstallerTheme.Text),
+            title.Text ?? string.Empty
+        );
         x += title.Width + (8f * scale);
         var version = InstallerText.Fit(entry.Version, start.X + width - dateWidth - x);
-        drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.AccentText), version.Text ?? string.Empty);
+        drawList.AddText
+        (
+            start with
+            {
+                X = x
+            },
+            InstallerTheme.U32(InstallerTheme.AccentText),
+            version.Text ?? string.Empty
+        );
         x += version.Width + (10f * scale);
         var author = InstallerText.Fit(entry.Author, start.X + width - dateWidth - x);
         if (author.Text != null)
-            drawList.AddText(new Vector2(x, start.Y), InstallerTheme.U32(InstallerTheme.TextMuted), author.Text);
+            drawList.AddText
+            (
+                start with
+                {
+                    X = x
+                },
+                InstallerTheme.U32(InstallerTheme.TextMuted),
+                author.Text
+            );
 
         ImGui.SetCursorScreenPos(start                      + new Vector2(textLeft, ImGui.GetTextLineHeight() + (6f * scale)));
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - textLeft);
@@ -101,7 +125,13 @@ internal partial class PluginInstallerWindow
         ImGui.PopTextWrapPos();
 
         var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (InstallerTheme.ByDensity(14f, 8f) * scale);
-        ImGui.SetCursorScreenPos(new Vector2(start.X, bottom));
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                Y = bottom
+            }
+        );
         ImGui.Dummy(Vector2.Zero);
     }
 

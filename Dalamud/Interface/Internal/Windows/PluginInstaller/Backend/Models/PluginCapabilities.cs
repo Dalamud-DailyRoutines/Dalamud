@@ -55,7 +55,7 @@ internal readonly record struct PluginCapabilities
                          null :
                          catalog.UpdatesByPlugin.GetValueOrDefault(plugin);
         var toggleDisabledReason = pm.SafeMode ?
-                                       "安全模式下无法启用插件" :
+                                       "安全模式下无法启用插件。" :
                                        null;
 
         var isDevUnsupported = plugin.State is PluginState.UnloadError or PluginState.DependencyResolutionFailed &&
