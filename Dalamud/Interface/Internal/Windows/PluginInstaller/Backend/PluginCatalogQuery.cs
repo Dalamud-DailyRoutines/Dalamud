@@ -1203,7 +1203,6 @@ internal sealed class PluginCatalogQuery
                 configFile.Exists,
                 configDir.Exists,
                 plugin.Manifest.SupportsProfiles,
-                remote?.AcceptsFeedback ?? false,
                 testingOptIn,
                 shouldWarnDisableTesting,
                 plugin is LocalDevPlugin { StartOnBoot: true },
@@ -1215,7 +1214,6 @@ internal sealed class PluginCatalogQuery
                 row.RepoDisplayName,
                 channelLabel,
                 row.InstalledFromOtherRepoName,
-                remote?.FeedbackMessage,
                 NormalizeTags(plugin.Manifest.Tags) ?? NormalizeTags(remote?.Tags)
             );
         }
@@ -1224,7 +1222,6 @@ internal sealed class PluginCatalogQuery
         {
             var row          = BuildRemoteRow(catalog, pm, available, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames);
             var testingOptIn = pm.HasTestingOptIn(available);
-            var isOutdated   = row.IsOutdated;
             var channelLabel = row.IsTesting ?
                                    "测试版" :
                                    "正式版";
@@ -1244,7 +1241,6 @@ internal sealed class PluginCatalogQuery
                 false,
                 false,
                 available.SupportsProfiles,
-                available.AcceptsFeedback && !isOutdated,
                 testingOptIn,
                 false,
                 false,
@@ -1256,7 +1252,6 @@ internal sealed class PluginCatalogQuery
                 row.RepoDisplayName,
                 channelLabel,
                 row.InstalledFromOtherRepoName,
-                available.FeedbackMessage,
                 NormalizeTags(available.Tags)
             );
         }

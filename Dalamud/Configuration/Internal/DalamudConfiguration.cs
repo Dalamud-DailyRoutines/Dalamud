@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -16,7 +15,6 @@ using Dalamud.Interface.Style;
 using Dalamud.Interface.Windowing.Persistence;
 using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
@@ -497,11 +495,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool ShowDevBarInfo { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the last-used contact details for the plugin feedback form.
-    /// </summary>
-    public string LastFeedbackContactDetails { get; set; } = string.Empty;
-
-    /// <summary>
     /// Gets or sets a list of plugins that testing builds should be downloaded for.
     /// </summary>
     public List<PluginTestingOptIn> PluginTestingOptIns { get; set; } = [];
@@ -748,7 +741,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 
     private void MigrateAndMergeRepos()
     {
-        this.KnownPresetRepoUrls = new HashSet<string>(this.KnownPresetRepoUrls, StringComparer.OrdinalIgnoreCase);
+        this.KnownPresetRepoUrls = [with(StringComparer.OrdinalIgnoreCase), .. this.KnownPresetRepoUrls];
 
         var modified = false;
 

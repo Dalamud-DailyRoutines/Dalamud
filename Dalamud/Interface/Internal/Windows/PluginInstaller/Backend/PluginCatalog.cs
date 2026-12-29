@@ -153,21 +153,6 @@ internal sealed class PluginCatalog
             this.AvailableBySource.GetValueOrDefault(new PluginSourceKey(plugin.Manifest.InstalledFromUrl, plugin.InternalName));
 
     /// <summary>
-    /// 按插件键查找用于发送反馈的远程清单。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <returns>对应的远程清单。</returns>
-    public RemotePluginManifest? FindRemoteManifestForFeedback(string pluginKey)
-    {
-        if (string.IsNullOrEmpty(pluginKey))
-            return null;
-
-        return this.InstalledByKey.TryGetValue(pluginKey, out var installed) ?
-                   this.FindAvailableManifest(installed) :
-                   this.AvailableByKey.GetValueOrDefault(pluginKey);
-    }
-
-    /// <summary>
     /// 按插件键解析内部名称。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>

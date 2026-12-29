@@ -6,7 +6,6 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
@@ -16,7 +15,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginActions
 {
-    private const string BusyTooltip = "操作进行中，请稍候";
+    private const string BUSY_TOOLTIP = "操作进行中，请稍候。";
 
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
@@ -68,7 +67,7 @@ internal sealed class PluginActions
         var    enabled = row.CanToggle && !isBusy;
         string tooltip;
         if (isBusy)
-            tooltip = BusyTooltip;
+            tooltip = BUSY_TOOLTIP;
         else if (enabled)
             tooltip = row.IsToggleChecked ?
                           "禁用" :
@@ -95,7 +94,7 @@ internal sealed class PluginActions
                 ButtonKind.Primary,
                 enabled: row.CanUpdate && !isBusy,
                 tooltip: isBusy ?
-                             BusyTooltip :
+                             BUSY_TOOLTIP :
                              $"更新至 {row.AvailableUpdateVersion}"
             ))
         {
@@ -112,7 +111,7 @@ internal sealed class PluginActions
     /// <param name="kind">按钮层级。</param>
     public void DrawInstallButton(PluginRow row, bool isBusy, string label, ButtonKind kind)
     {
-        var tooltip = isBusy           ? BusyTooltip
+        var tooltip = isBusy           ? BUSY_TOOLTIP
                       : row.CanInstall ? $"安装 {row.VersionText}"
                                          : FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件";
         if (InstallerWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
@@ -154,7 +153,7 @@ internal sealed class PluginActions
                     FontAwesomeIcon.Undo :
                     FontAwesomeIcon.TrashAlt,
                 isBusy ?
-                    BusyTooltip :
+                    BUSY_TOOLTIP :
                     GetDeleteLabel(row),
                 row.ScheduledForDeletion ?
                     InstallerTheme.Warning :
@@ -187,18 +186,6 @@ internal sealed class PluginActions
             var info = this.catalog.BuildPluginInfoText(row.PluginKey);
             if (!string.IsNullOrEmpty(info))
                 InstallerClipboard.Copy(info, "插件信息");
-        }
-
-        if (detail is { AcceptsFeedback: true } && !row.IsOutdated && ImGui.MenuItem("发送反馈"))
-        {
-            this.modalsView.ShowFeedbackModal
-            (
-                row.PluginKey,
-                row.DisplayName,
-                detail.FeedbackMessage,
-                row.AvailableUpdateVersion != null,
-                row.IsTesting
-            );
         }
 
         if (detail == null && ImGui.MenuItem("全部标记为已查看"))
@@ -266,7 +253,7 @@ internal sealed class PluginActions
                 new ProcessStartInfo
                 {
                     FileName        = url,
-                    UseShellExecute = true,
+                    UseShellExecute = true
                 }
             );
         }

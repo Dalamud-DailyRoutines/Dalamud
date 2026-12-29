@@ -20,7 +20,6 @@ internal sealed record PluginDetail
     bool                                   HasConfigFile,
     bool                                   HasConfigDir,
     bool                                   SupportsProfiles,
-    bool                                   AcceptsFeedback,
     bool                                   TestingOptIn,
     bool                                   ShouldWarnOnDisableTesting,
     bool                                   DevStartOnBoot,
@@ -32,6 +31,5 @@ internal sealed record PluginDetail
     string                                 RepoDisplayName            = "",
     string                                 ChannelLabel               = "",
     string?                                InstalledFromOtherRepoName = null,
-    string?                                FeedbackMessage            = null,
     IReadOnlyList<string>?                 Tags                       = null
 );

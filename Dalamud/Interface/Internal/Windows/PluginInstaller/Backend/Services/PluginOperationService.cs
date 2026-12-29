@@ -12,12 +12,11 @@ using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
-using Dalamud.Support;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 
 /// <summary>
-/// 插件生命周期操作与任务队列管理服务（安装、更新、启停、卸载、重置配置、批量操作、反馈与队列控制）。
+/// 插件生命周期操作与任务队列管理服务（安装、更新、启停、卸载、重置配置、批量操作与队列控制）。
 /// </summary>
 internal sealed class PluginOperationService
 {
@@ -828,51 +827,6 @@ internal sealed class PluginOperationService
 
         this.RunBatchUpdate(pm, targets, false);
         return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 提交指定插件的用户反馈。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <param name="isTesting">是否为测试版反馈。</param>
-    /// <param name="body">反馈正文。</param>
-    /// <param name="contact">联系方式。</param>
-    /// <param name="includeException">是否附带最近异常。</param>
-    public void SubmitFeedback(string pluginKey, bool isTesting, string body, string contact, bool includeException)
-    {
-        var pm = this.runtime.GetPluginManager();
-
-        if (pm == null || string.IsNullOrEmpty(pluginKey))
-        {
-            InstallerRuntimeContext.NotifyUser("无法发送反馈：未找到目标插件", "发送反馈", NotificationType.Error);
-            return;
-        }
-
-        var manifest = this.runtime.WithCatalog(pm, currentCatalog => currentCatalog.FindRemoteManifestForFeedback(pluginKey));
-
-        if (manifest == null)
-        {
-            InstallerRuntimeContext.NotifyUser("无法发送反馈：未找到目标插件的仓库信息", "发送反馈", NotificationType.Error);
-            return;
-        }
-
-        _ = Task.Run(() => BugBait.SendFeedback(manifest, isTesting, body, contact, includeException))
-                .ContinueWith
-                (task =>
-                    {
-                        if (task.IsCanceled || task.IsFaulted)
-                        {
-                            if (task.Exception != null)
-                                Log.Error(task.Exception, "发送插件反馈失败");
-
-                            InstallerRuntimeContext.NotifyUser("无法发送反馈", "发送反馈", NotificationType.Error);
-                        }
-                        else
-                        {
-                            InstallerRuntimeContext.NotifyUser("反馈已成功发送", "发送反馈", NotificationType.Success);
-                        }
-                    }
-                );
     }
 
     private static async Task<bool> SetPluginEnabledCoreAsync

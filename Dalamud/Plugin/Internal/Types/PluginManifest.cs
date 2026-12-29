@@ -1,9 +1,7 @@
 using System.Collections.Generic;
-
 using Dalamud.Common.Game;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
-
 using Newtonsoft.Json;
 
 namespace Dalamud.Plugin.Internal.Types;
@@ -139,11 +137,6 @@ internal record PluginManifest : IPluginManifest
     /// <inheritdoc/>
     public string? IconUrl { get; init; }
 
-    /// <summary>
-    /// Gets a value indicating whether this plugin accepts feedback.
-    /// </summary>
-    public bool AcceptsFeedback { get; init; } = true;
-
     /// <inheritdoc/>
     public string? FeedbackMessage { get; init; }
 
@@ -176,7 +169,7 @@ internal record PluginManifest : IPluginManifest
     [JsonIgnore]
     [Api16ToDo("Move to RemotePluginManifest")]
     public bool IsAvailableForTesting
-        => this.TestingAssemblyVersion != null &&
+        => this.TestingAssemblyVersion != null                &&
            this.TestingAssemblyVersion > this.AssemblyVersion &&
            this.TestingDalamudApiLevel == PluginManager.DalamudApiLevel;
 
@@ -184,5 +177,7 @@ internal record PluginManifest : IPluginManifest
     /// Creates a shallow copy of this <see cref="PluginManifest"/>.
     /// </summary>
     /// <returns>A new <see cref="PluginManifest"/> instance with the same values.</returns>
-    public PluginManifest Copy() => this with { };
+    public PluginManifest Copy() => this with
+    {
+    };
 }
