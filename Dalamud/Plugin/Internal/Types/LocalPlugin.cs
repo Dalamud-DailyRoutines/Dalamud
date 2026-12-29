@@ -70,7 +70,8 @@ internal class LocalPlugin : IAsyncDisposable
         this.manifest     = manifest;
 
         if (this.manifest.AssemblyVersion == null)
-            Log.Warning("插件 {InternalName} 的清单缺少 AssemblyVersion，版本将显示为 {Version}: {ManifestPath}", this.manifest.InternalName, UnknownVersion, this.manifestFile.FullName);
+            Log.Warning
+                ("插件 {InternalName} 的清单缺少 AssemblyVersion，版本将显示为 {Version}: {ManifestPath}", this.manifest.InternalName, UnknownVersion, this.manifestFile.FullName);
 
         this.state = PluginState.Unloaded;
 
@@ -195,10 +196,10 @@ internal class LocalPlugin : IAsyncDisposable
     private bool IsAsyncPlugin => this.pluginType?.IsAssignableTo(typeof(IAsyncDalamudPlugin)) == true;
 
     /// <summary>
-    /// Gets a value indicating whether this plugin belongs to any custom collection.
+    /// Gets a value indicating whether this plugin belongs to any custom folder.
     /// </summary>
     public bool IsInAnyProfile =>
-        Service<ProfileManager>.Get().IsInAnyCustomProfile(this.EffectiveWorkingPluginId);
+        Service<ProfileManager>.Get().IsInAnyCustomFolder(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取一个值，表示此插件是否被任何配置文件希望激活。
@@ -660,6 +661,7 @@ internal class LocalPlugin : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(newUrl);
         var previousUrl = this.manifest.InstalledFromUrl;
         this.manifest.InstalledFromUrl = newUrl;
+
         try
         {
             this.SaveManifest("repo-url-migration");

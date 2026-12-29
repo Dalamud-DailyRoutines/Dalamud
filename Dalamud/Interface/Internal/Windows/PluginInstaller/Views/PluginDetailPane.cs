@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
@@ -419,8 +420,9 @@ internal sealed class PluginDetailPane
         if (!string.IsNullOrEmpty(row.InternalName) && InstallerWidgets.KeyValue("内部名", row.InternalName, "点击复制"))
             InstallerClipboard.Copy(row.InternalName, "内部名");
 
-        if (detail.MemberPresetNames.Count > 0)
-            InstallerWidgets.KeyValue("所属合集", string.Join("、", detail.MemberPresetNames));
+        var memberFolders = detail.Folders.Where(f => f.IsInFolder).Select(f => f.FolderName).ToArray();
+        if (memberFolders.Length > 0)
+            InstallerWidgets.KeyValue("所属文件夹", string.Join("、", memberFolders));
 
         if (detail.Tags is { Count: > 0 })
             InstallerWidgets.KeyValue("分类", string.Join("、", detail.Tags));

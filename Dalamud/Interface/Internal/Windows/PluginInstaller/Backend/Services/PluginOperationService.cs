@@ -656,12 +656,13 @@ internal sealed class PluginOperationService
     }
 
     /// <summary>
-    /// 按仓库批量启用或禁用已安装插件。
+    /// 按统一分组（来源仓库、自定义文件夹或未分类）批量启用或禁用已安装插件。
     /// </summary>
-    /// <param name="repoURL">仓库地址或开发版固定键。</param>
+    /// <param name="kind">分组类型。</param>
+    /// <param name="key">分组键（仓库地址或文件夹 GUID）。</param>
     /// <param name="enabled">目标启用状态。</param>
     /// <returns>命令提交结果。</returns>
-    public CommandResult SubmitBatchSetEnabledByRepo(string repoURL, bool enabled)
+    public CommandResult SubmitBatchSetEnabledByGroup(PluginListGroupKind kind, string key, bool enabled)
     {
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
@@ -672,20 +673,18 @@ internal sealed class PluginOperationService
             return CommandResult.Fail("安全模式下无法更改插件状态。");
 
         if (prof.IsBusy)
-            return CommandResult.Fail("合集正在应用中，请稍候。");
+            return CommandResult.Fail("方案正在切换中，请稍候。");
 
         var targets = this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                List<LocalPlugin> matched = [];
+                var               candidates = ResolvePluginsInGroup(currentCatalog, prof, kind, key);
+                List<LocalPlugin> matched    = [];
 
-                foreach (var plugin in currentCatalog.Installed)
+                foreach (var plugin in candidates)
                 {
-                    if (!PluginOperationRunner.MatchesRepoKey(plugin, repoURL))
-                        continue;
-
                     var caps = PluginCapabilities.ForInstalled(currentCatalog, plugin, pm, prof, this.runtime.Configuration);
                     if (enabled ?
                             caps.CanEnable :
@@ -701,8 +700,8 @@ internal sealed class PluginOperationService
             return CommandResult.Fail
             (
                 enabled ?
-                    "该来源没有可启用的插件。" :
-                    "该来源没有可禁用的插件。"
+                    "该分组没有可启用的插件。" :
+                    "该分组没有可禁用的插件。"
             );
 
         var batchID = Guid.NewGuid();
@@ -717,11 +716,11 @@ internal sealed class PluginOperationService
                 {
                     var lockKey   = PluginOperationRunner.GetLockKey(plugin);
                     var pluginKey = PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId);
-                    var kind = enabled ?
-                                   PluginOperationKind.Enable :
-                                   PluginOperationKind.Disable;
+                    var opKind = enabled ?
+                                     PluginOperationKind.Enable :
+                                     PluginOperationKind.Disable;
 
-                    if (!pm.OperationTracker.TryBegin(lockKey, pluginKey, plugin.Name, kind, batchID, null, out var handle))
+                    if (!pm.OperationTracker.TryBegin(lockKey, pluginKey, plugin.Name, opKind, batchID, null, out var handle))
                     {
                         skipped++;
                         continue;
@@ -779,37 +778,37 @@ internal sealed class PluginOperationService
     }
 
     /// <summary>
-    /// 按仓库批量更新可更新的已安装插件（仅检查目标仓库自身的刷新状态）。
+    /// 按统一分组（来源仓库、自定义文件夹或未分类）批量更新可更新的已安装插件。
     /// </summary>
-    /// <param name="repoURL">仓库地址或开发版固定键。</param>
+    /// <param name="kind">分组类型。</param>
+    /// <param name="key">分组键（仓库地址或文件夹 GUID）。</param>
     /// <returns>命令提交结果。</returns>
-    public CommandResult SubmitBatchUpdateByRepo(string repoURL)
+    public CommandResult SubmitBatchUpdateByGroup(PluginListGroupKind kind, string key)
     {
-        var pm = this.runtime.GetPluginManager();
-        if (pm == null)
+        var pm   = this.runtime.GetPluginManager();
+        var prof = this.runtime.GetProfileManager();
+        if (pm == null || prof == null)
             return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
             return CommandResult.Fail("安全模式下无法更新插件。");
 
-        var isDevRepo = repoURL is PluginCatalog.DEV_PLUGIN_REPO_KEY or SpecialPluginSource.DevPlugin;
-        var prof      = this.runtime.GetProfileManager();
+        var isRepo    = kind == PluginListGroupKind.Repo;
+        var isDevRepo = isRepo && key is PluginCatalog.DEV_PLUGIN_REPO_KEY or SpecialPluginSource.DevPlugin;
 
         var (repoRefreshing, targets) = this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                if (!isDevRepo && currentCatalog.IsRepoRefreshing(repoURL))
+                if (isRepo && !isDevRepo && currentCatalog.IsRepoRefreshing(key))
                     return (true, new List<AvailablePluginUpdate>());
 
-                List<AvailablePluginUpdate> list = [];
+                var                         candidates = ResolvePluginsInGroup(currentCatalog, prof, kind, key);
+                List<AvailablePluginUpdate> list       = [];
 
-                foreach (var plugin in currentCatalog.Installed)
+                foreach (var plugin in candidates)
                 {
-                    if (!PluginOperationRunner.MatchesRepoKey(plugin, repoURL))
-                        continue;
-
                     var caps = PluginCapabilities.ForInstalled(currentCatalog, plugin, pm, prof, this.runtime.Configuration);
                     if (caps.CanUpdate && currentCatalog.UpdatesByPlugin.TryGetValue(plugin, out var update))
                         list.Add(update);
@@ -823,10 +822,50 @@ internal sealed class PluginOperationService
             return CommandResult.Fail("该仓库正在刷新，请稍候。");
 
         if (targets.Count == 0)
-            return CommandResult.Fail("该来源没有可更新的插件。");
+            return CommandResult.Fail("该分组没有可更新的插件。");
 
         this.RunBatchUpdate(pm, targets, false);
         return CommandResult.Ok();
+    }
+
+    private static List<LocalPlugin> ResolvePluginsInGroup
+    (
+        PluginCatalog       catalog,
+        ProfileManager      prof,
+        PluginListGroupKind kind,
+        string              key
+    )
+    {
+        switch (kind)
+        {
+            case PluginListGroupKind.Repo:
+                return [.. catalog.Installed.Where(p => PluginOperationRunner.MatchesRepoKey(p, key))];
+
+            case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGuid):
+            {
+                var folder = prof.FindFolder(folderGuid);
+                if (folder == null)
+                    return [];
+
+                var (byId, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
+                var matched = new List<LocalPlugin>();
+
+                foreach (var entry in folder.GetEntriesSnapshot())
+                {
+                    var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+                    if (resolved != null && !matched.Contains(resolved))
+                        matched.Add(resolved);
+                }
+
+                return matched;
+            }
+
+            case PluginListGroupKind.Uncategorized:
+                return [.. catalog.Installed.Where(p => !prof.IsInAnyCustomFolder(p.EffectiveWorkingPluginId))];
+
+            default:
+                return [];
+        }
     }
 
     private static async Task<bool> SetPluginEnabledCoreAsync

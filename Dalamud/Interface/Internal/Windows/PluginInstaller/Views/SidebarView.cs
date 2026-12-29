@@ -90,9 +90,7 @@ internal sealed class SidebarView
         (GroupKind.Installed, CategoryKind.DisabledPlugins)     => result.DisabledCount,
         (GroupKind.Installed, CategoryKind.IncompatiblePlugins) => result.IncompatibleCount,
         (GroupKind.Installed, CategoryKind.FavoritePlugins)     => result.FavoriteCount,
-        (GroupKind.Installed, CategoryKind.IsTesting)           => result.TestingCount,
-        (GroupKind.Management, CategoryKind.PluginProfiles)     => result.PresetCount,
-        (GroupKind.DevTools, CategoryKind.DevInstalled)         => result.DevCount,
+        (GroupKind.Installed, CategoryKind.DevInstalled)        => result.DevCount,
         _                                                       => null
     };
 
@@ -108,8 +106,6 @@ internal sealed class SidebarView
         width = MathF.Max(width, this.MeasureLabels(result, LibraryExtraItems));
         width = MathF.Max(width, this.MeasureLabels(result, MyPluginItems));
         width = MathF.Max(width, this.MeasureLabels(result, ManagementItems));
-        if (this.configuration.DevMode == true || result.DevCount > 0)
-            width = MathF.Max(width, this.MeasureLabels(result, DevToolItems));
 
         this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * InstallerTheme.Scale, width + (INSET * 2f * InstallerTheme.Scale)));
         return this.expandedWidth;
@@ -180,15 +176,11 @@ internal sealed class SidebarView
         (_, CategoryKind.EnabledPlugins)        => FontAwesomeIcon.CheckCircle,
         (_, CategoryKind.DisabledPlugins)       => FontAwesomeIcon.Ban,
         (_, CategoryKind.FavoritePlugins)       => FontAwesomeIcon.Star,
-        (_, CategoryKind.IsTesting)             => FontAwesomeIcon.Flask,
-        (_, CategoryKind.AvailableForTesting)   => FontAwesomeIcon.Vial,
         (_, CategoryKind.IncompatiblePlugins)   => FontAwesomeIcon.ExclamationTriangle,
-        (_, CategoryKind.PluginProfiles)        => FontAwesomeIcon.LayerGroup,
         (_, CategoryKind.Repositories)          => FontAwesomeIcon.Database,
         (_, CategoryKind.PluginChangelogs)      => FontAwesomeIcon.History,
         (_, CategoryKind.Settings)              => FontAwesomeIcon.SlidersH,
         (_, CategoryKind.DevInstalled)          => FontAwesomeIcon.Wrench,
-        (_, CategoryKind.IconTester)            => FontAwesomeIcon.Image,
         (_, CategoryKind.Hidden)                => FontAwesomeIcon.EyeSlash,
         _                                       => FontAwesomeIcon.Shapes
     };
@@ -433,9 +425,6 @@ internal sealed class SidebarView
         if (this.collapsedItems.Count > 0)
             selected |= this.DrawMoreMenu(in context, amount);
 
-        if (this.configuration.DevMode == true || context.Result.DevCount > 0)
-            selected |= this.DrawGroup(in context, "开发工具", DevToolItems, amount);
-
         return selected;
     }
 
@@ -486,9 +475,6 @@ internal sealed class SidebarView
                 required += itemHeight;
         }
 
-        if (this.configuration.DevMode == true || context.Result.DevCount > 0)
-            required += this.MeasureGroup(in context, DevToolItems, itemHeight, sectionHeight);
-
         if (required <= available)
             return;
 
@@ -501,18 +487,15 @@ internal sealed class SidebarView
 
             var group = category switch
             {
-                CategoryKind.AvailableForTesting or CategoryKind.Hidden                               => GroupKind.Available,
-                CategoryKind.IconTester or CategoryKind.DevInstalled                                  => GroupKind.DevTools,
-                CategoryKind.PluginChangelogs or CategoryKind.PluginProfiles or CategoryKind.Settings => GroupKind.Management,
-                _                                                                                     => GroupKind.Installed
+                CategoryKind.Hidden                                    => GroupKind.Available,
+                CategoryKind.PluginChangelogs or CategoryKind.Settings => GroupKind.Management,
+                _                                                      => GroupKind.Installed
             };
             if (!this.IsVisible(in context, group, category))
                 continue;
 
             this.collapsedItems.Add((group, category));
             required -= itemHeight;
-            if (category == CategoryKind.DevInstalled)
-                required -= sectionHeight;
         }
     }
 
@@ -619,11 +602,8 @@ internal sealed class SidebarView
 
     private bool IsVisible(in SidebarContext context, GroupKind group, CategoryKind category) => category switch
     {
-        CategoryKind.AvailableForTesting => this.configuration.DoPluginTest,
         CategoryKind.Hidden              => context.Result.HasHiddenPlugins,
-        CategoryKind.IsTesting           => this.configuration.DoPluginTest,
         CategoryKind.IncompatiblePlugins => GetCount(context.Result, group, category) > 0,
-        CategoryKind.IconTester          => this.configuration.DevMode                == true,
         CategoryKind.DevInstalled        => this.configuration.DevMode == true || context.Result.DevCount > 0,
         _                                => !string.IsNullOrEmpty(this.GetTitle(group, category))
     };
@@ -725,7 +705,6 @@ internal sealed class SidebarView
 
     private static readonly (GroupKind Group, CategoryKind Category)[] LibraryExtraItems =
     [
-        (GroupKind.Available, CategoryKind.AvailableForTesting),
         (GroupKind.Available, CategoryKind.Hidden)
     ];
 
@@ -736,37 +715,26 @@ internal sealed class SidebarView
         (GroupKind.Installed, CategoryKind.EnabledPlugins),
         (GroupKind.Installed, CategoryKind.DisabledPlugins),
         (GroupKind.Installed, CategoryKind.FavoritePlugins),
-        (GroupKind.Installed, CategoryKind.IsTesting),
+        (GroupKind.Installed, CategoryKind.DevInstalled),
         (GroupKind.Installed, CategoryKind.IncompatiblePlugins)
     ];
 
     private static readonly (GroupKind Group, CategoryKind Category)[] ManagementItems =
     [
-        (GroupKind.Management, CategoryKind.PluginProfiles),
         (GroupKind.Management, CategoryKind.Repositories),
         (GroupKind.Management, CategoryKind.PluginChangelogs),
         (GroupKind.Management, CategoryKind.Settings)
     ];
 
-    private static readonly (GroupKind Group, CategoryKind Category)[] DevToolItems =
-    [
-        (GroupKind.DevTools, CategoryKind.DevInstalled),
-        (GroupKind.DevTools, CategoryKind.IconTester)
-    ];
-
     // 高度不足时依次收入“更多”的条目；带提醒的页面（可更新、不兼容、仓库）始终留在外面
     private static readonly CategoryKind[] CollapseOrder =
     [
-        CategoryKind.IconTester,
-        CategoryKind.DevInstalled,
         CategoryKind.Hidden,
-        CategoryKind.AvailableForTesting,
+        CategoryKind.DevInstalled,
         CategoryKind.DisabledPlugins,
         CategoryKind.EnabledPlugins,
-        CategoryKind.IsTesting,
         CategoryKind.PluginChangelogs,
         CategoryKind.FavoritePlugins,
-        CategoryKind.PluginProfiles,
         CategoryKind.Settings
     ];
 

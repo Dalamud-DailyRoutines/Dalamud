@@ -3,7 +3,6 @@ using System.Linq;
 using Dalamud.Configuration.Internal;
 using Dalamud.Console;
 using Dalamud.Game.Command;
-using Dalamud.Game.Player;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
 using Dalamud.Plugin.Internal;
@@ -33,38 +32,26 @@ internal sealed class PluginCatalogQuery
     private bool          detailDirty = true;
 
     /// <summary>
-    ///     构建插件在各个自定义合集中的归属状态列表。
+    ///     构建插件在各个自定义文件夹中的归属状态列表。
     /// </summary>
-    /// <param name="prof">合集管理器。</param>
+    /// <param name="prof">方案与文件夹管理器。</param>
     /// <param name="workingPluginId">插件工作 ID。</param>
-    /// <param name="internalName">插件内部名称（用于在工作 ID 过期或为空时按内部名匹配）。</param>
-    /// <param name="installedLookups">已安装插件查找表（与 <paramref name="internalName" /> 配合使用精确解析）。</param>
-    /// <returns>合集归属列表。</returns>
-    public static IReadOnlyList<PluginProfileMembership> BuildProfileMemberships
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="installedIds">当前已安装插件工作 ID 集合。</param>
+    /// <returns>文件夹归属列表。</returns>
+    public static IReadOnlyList<PluginFolderMembership> BuildFolderMemberships
     (
-        ProfileManager                                                                             prof,
-        Guid                                                                                       workingPluginId,
-        string                                                                                     internalName,
-        (Dictionary<Guid, LocalPlugin> ById, Dictionary<string, List<LocalPlugin>> ByInternalName) installedLookups
+        ProfileManager      prof,
+        Guid                workingPluginId,
+        string              internalName,
+        IReadOnlySet<Guid>? installedIds
     )
     {
-        var contentId = Service<PlayerState>.GetNullable()?.ContentId ?? 0;
-        var list      = new List<PluginProfileMembership>();
+        var folders = prof.Folders;
+        var list    = new List<PluginFolderMembership>(folders.Count);
 
-        foreach (var profile in prof.Profiles)
-        {
-            list.Add
-            (
-                new PluginProfileMembership
-                (
-                    profile.Guid,
-                    profile.Name,
-                    profile.EnableForCharacters,
-                    profile.CheckWantsActiveFromGameState(contentId),
-                    IsPluginInProfile(profile, workingPluginId, internalName, installedLookups)
-                )
-            );
-        }
+        foreach (var folder in folders)
+            list.Add(new PluginFolderMembership(folder.Guid, folder.Name, folder.ContainsPlugin(workingPluginId, internalName, installedIds)));
 
         return list;
     }
@@ -156,14 +143,14 @@ internal sealed class PluginCatalogQuery
 
         searchEngine.SetQuery(query.SearchText);
 
-        var                       rows       = new List<PluginRow>();
-        IReadOnlyList<RepoGroup>? repoGroups = null;
+        var                             rows   = new List<PluginRow>();
+        IReadOnlyList<PluginListGroup>? groups = null;
 
         switch (query.Group)
         {
             case PluginCategoryManager.GroupKind.Available:
             {
-                var proxies = GatherAvailableProxies(catalog, pm, prof, query, hiddenNames, pinnedNames, seenNames);
+                var proxies = GatherAvailableProxies(catalog, pm, query, hiddenNames, pinnedNames, seenNames);
 
                 foreach (var proxy in proxies)
                 {
@@ -191,25 +178,10 @@ internal sealed class PluginCatalogQuery
 
                 break;
             }
-            case PluginCategoryManager.GroupKind.Installed when query.Category != PluginCategoryManager.CategoryKind.PluginProfiles:
+            case PluginCategoryManager.GroupKind.Installed:
             {
-                var filter  = MapCategoryToInstalledFilter(query.Group, query.Category);
+                var filter  = MapCategoryToInstalledFilter(query.Category);
                 var entries = GatherInstalledEntries(catalog, pm, prof, filter, query, favoriteNames, pinnedNames, seenNames);
-
-                foreach (var (plugin, remote) in entries)
-                {
-                    rows.Add
-                    (
-                        BuildInstalledRow
-                            (catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames)
-                    );
-                }
-
-                break;
-            }
-            case PluginCategoryManager.GroupKind.DevTools when query.Category == PluginCategoryManager.CategoryKind.DevInstalled:
-            {
-                var entries = GatherInstalledEntries(catalog, pm, prof, InstalledPluginListFilter.Dev, query, favoriteNames, pinnedNames, seenNames);
 
                 foreach (var (plugin, remote) in entries)
                 {
@@ -224,8 +196,21 @@ internal sealed class PluginCatalogQuery
             }
         }
 
-        if (query.GroupByRepo && rows.Count > 0)
-            (rows, repoGroups) = GroupRowsByRepo(catalog, rows, pm, prof, config, repoNames);
+        (rows, groups) = query.GroupMode switch
+        {
+            PluginGroupMode.ByRepo when rows.Count > 0 =>
+                GroupRowsByRepo(catalog, rows, pm, prof, config, repoNames),
+            PluginGroupMode.ByFolder when prof != null &&
+                                          (rows.Count > 0 ||
+                                           (query is
+                                            {
+                                                Group: PluginCategoryManager.GroupKind.Installed,
+                                                Category: PluginCategoryManager.CategoryKind.All
+                                            } &&
+                                            string.IsNullOrWhiteSpace(query.SearchText))) =>
+                GroupRowsByFolder(catalog, rows, pm, prof, config, query),
+            _ => (rows, groups)
+        };
 
         var crossViewSearchMatchCount = 0;
 
@@ -241,13 +226,12 @@ internal sealed class PluginCatalogQuery
         }
 
         var counts                  = ComputeCounts(catalog, pm, prof, favoriteNames, hiddenNames, includeDisabledInBatchUpdate);
-        var presetCount             = prof?.Profiles.Count ?? 0;
-        var availableCategoryCounts = ComputeAvailableCategoryCounts(catalog, pm, hiddenNames, query.ShowUnsupported);
+        var availableCategoryCounts = ComputeAvailableCategoryCounts(catalog, pm, hiddenNames, query.ShowUnsupported, query.ShowTesting);
         var result = new PluginListResult
         (
             repos,
             rows,
-            repoGroups,
+            groups,
             counts.HasDevPlugins,
             counts.HasHiddenPlugins,
             pm.SafeMode,
@@ -258,11 +242,9 @@ internal sealed class PluginCatalogQuery
             counts.Disabled,
             counts.Incompatible,
             counts.Favorite,
-            counts.Testing,
             counts.Dev,
             counts.ReadyUpdatable,
             crossViewSearchMatchCount,
-            presetCount,
             availableCategoryCounts
         );
 
@@ -370,7 +352,6 @@ internal sealed class PluginCatalogQuery
         var disabledCount       = 0;
         var incompatibleCount   = 0;
         var favoriteCount       = 0;
-        var testingCount        = 0;
         var devCount            = 0;
 
         foreach (var plugin in catalog.Installed)
@@ -385,9 +366,6 @@ internal sealed class PluginCatalogQuery
                 hasDevPlugins = true;
                 devCount++;
             }
-
-            if (pm.HasTestingOptIn(plugin.Manifest))
-                testingCount++;
 
             if (!plugin.IsDev && catalog.UpdatesByPlugin.TryGetValue(plugin, out var update))
             {
@@ -416,7 +394,6 @@ internal sealed class PluginCatalogQuery
             disabledCount,
             incompatibleCount,
             favoriteCount,
-            testingCount,
             devCount,
             hasDevPlugins,
             hasHiddenPlugins,
@@ -424,7 +401,7 @@ internal sealed class PluginCatalogQuery
         );
     }
 
-    private static (List<PluginRow> Rows, List<RepoGroup> Groups) GroupRowsByRepo
+    private static (List<PluginRow> Rows, List<PluginListGroup> Groups) GroupRowsByRepo
     (
         PluginCatalog        catalog,
         List<PluginRow>      sourceRows,
@@ -476,7 +453,7 @@ internal sealed class PluginCatalogQuery
                       .ToList();
 
         var flattened  = new List<PluginRow>(sourceRows.Count);
-        var repoGroups = new List<RepoGroup>(grouped.Count);
+        var repoGroups = new List<PluginListGroup>(grouped.Count);
 
         foreach (var group in grouped)
         {
@@ -507,10 +484,13 @@ internal sealed class PluginCatalogQuery
 
             repoGroups.Add
             (
-                new RepoGroup
+                new PluginListGroup
                 (
+                    PluginListGroupKind.Repo,
                     group.Key,
                     repoNames.Resolve(group.Key),
+                    null,
+                    group.Key,
                     startIndex,
                     flattened.Count - startIndex,
                     enableable,
@@ -521,6 +501,154 @@ internal sealed class PluginCatalogQuery
         }
 
         return (flattened, repoGroups);
+    }
+
+    private static (List<PluginRow> Rows, List<PluginListGroup> Groups) GroupRowsByFolder
+    (
+        PluginCatalog        catalog,
+        List<PluginRow>      sourceRows,
+        PluginManager        pm,
+        ProfileManager       prof,
+        DalamudConfiguration config,
+        in PluginListQuery   query
+    )
+    {
+        var folders = prof.Folders;
+        var (byId, byName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
+        var flattened        = new List<PluginRow>(sourceRows.Count);
+        var groups           = new List<PluginListGroup>(folders.Count + 1);
+        var assignedRowIndex = new HashSet<int>();
+        var showEmptyFolders = query is
+                               {
+                                   Group: PluginCategoryManager.GroupKind.Installed,
+                                   Category: PluginCategoryManager.CategoryKind.All
+                               } &&
+                               string.IsNullOrWhiteSpace(query.SearchText);
+
+        foreach (var folder in folders)
+        {
+            var folderPluginIds = new HashSet<Guid>();
+            var folderPlugins   = new List<LocalPlugin>();
+            var missingCount    = 0;
+
+            foreach (var entry in folder.GetEntriesSnapshot())
+            {
+                var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+
+                if (resolved != null)
+                {
+                    if (folderPluginIds.Add(resolved.EffectiveWorkingPluginId))
+                        folderPlugins.Add(resolved);
+                }
+                else
+                {
+                    missingCount++;
+                }
+            }
+
+            var startIndex = flattened.Count;
+
+            for (var i = 0; i < sourceRows.Count; i++)
+            {
+                var row = sourceRows[i];
+
+                if (row.WorkingPluginID != Guid.Empty && folderPluginIds.Contains(row.WorkingPluginID))
+                {
+                    flattened.Add(row);
+                    assignedRowIndex.Add(i);
+                }
+            }
+
+            var count = flattened.Count - startIndex;
+            if (count == 0 && !showEmptyFolders)
+                continue;
+
+            var enableable  = 0;
+            var disableable = 0;
+            var updatable   = 0;
+
+            foreach (var plugin in folderPlugins)
+            {
+                var caps = PluginCapabilities.ForInstalled(catalog, plugin, pm, prof, config);
+                if (caps.CanEnable)
+                    enableable++;
+                if (caps.CanDisable)
+                    disableable++;
+                if (caps.CanUpdate)
+                    updatable++;
+            }
+
+            groups.Add
+            (
+                new PluginListGroup
+                (
+                    PluginListGroupKind.Folder,
+                    folder.Guid.ToString("N"),
+                    folder.Name,
+                    folder.Guid,
+                    null,
+                    startIndex,
+                    count,
+                    enableable,
+                    disableable,
+                    updatable,
+                    missingCount
+                )
+            );
+        }
+
+        var uncatStart   = flattened.Count;
+        var uncatPlugins = new List<LocalPlugin>();
+
+        for (var i = 0; i < sourceRows.Count; i++)
+        {
+            if (assignedRowIndex.Contains(i))
+                continue;
+
+            var row = sourceRows[i];
+            flattened.Add(row);
+            if (row.WorkingPluginID != Guid.Empty && byId.TryGetValue(row.WorkingPluginID, out var local))
+                uncatPlugins.Add(local);
+        }
+
+        var uncatCount = flattened.Count - uncatStart;
+
+        if (uncatCount > 0)
+        {
+            var enableable  = 0;
+            var disableable = 0;
+            var updatable   = 0;
+
+            foreach (var plugin in uncatPlugins)
+            {
+                var caps = PluginCapabilities.ForInstalled(catalog, plugin, pm, prof, config);
+                if (caps.CanEnable)
+                    enableable++;
+                if (caps.CanDisable)
+                    disableable++;
+                if (caps.CanUpdate)
+                    updatable++;
+            }
+
+            groups.Add
+            (
+                new PluginListGroup
+                (
+                    PluginListGroupKind.Uncategorized,
+                    "uncategorized",
+                    "未分类",
+                    null,
+                    null,
+                    uncatStart,
+                    uncatCount,
+                    enableable,
+                    disableable,
+                    updatable
+                )
+            );
+        }
+
+        return (flattened, groups);
     }
 
     private static PluginRow BuildInstalledRow
@@ -767,7 +895,8 @@ internal sealed class PluginCatalogQuery
         RemotePluginManifest? remote,
         LocalPlugin?          local,
         bool                  showInstalled,
-        bool                  showUnsupported
+        bool                  showUnsupported,
+        bool                  showTesting
     )
     {
         if (local != null)
@@ -777,11 +906,17 @@ internal sealed class PluginCatalogQuery
 
             if (!showUnsupported && PluginCatalog.IsInstalledPluginUnsupported(local))
                 return true;
+
+            if (!showTesting && local.IsTesting)
+                return true;
         }
 
         if (local == null && remote != null)
         {
             if (!showUnsupported && PluginCapabilities.IsAvailableManifestUnsupported(remote, pm))
+                return true;
+
+            if (!showTesting && ShouldRenderAsTestingExclusive(remote))
                 return true;
         }
 
@@ -817,26 +952,16 @@ internal sealed class PluginCatalogQuery
         };
     }
 
-    private static InstalledPluginListFilter MapCategoryToInstalledFilter
-    (
-        PluginCategoryManager.GroupKind    group,
-        PluginCategoryManager.CategoryKind category
-    )
+    private static InstalledPluginListFilter MapCategoryToInstalledFilter(PluginCategoryManager.CategoryKind category) => category switch
     {
-        if (group == PluginCategoryManager.GroupKind.DevTools)
-            return InstalledPluginListFilter.Dev;
-
-        return category switch
-        {
-            PluginCategoryManager.CategoryKind.IsTesting           => InstalledPluginListFilter.Testing,
-            PluginCategoryManager.CategoryKind.UpdateablePlugins   => InstalledPluginListFilter.Updateable,
-            PluginCategoryManager.CategoryKind.EnabledPlugins      => InstalledPluginListFilter.Enabled,
-            PluginCategoryManager.CategoryKind.DisabledPlugins     => InstalledPluginListFilter.Disabled,
-            PluginCategoryManager.CategoryKind.IncompatiblePlugins => InstalledPluginListFilter.Incompatible,
-            PluginCategoryManager.CategoryKind.FavoritePlugins     => InstalledPluginListFilter.Favorite,
-            _                                                      => InstalledPluginListFilter.None
-        };
-    }
+        PluginCategoryManager.CategoryKind.UpdateablePlugins   => InstalledPluginListFilter.Updateable,
+        PluginCategoryManager.CategoryKind.DevInstalled        => InstalledPluginListFilter.Dev,
+        PluginCategoryManager.CategoryKind.EnabledPlugins      => InstalledPluginListFilter.Enabled,
+        PluginCategoryManager.CategoryKind.DisabledPlugins     => InstalledPluginListFilter.Disabled,
+        PluginCategoryManager.CategoryKind.IncompatiblePlugins => InstalledPluginListFilter.Incompatible,
+        PluginCategoryManager.CategoryKind.FavoritePlugins     => InstalledPluginListFilter.Favorite,
+        _                                                      => InstalledPluginListFilter.None
+    };
 
     private static List<RemotePluginManifest> SortAvailableManifests
     (
@@ -851,7 +976,6 @@ internal sealed class PluginCatalogQuery
         switch (sortKind)
         {
             case PluginSortKind.Alphabetical:
-            case PluginSortKind.ProfileOrNot:
                 list.Sort((p1, p2) => StringComparer.CurrentCulture.Compare(p1.Name, p2.Name));
                 break;
             case PluginSortKind.DownloadCount:
@@ -875,7 +999,6 @@ internal sealed class PluginCatalogQuery
     private static List<LocalPlugin> SortInstalledPlugins
     (
         PluginCatalog   catalog,
-        ProfileManager? prof,
         PluginSortKind  sortKind,
         HashSet<string> pinnedNames,
         HashSet<string> seenNames
@@ -907,28 +1030,18 @@ internal sealed class PluginCatalogQuery
             case PluginSortKind.EnabledDisabled:
                 list.Sort((p1, p2) => (p2.State == PluginState.Loaded).CompareTo(p1.State == PluginState.Loaded));
                 break;
-            case PluginSortKind.ProfileOrNot:
-                if (prof != null)
-                {
-                    list.Sort
-                    ((p1, p2) =>
-                         prof.IsInAnyCustomProfile(p2.EffectiveWorkingPluginId)
-                             .CompareTo(prof.IsInAnyCustomProfile(p1.EffectiveWorkingPluginId))
-                    );
-                }
-
-                break;
         }
 
         return [.. list.OrderByDescending(p => pinnedNames.Contains(p.Manifest.InternalName))];
     }
 
-    private Dictionary<PluginCategoryManager.CategoryKind, int> ComputeAvailableCategoryCounts
+    private static Dictionary<PluginCategoryManager.CategoryKind, int> ComputeAvailableCategoryCounts
     (
         PluginCatalog   catalog,
         PluginManager   pm,
         HashSet<string> hiddenNames,
-        bool            showUnsupported
+        bool            showUnsupported,
+        bool            showTesting
     )
     {
         var consumed         = new HashSet<LocalPlugin>();
@@ -945,7 +1058,7 @@ internal sealed class PluginCatalogQuery
                 !consumed.Add(installed))
                 installed = null;
 
-            if (IsAvailableProxyFiltered(pm, manifest, installed, true, showUnsupported))
+            if (IsAvailableProxyFiltered(pm, manifest, installed, true, showUnsupported, showTesting))
                 continue;
 
             if (hiddenNames.Contains(manifest.InternalName))
@@ -959,7 +1072,7 @@ internal sealed class PluginCatalogQuery
             if (consumed.Contains(plugin) || plugin.Manifest is not PluginManifest pmManifest)
                 continue;
 
-            if (IsAvailableProxyFiltered(pm, null, plugin, true, showUnsupported))
+            if (IsAvailableProxyFiltered(pm, null, plugin, true, showUnsupported, showTesting))
                 continue;
 
             if (hiddenNames.Contains(plugin.InternalName))
@@ -968,38 +1081,17 @@ internal sealed class PluginCatalogQuery
                 visibleNonHidden.Add(pmManifest);
         }
 
-        var counts = new Dictionary<PluginCategoryManager.CategoryKind, int>
+        return new Dictionary<PluginCategoryManager.CategoryKind, int>
         {
             [PluginCategoryManager.CategoryKind.All]    = visibleNonHidden.Count,
             [PluginCategoryManager.CategoryKind.Hidden] = hiddenCount
         };
-
-        foreach (var group in categoryManager.GroupList)
-        {
-            if (group.GroupKind != PluginCategoryManager.GroupKind.Available)
-                continue;
-
-            foreach (var cat in group.Categories)
-            {
-                if (cat is PluginCategoryManager.CategoryKind.All or PluginCategoryManager.CategoryKind.Hidden)
-                    continue;
-
-                counts[cat] = categoryManager
-                              .GetCategoryContent(visibleNonHidden, PluginCategoryManager.GroupKind.Available, cat)
-                              .Count;
-            }
-
-            break;
-        }
-
-        return counts;
     }
 
     private List<(RemotePluginManifest? RemoteManifest, LocalPlugin? LocalPlugin)> GatherAvailableProxies
     (
         PluginCatalog      catalog,
         PluginManager      pm,
-        ProfileManager?    prof,
         in PluginListQuery query,
         HashSet<string>    hiddenNames,
         HashSet<string>    pinnedNames,
@@ -1008,7 +1100,7 @@ internal sealed class PluginCatalogQuery
     {
         var showHidden      = query.Category == PluginCategoryManager.CategoryKind.Hidden;
         var sortedAvailable = SortAvailableManifests(catalog, query.SortKind, pinnedNames, seenNames);
-        var sortedInstalled = SortInstalledPlugins(catalog, prof, query.SortKind, pinnedNames, seenNames);
+        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind, pinnedNames, seenNames);
 
         var filteredAvailable = sortedAvailable.Where(m => !searchEngine.HasActiveSearch || searchEngine.IsMatch(m));
         var consumed          = new HashSet<LocalPlugin>();
@@ -1025,7 +1117,7 @@ internal sealed class PluginCatalogQuery
                 installed = null;
 
             if (hiddenNames.Contains(manifest.InternalName) == showHidden &&
-                !IsAvailableProxyFiltered(pm, manifest, installed, query.ShowInstalled, query.ShowUnsupported))
+                !IsAvailableProxyFiltered(pm, manifest, installed, query.ShowInstalled, query.ShowUnsupported, query.ShowTesting))
                 proxies.Add((manifest, installed));
         }
 
@@ -1048,7 +1140,7 @@ internal sealed class PluginCatalogQuery
             var plugin = unmatchedByManifest[(PluginManifest)manifest];
 
             if (hiddenNames.Contains(plugin.InternalName) == showHidden &&
-                !IsAvailableProxyFiltered(pm, null, plugin, query.ShowInstalled, query.ShowUnsupported))
+                !IsAvailableProxyFiltered(pm, null, plugin, query.ShowInstalled, query.ShowUnsupported, query.ShowTesting))
                 proxies.Add((null, plugin));
         }
 
@@ -1071,7 +1163,7 @@ internal sealed class PluginCatalogQuery
         HashSet<string>           seenNames
     )
     {
-        var sortedInstalled = SortInstalledPlugins(catalog, prof, query.SortKind, pinnedNames, seenNames);
+        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind, pinnedNames, seenNames);
         var entries         = new List<(LocalPlugin Plugin, RemotePluginManifest? Remote)>();
 
         foreach (var plugin in sortedInstalled)
@@ -1084,6 +1176,11 @@ internal sealed class PluginCatalogQuery
                 PluginCatalog.IsInstalledPluginUnsupported(plugin))
                 continue;
 
+            if (filter != InstalledPluginListFilter.Dev &&
+                !query.ShowTesting                      &&
+                (plugin.IsTesting || pm.HasTestingOptIn(plugin.Manifest)))
+                continue;
+
             var isWanted = prof != null ?
                                prof.GetPluginProfileSummary(plugin.EffectiveWorkingPluginId).IsWanted :
                                plugin.IsWantedByAnyProfile;
@@ -1091,7 +1188,6 @@ internal sealed class PluginCatalogQuery
             var matches = filter switch
             {
                 InstalledPluginListFilter.None         => true,
-                InstalledPluginListFilter.Testing      => pm.HasTestingOptIn(plugin.Manifest),
                 InstalledPluginListFilter.Updateable   => catalog.UpdatesByPlugin.ContainsKey(plugin),
                 InstalledPluginListFilter.Dev          => plugin.IsDev,
                 InstalledPluginListFilter.Enabled      => isWanted,
@@ -1160,19 +1256,10 @@ internal sealed class PluginCatalogQuery
                                            remote.AssemblyVersion         != null &&
                                            remote.TestingAssemblyVersion  > remote.AssemblyVersion;
 
-            var profiles = prof != null ?
-                               BuildProfileMemberships
-                               (
-                                   prof,
-                                   plugin.EffectiveWorkingPluginId,
-                                   plugin.Manifest.InternalName,
-                                   ProfileManager.BuildInstalledLookups(catalog.Installed)
-                               ) :
-                               [];
-            var memberPresetNames = profiles
-                                    .Where(p => p.IsPluginEnabledInProfile)
-                                    .Select(p => p.ProfileName)
-                                    .ToArray();
+            var installedIds = catalog.Installed.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
+            var folders = prof != null ?
+                              BuildFolderMemberships(prof, plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIds) :
+                              [];
             var channelLabel = plugin.IsDev       ? "本地插件"
                                : plugin.IsTesting ? "测试版"
                                                     : "正式版";
@@ -1191,14 +1278,12 @@ internal sealed class PluginCatalogQuery
                 ConsoleManagerPluginUtil.GetSanitizedNamespaceName(plugin.InternalName),
                 configFile.Exists,
                 configDir.Exists,
-                plugin.Manifest.SupportsProfiles,
                 testingOptIn,
                 shouldWarnDisableTesting,
                 plugin is LocalDevPlugin { StartOnBoot: true },
                 plugin is LocalDevPlugin { AutomaticReload: true },
                 plugin is LocalDevPlugin { NotifyForErrors: true },
-                memberPresetNames,
-                profiles,
+                folders,
                 plugin.IsLoaded && commands.Count > 0,
                 row.RepoDisplayName,
                 channelLabel,
@@ -1229,13 +1314,11 @@ internal sealed class PluginCatalogQuery
                 null,
                 false,
                 false,
-                available.SupportsProfiles,
                 testingOptIn,
                 false,
                 false,
                 false,
                 false,
-                [],
                 [],
                 false,
                 row.RepoDisplayName,
@@ -1269,32 +1352,6 @@ internal sealed class PluginCatalogQuery
         return result.Count > 0 ?
                    [.. result] :
                    null;
-    }
-
-    private static bool IsPluginInProfile
-    (
-        Profile                                                                                    profile,
-        Guid                                                                                       workingPluginId,
-        string                                                                                     internalName,
-        (Dictionary<Guid, LocalPlugin> ById, Dictionary<string, List<LocalPlugin>> ByInternalName) installedLookups
-    )
-    {
-        if (profile.WantsPlugin(workingPluginId) != null)
-            return true;
-
-        if (string.IsNullOrEmpty(internalName))
-            return false;
-
-        var (byId, byInternalName) = installedLookups;
-
-        foreach (var entry in profile.Plugins)
-        {
-            var resolved = ProfileManager.ResolveInstalledPlugin(entry, byId, byInternalName);
-            if (resolved != null && resolved.EffectiveWorkingPluginId == workingPluginId)
-                return true;
-        }
-
-        return false;
     }
 
     private IReadOnlyList<PluginCommand> GetOrBuildCommands(LocalPlugin plugin)

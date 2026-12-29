@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Plugin.Internal;
 
@@ -12,7 +13,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// <param name="Category">当前分类。</param>
 /// <param name="SearchText">搜索文本。</param>
 /// <param name="HasActiveFilters">是否启用了筛选。</param>
-/// <param name="GroupByRepo">是否按仓库分组。</param>
+/// <param name="GroupMode">列表分组模式。</param>
 /// <param name="SelectedPluginKey">当前选中的插件键。</param>
 /// <param name="OperationsByPluginKey">按插件键索引的操作快照。</param>
 /// <param name="BusyLockKeys">有进行中操作的锁键集合。</param>
@@ -26,7 +27,7 @@ internal readonly record struct PluginListContext
     PluginCategoryManager.CategoryKind                   Category,
     string                                               SearchText,
     bool                                                 HasActiveFilters,
-    bool                                                 GroupByRepo,
+    PluginGroupMode                                      GroupMode,
     string?                                              SelectedPluginKey,
     IReadOnlyDictionary<string, PluginOperationSnapshot> OperationsByPluginKey,
     IReadOnlySet<string>                                 BusyLockKeys,

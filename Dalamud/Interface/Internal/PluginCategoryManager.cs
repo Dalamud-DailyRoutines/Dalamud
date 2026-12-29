@@ -1,135 +1,105 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Plugin.Internal.Types;
-using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal;
 
 /// <summary>
-/// Manage category filters for PluginInstallerWindow.
+/// 插件安装器侧栏分组与页面定义。
 /// </summary>
-internal class PluginCategoryManager
+internal sealed class PluginCategoryManager
 {
     /// <summary>
-    /// Type of category group.
+    /// 侧栏主分组类型。
     /// </summary>
     public enum GroupKind
     {
         /// <summary>
-        /// UI group: dev mode only.
-        /// </summary>
-        DevTools,
-
-        /// <summary>
-        /// UI group: installed plugins.
+        /// 我的插件。
         /// </summary>
         Installed,
 
         /// <summary>
-        /// UI group: plugins that can be installed.
+        /// 插件库。
         /// </summary>
         Available,
 
         /// <summary>
-        /// UI group: management pages (presets, repositories, changelogs).
+        /// 管理页面。
         /// </summary>
         Management
     }
 
     /// <summary>
-    /// Type of category.
+    /// 侧栏页面类型。
     /// </summary>
     public enum CategoryKind
     {
         /// <summary>
-        /// All plugins.
+        /// 全部插件。
         /// </summary>
         All = 0,
 
         /// <summary>
-        /// Plugins currently being tested.
-        /// </summary>
-        IsTesting = 1,
-
-        /// <summary>
-        /// Plugins available for testing.
-        /// </summary>
-        AvailableForTesting = 2,
-
-        /// <summary>
-        /// Plugins that were hidden.
+        /// 已隐藏的插件。
         /// </summary>
         Hidden = 3,
 
         /// <summary>
-        /// Installed dev plugins.
+        /// 本地开发插件。
         /// </summary>
         DevInstalled = 10,
 
         /// <summary>
-        /// Icon tester.
-        /// </summary>
-        IconTester = 11,
-
-        /// <summary>
-        /// Changelogs for plugins.
+        /// 更新日志。
         /// </summary>
         PluginChangelogs = 13,
 
         /// <summary>
-        /// Change plugin profiles.
-        /// </summary>
-        PluginProfiles = 14,
-
-        /// <summary>
-        /// Updateable plugins.
+        /// 可更新插件。
         /// </summary>
         UpdateablePlugins = 15,
 
         /// <summary>
-        /// Enabled plugins.
+        /// 已启用插件。
         /// </summary>
         EnabledPlugins = 16,
 
         /// <summary>
-        /// Disabled plugins.
+        /// 已禁用插件。
         /// </summary>
         DisabledPlugins = 17,
 
         /// <summary>
-        /// Incompatible plugins.
+        /// 不兼容插件。
         /// </summary>
         IncompatiblePlugins = 18,
 
         /// <summary>
-        /// Favorite plugins.
+        /// 收藏插件。
         /// </summary>
         FavoritePlugins = 19,
 
         /// <summary>
-        /// Plugin repositories management.
+        /// 插件仓库管理。
         /// </summary>
         Repositories = 20,
 
         /// <summary>
-        /// Plugin installer settings.
+        /// 插件设置。
         /// </summary>
         Settings = 21
     }
 
     /// <summary>
-    /// Gets the list of all known categories.
+    /// Gets 所有已知页面定义。
     /// </summary>
     public CategoryInfo[] CategoryList { get; } =
     [
         new(CategoryKind.All, "所有"),
-        new(CategoryKind.IsTesting, "测试版"),
-        new(CategoryKind.AvailableForTesting, "可测试"),
         new(CategoryKind.Hidden, "已隐藏"),
-        new(CategoryKind.DevInstalled, "本地插件"),
-        new(CategoryKind.IconTester, "图像与图标测试"),
-        new(CategoryKind.PluginChangelogs, "插件"),
-        new(CategoryKind.PluginProfiles, "插件合集"),
+        new(CategoryKind.DevInstalled, "本地"),
+        new(CategoryKind.PluginChangelogs, "更新日志"),
         new(CategoryKind.UpdateablePlugins, "可更新"),
         new(CategoryKind.EnabledPlugins, "已启用"),
         new(CategoryKind.DisabledPlugins, "已禁用"),
@@ -140,50 +110,45 @@ internal class PluginCategoryManager
     ];
 
     /// <summary>
-    /// Gets the list of all known UI groups.
+    /// Gets 所有已知侧栏分组定义。
     /// </summary>
     public GroupInfo[] GroupList { get; } =
     [
-        new(GroupKind.DevTools, "开发工具", CategoryKind.DevInstalled, CategoryKind.IconTester),
         new
         (
             GroupKind.Installed,
-            "已安装",
+            "我的插件",
             CategoryKind.All,
             CategoryKind.UpdateablePlugins,
             CategoryKind.EnabledPlugins,
             CategoryKind.DisabledPlugins,
             CategoryKind.FavoritePlugins,
-            CategoryKind.IncompatiblePlugins,
-            CategoryKind.IsTesting
+            CategoryKind.DevInstalled,
+            CategoryKind.IncompatiblePlugins
         ),
         new
         (
             GroupKind.Available,
             "插件库",
             CategoryKind.All,
-            CategoryKind.AvailableForTesting,
             CategoryKind.Hidden
         ),
         new
         (
             GroupKind.Management,
             "管理",
-            CategoryKind.PluginProfiles,
             CategoryKind.Repositories,
             CategoryKind.PluginChangelogs,
             CategoryKind.Settings
         )
-
-        // order important, used for drawing
     ];
 
     /// <summary>
-    /// Checks whether the specified group and category pair is valid without mutating selection state.
+    /// 检查指定的分组与页面组合是否有效。
     /// </summary>
-    /// <param name="groupKind">Group kind to check.</param>
-    /// <param name="categoryKind">Category kind to check.</param>
-    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
+    /// <param name="groupKind">分组类型。</param>
+    /// <param name="categoryKind">页面类型。</param>
+    /// <returns>是否有效。</returns>
     public bool IsSelectionValid(GroupKind groupKind, CategoryKind categoryKind)
     {
         var groupIdx = Array.FindIndex(this.GroupList, x => x.GroupKind == groupKind);
@@ -191,10 +156,10 @@ internal class PluginCategoryManager
     }
 
     /// <summary>
-    /// Gets the default category for the specified group without mutating selection state.
+    /// 获取指定分组的默认页面。
     /// </summary>
-    /// <param name="groupKind">Group kind to inspect.</param>
-    /// <returns>The default category, or <see cref="CategoryKind.All"/> if not found.</returns>
+    /// <param name="groupKind">分组类型。</param>
+    /// <returns>默认页面类型。</returns>
     public CategoryKind GetDefaultCategory(GroupKind groupKind)
     {
         var groupIdx = Array.FindIndex(this.GroupList, x => x.GroupKind == groupKind);
@@ -204,12 +169,12 @@ internal class PluginCategoryManager
     }
 
     /// <summary>
-    /// Filters plugins for the specified group and category without mutating selection state or dirty flags.
+    /// 按分组与页面过滤插件清单。
     /// </summary>
-    /// <param name="plugins">Plugins to filter.</param>
-    /// <param name="groupKind">Target group kind.</param>
-    /// <param name="categoryKind">Target category kind.</param>
-    /// <returns>Filtered list of plugins.</returns>
+    /// <param name="plugins">待过滤插件清单。</param>
+    /// <param name="groupKind">目标分组。</param>
+    /// <param name="categoryKind">目标页面。</param>
+    /// <returns>过滤后的插件清单。</returns>
     public List<PluginManifest> GetCategoryContent
     (
         IEnumerable<PluginManifest> plugins,
@@ -218,42 +183,27 @@ internal class PluginCategoryManager
     )
     {
         var result = new List<PluginManifest>();
-
         if (!this.IsSelectionValid(groupKind, categoryKind))
             return result;
 
-        if (groupKind != GroupKind.Available || categoryKind is CategoryKind.All or CategoryKind.Hidden)
-        {
-            result.AddRange(plugins);
-            return result;
-        }
-
-        if (categoryKind == CategoryKind.AvailableForTesting)
-        {
-            foreach (var plugin in plugins)
-            {
-                if (plugin is RemotePluginManifest { IsTestingExclusive: true } or RemotePluginManifest { IsAvailableForTesting: true })
-                    result.Add(plugin);
-            }
-        }
-
+        result.AddRange(plugins);
         return result;
     }
 
     /// <summary>
-    /// Plugin installer category info.
+    /// 页面显示信息。
     /// </summary>
     public readonly struct CategoryInfo
     {
         /// <summary>
-        /// Unique Id number of category.
+        /// 页面类型。
         /// </summary>
         public readonly CategoryKind CategoryKind;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="CategoryInfo"/> struct.
         /// </summary>
-        /// <param name="categoryKind">Kind of the category.</param>
+        /// <param name="categoryKind">页面类型。</param>
         /// <param name="name">显示名称。</param>
         public CategoryInfo(CategoryKind categoryKind, string name)
         {
@@ -262,47 +212,41 @@ internal class PluginCategoryManager
         }
 
         /// <summary>
-        /// Gets the name of category.
+        /// Gets 显示名称。
         /// </summary>
         public string Name { get; }
     }
 
     /// <summary>
-    /// Plugin installer UI group, a container for categories.
+    /// 侧栏分组信息。
     /// </summary>
     public struct GroupInfo
     {
         /// <summary>
-        /// Type of group.
+        /// 分组类型。
         /// </summary>
         public GroupKind GroupKind;
 
         /// <summary>
-        /// List of categories in container.
+        /// 包含的页面列表。
         /// </summary>
         public IReadOnlyList<CategoryKind> Categories;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GroupInfo"/> struct.
         /// </summary>
-        /// <param name="groupKind">Type of group.</param>
+        /// <param name="groupKind">分组类型。</param>
         /// <param name="name">显示名称。</param>
-        /// <param name="categories">List of category Ids to hardcode.</param>
-        public GroupInfo
-        (
-            GroupKind             groupKind,
-            string                name,
-            params CategoryKind[] categories
-        )
+        /// <param name="categories">包含的页面类型。</param>
+        public GroupInfo(GroupKind groupKind, string name, params CategoryKind[] categories)
         {
-            this.GroupKind = groupKind;
-            this.Name      = name;
-
+            this.GroupKind  = groupKind;
+            this.Name       = name;
             this.Categories = [.. categories];
         }
 
         /// <summary>
-        /// Gets the name of UI group.
+        /// Gets 显示名称。
         /// </summary>
         public string Name { get; }
     }

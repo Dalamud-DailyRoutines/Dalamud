@@ -84,9 +84,9 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public string MigratedFromMainRepoUrl { get; private set; } = PluginRepository.DEFAULT_SOIL_REPO_URL;
 
     /// <summary>
-    /// Gets or sets a value indicating whether to group plugins by repository in the installer.
+    /// Gets or sets 插件安装器列表的分组模式。
     /// </summary>
-    public bool UseSoilPluginManager { get; set; } = true;
+    public PluginGroupMode PluginListGroupMode { get; set; } = PluginGroupMode.ByRepo;
 
     /// <summary>
     /// Gets or sets a value indicating whether the sidebar of the plugin installer shows labels instead of icons only.
@@ -406,30 +406,36 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public List<CharacterStyleAssignment> CharacterStyleAssignments { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets a list of saved plugin profiles.
+    /// Gets or sets 当前生效的插件方案 GUID。
     /// </summary>
+    public Guid ActiveProfileId { get; set; } = ProfileManager.DefaultProfileGUID;
+
+    /// <summary>
+    /// Gets or sets 已保存的插件方案列表。
+    /// </summary>
+    public List<PluginProfileModel> PluginProfiles { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets 自定义插件文件夹列表。
+    /// </summary>
+    public List<PluginFolderModel> PluginFolders { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets 角色与插件方案的 1 对 1 绑定列表。
+    /// </summary>
+    public List<CharacterProfileBindingModel> CharacterProfileBindings { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets 旧版合集列表（仅用于首次单向迁移，迁移后置空）。
+    /// </summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public List<ProfileModel>? SavedProfiles { get; set; }
 
     /// <summary>
-    /// Gets or sets the default plugin profile.
+    /// Gets or sets 旧版默认合集（仅用于首次单向迁移，迁移后置空）。
     /// </summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public ProfileModel? DefaultProfile { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether profiles are enabled.
-    /// </summary>
-    public bool ProfilesEnabled { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the activation state of legacy collections was already migrated
-    /// into the plugin state store. The legacy state can only be interpreted once, as it is reset by the migration.
-    /// </summary>
-    public bool LegacyCollectionStateMigrated { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the user has seen the profiles tutorial.
-    /// </summary>
-    public bool ProfilesHasSeenTutorial { get; set; }
 
     /// <summary>
     /// Gets or sets the default UI preset.

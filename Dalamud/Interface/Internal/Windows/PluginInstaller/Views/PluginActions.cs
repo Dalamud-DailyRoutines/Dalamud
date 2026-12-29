@@ -25,6 +25,7 @@ internal sealed class PluginActions
     private readonly ProfilePresetService        profiles;
     private readonly DalamudConfiguration        configuration;
     private readonly InstallerModalsView         modalsView;
+    private readonly ProfileAndFolderModalsView  profileModals;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginActions"/> class.
@@ -34,9 +35,10 @@ internal sealed class PluginActions
     /// <param name="preferences">插件偏好服务。</param>
     /// <param name="autoUpdate">自动更新偏好服务。</param>
     /// <param name="host">宿主交互服务。</param>
-    /// <param name="profiles">合集管理服务。</param>
+    /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="modalsView">弹窗视图。</param>
+    /// <param name="profileModals">方案与文件夹弹窗视图。</param>
     public PluginActions
     (
         PluginOperationService      operations,
@@ -46,7 +48,8 @@ internal sealed class PluginActions
         PluginHostService           host,
         ProfilePresetService        profiles,
         DalamudConfiguration        configuration,
-        InstallerModalsView         modalsView
+        InstallerModalsView         modalsView,
+        ProfileAndFolderModalsView  profileModals
     )
     {
         this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
@@ -57,6 +60,7 @@ internal sealed class PluginActions
         this.profiles      = profiles    ?? throw new ArgumentNullException(nameof(profiles));
         this.configuration = configuration;
         this.modalsView    = modalsView;
+        this.profileModals = profileModals ?? throw new ArgumentNullException(nameof(profileModals));
     }
 
     /// <summary>
@@ -306,8 +310,10 @@ internal sealed class PluginActions
         if (!row.IsDev && row.WorkingPluginID != Guid.Empty)
             this.DrawAutoUpdateMenu(row);
 
-        if (detail is { SupportsProfiles: true } && this.configuration.ProfilesEnabled)
-            this.DrawProfileMenu(detail);
+        this.DrawFolderMenu(row, detail);
+
+        if (this.profiles.GetProfileOverview().Profiles.Count > 1)
+            this.DrawAllProfilesSyncMenu(row, isBusy);
 
         ImGui.Separator();
     }
@@ -392,29 +398,61 @@ internal sealed class PluginActions
             this.autoUpdate.SetPluginPreference(row.WorkingPluginID, AutoUpdatePreference.OptKind.NeverUpdate);
     }
 
-    private void DrawProfileMenu(PluginDetail detail)
+    private void DrawFolderMenu(PluginRow row, PluginDetail? detail)
     {
-        using var menu = ImRaii.Menu("插件合集");
+        using var menu = ImRaii.Menu("文件夹");
         if (!menu)
             return;
 
-        if (detail.Profiles.Count == 0)
+        var memberships = detail?.Folders ?? this.profiles.GetPluginFolderMemberships(row.WorkingPluginID, row.InternalName);
+        var hasAny      = false;
+
+        foreach (var folder in memberships)
         {
-            ImGui.MenuItem("暂无合集", false, false);
+            using var id       = ImRaii.PushId(folder.FolderGUID.ToString("N"));
+            var       inFolder = folder.IsInFolder;
+            hasAny |= inFolder;
+            if (ImGui.Checkbox(folder.FolderName, ref inFolder))
+                this.Report(this.profiles.TogglePluginInFolder(row.PluginKey, folder.FolderGUID, inFolder));
+        }
+
+        if (memberships.Count > 0)
+            ImGui.Separator();
+
+        if (ImGui.MenuItem("新建文件夹……"))
+        {
+            var pluginKey = row.PluginKey;
+            this.profileModals.ShowTextPrompt
+            (
+                "新建文件夹",
+                string.Empty,
+                "创建",
+                name =>
+                {
+                    var created = this.profiles.CreateFolder(name);
+                    if (created.Success)
+                        this.Report(this.profiles.TogglePluginInFolder(pluginKey, created.Value, true));
+                    else if (!string.IsNullOrEmpty(created.ErrorMessage))
+                        this.modalsView.ShowError(created.ErrorMessage);
+                }
+            );
+        }
+
+        if (hasAny && ImGui.MenuItem("从所有文件夹移除"))
+            this.Report(this.profiles.RemovePluginFromAllFolders(row.PluginKey));
+    }
+
+    private void DrawAllProfilesSyncMenu(PluginRow row, bool isBusy)
+    {
+        using var menu = ImRaii.Menu("同步到所有方案");
+        if (!menu)
             return;
-        }
 
-        foreach (var profile in detail.Profiles)
-        {
-            using var id        = ImRaii.PushId(profile.ProfileGUID.ToString("N"));
-            var       inProfile = profile.IsPluginEnabledInProfile;
-            if (ImGui.Checkbox(profile.ProfileName, ref inProfile))
-                this.Report(this.profiles.TogglePluginMembership(detail.Summary.PluginKey, profile.ProfileGUID, inProfile));
-        }
+        if (ImGui.MenuItem("在所有方案中启用", false, !isBusy))
+            this.Report(this.profiles.SetPluginEnabledInAllProfiles(row.PluginKey, true));
 
-        ImGui.Separator();
-        if (ImGui.MenuItem("从所有合集中移除"))
-            this.Report(this.profiles.RemovePluginFromAllProfiles(detail.Summary.PluginKey));
+        if (ImGui.MenuItem("在所有方案中禁用", false, !isBusy))
+            this.Report(this.profiles.SetPluginEnabledInAllProfiles(row.PluginKey, false));
     }
 
     #region 常量

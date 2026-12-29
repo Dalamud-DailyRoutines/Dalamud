@@ -9,7 +9,7 @@ internal sealed record PluginListResult
 (
     IReadOnlyList<RepoStatus>                                     Repos,
     IReadOnlyList<PluginRow>                                      Rows,
-    IReadOnlyList<RepoGroup>?                                     RepoGroups,
+    IReadOnlyList<PluginListGroup>?                               Groups,
     bool                                                          HasDevPlugins,
     bool                                                          HasHiddenPlugins,
     bool                                                          SafeMode,
@@ -20,10 +20,8 @@ internal sealed record PluginListResult
     int                                                           DisabledCount,
     int                                                           IncompatibleCount,
     int                                                           FavoriteCount,
-    int                                                           TestingCount,
     int                                                           DevCount,
     int                                                           ReadyUpdatableCount       = 0,
     int                                                           CrossViewSearchMatchCount = 0,
-    int                                                           PresetCount               = 0,
     IReadOnlyDictionary<PluginCategoryManager.CategoryKind, int>? AvailableCategoryCounts   = null
 );

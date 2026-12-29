@@ -3,12 +3,11 @@ using System.Collections.Generic;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 
 /// <summary>
-/// 合集中未安装的缺失插件。
+/// 分享包或文件夹中尚未安装的缺失插件条目及其可用仓库候选列表。
 /// </summary>
-internal sealed record MissingPresetPlugin
+internal sealed record MissingFolderPlugin
 (
-    Guid                                  WorkingPluginID,
     string                                InternalName,
-    bool                                  TargetEnabled,
+    string?                               PreferredRepoURL,
     IReadOnlyList<MissingPluginCandidate> Candidates
 );

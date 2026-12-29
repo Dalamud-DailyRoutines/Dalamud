@@ -6,7 +6,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 internal enum InstalledPluginListFilter
 {
     None,
-    Testing,
     Updateable,
     Dev,
     Enabled,

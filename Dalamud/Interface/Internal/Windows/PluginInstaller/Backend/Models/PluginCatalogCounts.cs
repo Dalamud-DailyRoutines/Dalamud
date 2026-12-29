@@ -11,7 +11,6 @@ internal readonly record struct PluginCatalogCounts
     int  Disabled,
     int  Incompatible,
     int  Favorite,
-    int  Testing,
     int  Dev,
     bool HasDevPlugins,
     bool HasHiddenPlugins,

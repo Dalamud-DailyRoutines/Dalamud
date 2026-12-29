@@ -1,183 +1,214 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-
-using CheapLoc;
-
 using Dalamud.Game;
 using Dalamud.Game.Command;
 using Dalamud.Game.Gui;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Services;
-using Dalamud.Utility;
-
 using Serilog;
 
 namespace Dalamud.Plugin.Internal.Profiles;
 
 /// <summary>
-/// Service responsible for profile-related chat commands.
+/// 负责插件方案切换、文件夹批处理与单插件启停的聊天指令。
 /// </summary>
 [ServiceManager.EarlyLoadedService]
-internal class PluginManagementCommandHandler : IInternalDisposableService
+internal sealed class PluginManagementCommandHandler : IInternalDisposableService
 {
-#pragma warning disable SA1600
-    public const string CommandEnableProfile = "/xlenablecollection";
-    public const string CommandDisableProfile = "/xldisablecollection";
-    public const string CommandToggleProfile = "/xltogglecollection";
-
-    public const string CommandEnablePlugin = "/xlenableplugin";
-    public const string CommandDisablePlugin = "/xldisableplugin";
-    public const string CommandTogglePlugin = "/xltoggleplugin";
-
-    public const string CommandEnablePluginTemp = "/xlenableplugintemp";
-    public const string CommandDisablePluginTemp = "/xldisableplugintemp";
-    public const string CommandTogglePluginTemp = "/xltoggleplugintemp";
-#pragma warning restore SA1600
-
-    private static readonly string LegacyCommandEnable = CommandEnableProfile.Replace("collection", "profile");
-    private static readonly string LegacyCommandDisable = CommandDisableProfile.Replace("collection", "profile");
-    private static readonly string LegacyCommandToggle = CommandToggleProfile.Replace("collection", "profile");
-
     private readonly CommandManager cmd;
     private readonly ProfileManager profileManager;
-    private readonly PluginManager pluginManager;
-    private readonly ChatGui chat;
-    private readonly Framework framework;
+    private readonly PluginManager  pluginManager;
+    private readonly ChatGui        chat;
+    private readonly Framework      framework;
 
-    private List<(Target Target, PluginCommandOperation Operation)> commandQueue = [];
+    private readonly List<(Target Target, PluginCommandOperation Operation)> commandQueue = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginManagementCommandHandler"/> class.
     /// </summary>
-    /// <param name="cmd">Command handler.</param>
-    /// <param name="profileManager">Profile manager.</param>
-    /// <param name="pluginManager">Plugin manager.</param>
-    /// <param name="chat">Chat handler.</param>
-    /// <param name="framework">Framework.</param>
+    /// <param name="cmd">指令管理器。</param>
+    /// <param name="profileManager">方案与文件夹管理器。</param>
+    /// <param name="pluginManager">插件管理器。</param>
+    /// <param name="chat">聊天栏服务。</param>
+    /// <param name="framework">框架更新服务。</param>
     [ServiceManager.ServiceConstructor]
-    public PluginManagementCommandHandler(
+    public PluginManagementCommandHandler
+    (
         CommandManager cmd,
         ProfileManager profileManager,
-        PluginManager pluginManager,
-        ChatGui chat,
-        Framework framework)
+        PluginManager  pluginManager,
+        ChatGui        chat,
+        Framework      framework
+    )
     {
-        this.cmd = cmd;
+        this.cmd            = cmd;
         this.profileManager = profileManager;
-        this.pluginManager = pluginManager;
-        this.chat = chat;
-        this.framework = framework;
+        this.pluginManager  = pluginManager;
+        this.chat           = chat;
+        this.framework      = framework;
 
-        this.cmd.AddHandler(CommandEnableProfile, new CommandInfo(this.OnEnableProfile)
-        {
-            HelpMessage = Loc.Localize("ProfileCommandsEnableHint", "Enable a collection. Usage: /xlenablecollection \"Collection Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_SWITCH_PROFILE,
+            new CommandInfo(this.OnSwitchProfile)
+            {
+                HelpMessage = "切换插件方案。用法：/xlprofile \"方案名\"（留空切回默认方案）",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandDisableProfile, new CommandInfo(this.OnDisableProfile)
-        {
-            HelpMessage = Loc.Localize("ProfileCommandsDisableHint", "Disable a collection. Usage: /xldisablecollection \"Collection Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_ENABLE_FOLDER,
+            new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Enable))
+            {
+                HelpMessage = "启用指定文件夹中的全部插件。用法：/xlenablefolder \"文件夹名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandToggleProfile, new CommandInfo(this.OnToggleProfile)
-        {
-            HelpMessage = Loc.Localize("ProfileCommandsToggleHint", "Toggle a collection. Usage: /xltogglecollection \"Collection Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_DISABLE_FOLDER,
+            new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Disable))
+            {
+                HelpMessage = "禁用指定文件夹中的全部插件。用法：/xldisablefolder \"文件夹名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(LegacyCommandEnable, new CommandInfo(this.OnEnableProfile)
-        {
-            ShowInHelp = false,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_TOGGLE_FOLDER,
+            new CommandInfo((_, args) => this.OnFolderCommand(args, PluginCommandOperation.Toggle))
+            {
+                HelpMessage = "切换指定文件夹中全部插件的启用状态。用法：/xltogglefolder \"文件夹名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(LegacyCommandDisable, new CommandInfo(this.OnDisableProfile)
-        {
-            ShowInHelp = false,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_ENABLE_PLUGIN,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Enable))
+            {
+                HelpMessage = "启用插件。用法：/xlenableplugin \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(LegacyCommandToggle, new CommandInfo(this.OnToggleProfile)
-        {
-            ShowInHelp = false,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_DISABLE_PLUGIN,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Disable))
+            {
+                HelpMessage = "禁用插件。用法：/xldisableplugin \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandEnablePlugin, new CommandInfo((_, args) => this.OnEnablePlugin(args, false))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsEnableHint", "Enable a plugin. Usage: /xlenableplugin \"Plugin Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_TOGGLE_PLUGIN,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.Toggle))
+            {
+                HelpMessage = "切换插件启用状态。用法：/xltoggleplugin \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandDisablePlugin, new CommandInfo((_, args) => this.OnDisablePlugin(args, false))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsDisableHint", "Disable a plugin. Usage: /xldisableplugin \"Plugin Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_ENABLE_PLUGIN_TEMP,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.EnableEphemeral))
+            {
+                HelpMessage = "临时启用插件（不修改当前方案）。用法：/xlenableplugintemp \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandTogglePlugin, new CommandInfo((_, args) => this.OnTogglePlugin(args, false))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsToggleHint", "Toggle a plugin. Usage: /xltoggleplugin \"Plugin Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_DISABLE_PLUGIN_TEMP,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.DisableEphemeral))
+            {
+                HelpMessage = "临时禁用插件（不修改当前方案）。用法：/xldisableplugintemp \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
-        this.cmd.AddHandler(CommandEnablePluginTemp, new CommandInfo((_, args) => this.OnEnablePlugin(args, true))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsEnableTempHint", "Enable a plugin temporarily. Will reset once the game is restarted or the plugin's state is changed in the installer. Usage: /xlenableplugintemp \"Plugin Name\""),
-            ShowInHelp = true,
-        });
-
-        this.cmd.AddHandler(CommandDisablePluginTemp, new CommandInfo((_, args) => this.OnDisablePlugin(args, true))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsDisableTempHint", "Disable a plugin. Will reset once the game is restarted or the plugin's state is changed in the installer. Usage: /xldisableplugintemp \"Plugin Name\""),
-            ShowInHelp = true,
-        });
-
-        this.cmd.AddHandler(CommandTogglePluginTemp, new CommandInfo((_, args) => this.OnTogglePlugin(args, true))
-        {
-            HelpMessage = Loc.Localize("PluginCommandsToggleTempHint", "Toggle a plugin. Will reset once the game is restarted or the plugin's state is changed in the installer. Usage: /xltoggleplugintemp \"Plugin Name\""),
-            ShowInHelp = true,
-        });
+        this.cmd.AddHandler
+        (
+            COMMAND_TOGGLE_PLUGIN_TEMP,
+            new CommandInfo((_, args) => this.OnPluginCommand(args, PluginCommandOperation.ToggleEphemeral))
+            {
+                HelpMessage = "临时切换插件启用状态（不修改当前方案）。用法：/xltoggleplugintemp \"插件名\"",
+                ShowInHelp  = true
+            }
+        );
 
         this.framework.Update += this.FrameworkOnUpdate;
-    }
-
-    private enum PluginCommandOperation
-    {
-        Enable,
-        EnableEphemeral,
-        Disable,
-        DisableEphemeral,
-        Toggle,
-        ToggleEphemeral,
     }
 
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
-        this.cmd.RemoveHandler(CommandTogglePluginTemp);
-        this.cmd.RemoveHandler(CommandDisablePluginTemp);
-        this.cmd.RemoveHandler(CommandEnablePluginTemp);
-        this.cmd.RemoveHandler(CommandTogglePlugin);
-        this.cmd.RemoveHandler(CommandDisablePlugin);
-        this.cmd.RemoveHandler(CommandEnablePlugin);
-        this.cmd.RemoveHandler(CommandEnableProfile);
-        this.cmd.RemoveHandler(CommandDisableProfile);
-        this.cmd.RemoveHandler(CommandToggleProfile);
-        this.cmd.RemoveHandler(LegacyCommandEnable);
-        this.cmd.RemoveHandler(LegacyCommandDisable);
-        this.cmd.RemoveHandler(LegacyCommandToggle);
+        this.cmd.RemoveHandler(COMMAND_TOGGLE_PLUGIN_TEMP);
+        this.cmd.RemoveHandler(COMMAND_DISABLE_PLUGIN_TEMP);
+        this.cmd.RemoveHandler(COMMAND_ENABLE_PLUGIN_TEMP);
+        this.cmd.RemoveHandler(COMMAND_TOGGLE_PLUGIN);
+        this.cmd.RemoveHandler(COMMAND_DISABLE_PLUGIN);
+        this.cmd.RemoveHandler(COMMAND_ENABLE_PLUGIN);
+        this.cmd.RemoveHandler(COMMAND_TOGGLE_FOLDER);
+        this.cmd.RemoveHandler(COMMAND_DISABLE_FOLDER);
+        this.cmd.RemoveHandler(COMMAND_ENABLE_FOLDER);
+        this.cmd.RemoveHandler(COMMAND_SWITCH_PROFILE);
 
         this.framework.Update -= this.FrameworkOnUpdate;
     }
 
-    private void HandleProfileOperation(string profileName, PluginCommandOperation operation)
+    private void HandleProfileSwitch(Guid targetProfileGuid, string profileName)
     {
-        var profile = this.profileManager.Profiles.FirstOrDefault(
-            x => x.Name == profileName);
-        if (profile == null)
+        this.chat.Print($"正在切换至方案“{profileName}”……");
+
+        Task.Run(() => this.profileManager.SwitchProfileAsync(targetProfileGuid, "Command"))
+            .ContinueWith
+            (t =>
+                {
+                    if (!t.IsCompletedSuccessfully)
+                    {
+                        if (t.Exception != null)
+                            Log.Error(t.Exception, "Could not switch profile through command");
+
+                        this.chat.PrintError("切换方案失败，请检查日志。");
+                        return;
+                    }
+
+                    var result = t.Result;
+
+                    if (result.Failed > 0 || result.Skipped > 0)
+                    {
+                        var message = $"方案“{profileName}”已切换：成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}。";
+                        if (result.Failed > 0)
+                            this.chat.PrintError(message);
+                        else
+                            this.chat.Print(message);
+                    }
+                    else
+                        this.chat.Print($"已切换至方案“{profileName}”。");
+                }
+            );
+    }
+
+    private void HandleFolderOperation(Guid folderGuid, PluginCommandOperation operation)
+    {
+        var folder = this.profileManager.FindFolder(folderGuid);
+        if (folder == null)
             return;
 
         bool enable;
+
         switch (operation)
         {
             case PluginCommandOperation.Enable:
@@ -188,58 +219,54 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 break;
             case PluginCommandOperation.Toggle:
                 var (installedById, installedByInternalName) = ProfileManager.BuildInstalledLookups(this.pluginManager.InstalledPlugins);
-                var enabledDeclared = profile.Plugins
-                                             .Where(e => e.IsEnabled)
-                                             .Select(e => ProfileManager.ResolveInstalledPlugin(e, installedById, installedByInternalName))
-                                             .Where(p => p != null)
-                                             .ToArray();
-                var allLoaded = enabledDeclared.Length > 0 && enabledDeclared.All(p => p!.IsLoaded);
+                var resolved = folder.GetEntriesSnapshot()
+                                     .Select(e => ProfileManager.ResolveInstalledPlugin(e.WorkingPluginId, e.InternalName, installedById, installedByInternalName))
+                                     .Where(p => p != null)
+                                     .ToArray();
+                var allLoaded = resolved.Length > 0 && resolved.All(p => p!.IsLoaded);
                 enable = !allLoaded;
                 break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
+                return;
         }
 
-        this.chat.Print(
-            enable
-                ? Loc.Localize("ProfileCommandsEnabling", "Enabling collection \"{0}\"...").Format(profile.Name)
-                : Loc.Localize("ProfileCommandsDisabling", "Disabling collection \"{0}\"...").Format(profile.Name));
+        this.chat.Print
+        (
+            enable ?
+                $"正在启用文件夹“{folder.Name}”中的插件……" :
+                $"正在禁用文件夹“{folder.Name}”中的插件……"
+        );
 
-        Task.Run(() => enable
-                           ? this.profileManager.ApplyProfileAsync(profile, exclusive: false, "Command")
-                           : this.profileManager.DeactivateProfileAsync(profile, "Command"))
-            .ContinueWith(t =>
-            {
-                if (!t.IsCompletedSuccessfully)
+        Task.Run(() => this.profileManager.SetFolderPluginsEnabledAsync(folder, enable, "Command"))
+            .ContinueWith
+            (t =>
                 {
-                    if (t.Exception != null)
-                        Log.Error(t.Exception, "Could not apply profiles through commands");
+                    if (!t.IsCompletedSuccessfully)
+                    {
+                        if (t.Exception != null)
+                            Log.Error(t.Exception, "Could not apply folder operation through command");
 
-                    this.chat.PrintError(Loc.Localize("ProfileCommandsApplyFailed", "Failed to apply your collections. Please check the console for errors."));
-                    return;
-                }
+                        this.chat.PrintError("批量操作文件夹失败，请检查日志。");
+                        return;
+                    }
 
-                var result = t.Result;
-                if (result.Failed > 0 || result.Skipped > 0)
-                {
-                    var message = (enable
-                            ? Loc.Localize(
-                                "ProfileCommandsApplyPartial",
-                                "Collection enabled: {0} succeeded, {1} skipped, {2} failed.")
-                            : Loc.Localize(
-                                "ProfileCommandsDisablePartial",
-                                "Collection disabled: {0} succeeded, {1} skipped, {2} failed."))
-                        .Format(result.Succeeded, result.Skipped, result.Failed);
-                    if (result.Failed > 0)
-                        this.chat.PrintError(message);
+                    var result = t.Result;
+
+                    if (result.Failed > 0 || result.Skipped > 0)
+                    {
+                        var actionText = enable ?
+                                             "启用" :
+                                             "禁用";
+                        var message = $"文件夹“{folder.Name}”{actionText}完成：成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}。";
+                        if (result.Failed > 0)
+                            this.chat.PrintError(message);
+                        else
+                            this.chat.Print(message);
+                    }
                     else
-                        this.chat.Print(message);
+                        this.chat.Print($"文件夹“{folder.Name}”已{(enable ? "启用" : "禁用")}。");
                 }
-                else
-                {
-                    this.chat.Print(Loc.Localize("ProfileCommandsApplySuccess", "Collections applied."));
-                }
-            });
+            );
     }
 
     private bool HandlePluginOperation(Guid workingPluginId, PluginCommandOperation operation)
@@ -250,22 +277,91 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
 
         switch (plugin.State)
         {
-            // Ignore if the plugin is in a fail state
             case PluginState.LoadError or PluginState.UnloadError:
-                this.chat.Print(Loc.Localize("PluginCommandsFailed", "Plugin \"{0}\" has previously failed to load/unload, not continuing.").Format(plugin.Name));
+                this.chat.Print($"插件“{plugin.Name}”此前加载或卸载失败，未继续执行。");
                 return true;
 
             case PluginState.Loaded when operation == PluginCommandOperation.Enable:
-                this.chat.Print(Loc.Localize("PluginCommandsAlreadyEnabled", "Plugin \"{0}\" is already enabled.").Format(plugin.Name));
-                return true;
-            case PluginState.Unloaded when operation == PluginCommandOperation.Disable:
-                this.chat.Print(Loc.Localize("PluginCommandsAlreadyDisabled", "Plugin \"{0}\" is already disabled.").Format(plugin.Name));
+                this.chat.Print($"插件“{plugin.Name}”已处于启用状态。");
                 return true;
 
-            // Defer if this plugin is busy right now
+            case PluginState.Unloaded when operation == PluginCommandOperation.Disable:
+                this.chat.Print($"插件“{plugin.Name}”已处于禁用状态。");
+                return true;
+
             case PluginState.Loading or PluginState.Unloading:
                 return false;
         }
+
+        switch (operation)
+        {
+            case PluginCommandOperation.Enable:
+            case PluginCommandOperation.EnableEphemeral:
+                this.chat.Print($"正在启用插件“{plugin.Name}”……");
+                Task.Run
+                    (async () =>
+                        {
+                            var previousWant = false;
+
+                            if (operation == PluginCommandOperation.Enable)
+                            {
+                                previousWant = this.profileManager.GetWantStateFast(plugin.EffectiveWorkingPluginId);
+                                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true)
+                                          .ConfigureAwait(false);
+                            }
+
+                            var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, true, PluginLoadReason.Installer).ConfigureAwait(false);
+
+                            if (!applied && operation == PluginCommandOperation.Enable && !previousWant)
+                            {
+                                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false)
+                                          .ConfigureAwait(false);
+                            }
+
+                            return applied;
+                        }
+                    )
+                    .ContinueWith
+                    (t => Continuation
+                     (
+                         t,
+                         $"已启用插件“{plugin.Name}”。",
+                         $"插件“{plugin.Name}”正忙，请稍后重试。",
+                         $"启用插件“{plugin.Name}”失败，请检查日志。"
+                     )
+                    );
+                break;
+
+            case PluginCommandOperation.Disable:
+            case PluginCommandOperation.DisableEphemeral:
+                this.chat.Print($"正在禁用插件“{plugin.Name}”……");
+                Task.Run
+                    (async () =>
+                        {
+                            var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, false, PluginLoadReason.Installer).ConfigureAwait(false);
+
+                            if (applied && operation == PluginCommandOperation.Disable)
+                            {
+                                await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false)
+                                          .ConfigureAwait(false);
+                            }
+
+                            return applied;
+                        }
+                    )
+                    .ContinueWith
+                    (t => Continuation
+                     (
+                         t,
+                         $"已禁用插件“{plugin.Name}”。",
+                         $"插件“{plugin.Name}”正忙，请稍后重试。",
+                         $"禁用插件“{plugin.Name}”失败，请检查日志。"
+                     )
+                    );
+                break;
+        }
+
+        return true;
 
         void Continuation(Task<bool> t, string onSuccess, string onBusy, string onError)
         {
@@ -286,201 +382,124 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
 
             this.chat.Print(onSuccess);
         }
-
-        operation = operation switch
-        {
-            PluginCommandOperation.Toggle => plugin.State == PluginState.Loaded
-                                                 ? PluginCommandOperation.Disable
-                                                 : PluginCommandOperation.Enable,
-            PluginCommandOperation.ToggleEphemeral => plugin.State == PluginState.Loaded
-                                                          ? PluginCommandOperation.DisableEphemeral
-                                                          : PluginCommandOperation.EnableEphemeral,
-            _ => operation,
-        };
-
-        switch (operation)
-        {
-            case PluginCommandOperation.Enable:
-            case PluginCommandOperation.EnableEphemeral:
-                this.chat.Print(Loc.Localize("PluginCommandsEnabling", "Enabling plugin \"{0}\"...").Format(plugin.Name));
-                Task.Run(async () =>
-                    {
-                        var previousWant = false;
-                        if (operation == PluginCommandOperation.Enable)
-                        {
-                            previousWant = this.profileManager.GetWantStateFast(plugin.EffectiveWorkingPluginId);
-                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, apply: false);
-                        }
-
-                        var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, true, PluginLoadReason.Installer);
-                        if (!applied && operation == PluginCommandOperation.Enable && !previousWant)
-                        {
-                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
-                        }
-
-                        return applied;
-                    })
-                    .ContinueWith(t => Continuation(
-                        t,
-                        Loc.Localize("PluginCommandsEnableSuccess", "Plugin \"{0}\" enabled.").Format(plugin.Name),
-                        Loc.Localize("PluginCommandsBusy", "Plugin \"{0}\" is busy with another operation. Please try again later.").Format(plugin.Name),
-                        Loc.Localize("PluginCommandsEnableFailed", "Failed to enable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
-                    .ConfigureAwait(false);
-                break;
-            case PluginCommandOperation.Disable:
-            case PluginCommandOperation.DisableEphemeral:
-                this.chat.Print(Loc.Localize("PluginCommandsDisabling", "Disabling plugin \"{0}\"...").Format(plugin.Name));
-                Task.Run(async () =>
-                    {
-                        var applied = await this.pluginManager.ApplyPluginRunningStateAsync(plugin, false, PluginLoadReason.Installer);
-                        if (applied && operation == PluginCommandOperation.Disable)
-                        {
-                            await this.profileManager.SetPluginEnabledStateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, apply: false);
-                        }
-
-                        return applied;
-                    })
-                    .ContinueWith(t => Continuation(
-                        t,
-                        Loc.Localize("PluginCommandsDisableSuccess", "Plugin \"{0}\" disabled.").Format(plugin.Name),
-                        Loc.Localize("PluginCommandsBusy", "Plugin \"{0}\" is busy with another operation. Please try again later.").Format(plugin.Name),
-                        Loc.Localize("PluginCommandsDisableFailed", "Failed to disable plugin \"{0}\". Please check the console for errors.").Format(plugin.Name)))
-                    .ConfigureAwait(false);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
-        }
-
-        return true;
     }
 
     private void FrameworkOnUpdate(IFramework framework1)
     {
-        if (this.profileManager.IsBusy)
+        if (this.profileManager.IsBusy || this.commandQueue.Count == 0)
+            return;
+
+        var op     = this.commandQueue[0];
+        var remove = true;
+
+        switch (op.Target)
         {
+            case PluginTarget pluginTarget:
+                remove = this.HandlePluginOperation(pluginTarget.WorkingPluginId, op.Operation);
+                break;
+            case ProfileTarget profileTarget:
+                this.HandleProfileSwitch(profileTarget.ProfileGuid, profileTarget.ProfileName);
+                break;
+            case FolderTarget folderTarget:
+                this.HandleFolderOperation(folderTarget.FolderGuid, op.Operation);
+                break;
+        }
+
+        if (remove)
+            this.commandQueue.RemoveAt(0);
+    }
+
+    private void OnSwitchProfile(string command, string arguments)
+    {
+        var name = arguments.Replace("\"", string.Empty).Trim();
+        var target = string.IsNullOrEmpty(name) ?
+                         this.profileManager.FindProfile(ProfileManager.DefaultProfileGUID) :
+                         this.profileManager.Profiles.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (target == null)
+        {
+            this.chat.PrintError($"未找到方案“{name}”。");
             return;
         }
 
-        if (this.commandQueue.Count > 0)
+        this.commandQueue.RemoveAll(x => x.Target is ProfileTarget);
+        this.commandQueue.Add((new ProfileTarget(target.Guid, target.Name), PluginCommandOperation.Switch));
+    }
+
+    private void OnFolderCommand(string arguments, PluginCommandOperation operation)
+    {
+        var name   = arguments.Replace("\"", string.Empty).Trim();
+        var folder = this.profileManager.Folders.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (folder == null)
         {
-            var op = this.commandQueue[0];
-
-            var remove = true;
-            switch (op.Target)
-            {
-                case PluginTarget pluginTarget:
-                    remove = this.HandlePluginOperation(pluginTarget.WorkingPluginId, op.Operation);
-                    break;
-                case ProfileTarget profileTarget:
-                    this.HandleProfileOperation(profileTarget.ProfileName, op.Operation);
-                    break;
-            }
-
-            if (remove)
-            {
-                this.commandQueue.RemoveAt(0);
-            }
+            this.chat.PrintError($"未找到文件夹“{name}”。");
+            return;
         }
+
+        var target = new FolderTarget(folder.Guid);
+        this.commandQueue.RemoveAll(x => x.Target == target);
+        this.commandQueue.Add((target, operation));
     }
 
-    private void OnEnableProfile(string command, string arguments)
+    private void OnPluginCommand(string arguments, PluginCommandOperation operation)
     {
-        var name = this.ValidateProfileName(arguments);
-        if (name == null)
-            return;
+        var name = arguments.Replace("\"", string.Empty).Trim();
+        var plugin = this.pluginManager.InstalledPlugins.FirstOrDefault
+            (x => x.InternalName == name || x.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
 
-        var target = new ProfileTarget(name);
-        this.commandQueue = this.commandQueue.Where(x => x.Target != target).ToList();
-        this.commandQueue.Add((target, PluginCommandOperation.Enable));
-    }
-
-    private void OnDisableProfile(string command, string arguments)
-    {
-        var name = this.ValidateProfileName(arguments);
-        if (name == null)
-            return;
-
-        var target = new ProfileTarget(name);
-        this.commandQueue = this.commandQueue.Where(x => x.Target != target).ToList();
-        this.commandQueue.Add((target, PluginCommandOperation.Disable));
-    }
-
-    private void OnToggleProfile(string command, string arguments)
-    {
-        var name = this.ValidateProfileName(arguments);
-        if (name == null)
-            return;
-
-        var target = new ProfileTarget(name);
-        this.commandQueue.Add((target, PluginCommandOperation.Toggle));
-    }
-
-    private void OnEnablePlugin(string arguments, bool ephemeral)
-    {
-        var plugin = this.ValidatePluginName(arguments);
         if (plugin == null)
+        {
+            this.chat.PrintError($"未找到插件“{name}”。");
             return;
+        }
 
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
-        this.commandQueue
-            .RemoveAll(x => x.Target == target);
-        this.commandQueue.Add((target, ephemeral ? PluginCommandOperation.EnableEphemeral : PluginCommandOperation.Enable));
+        this.commandQueue.RemoveAll(x => x.Target == target);
+        this.commandQueue.Add((target, operation));
     }
 
-    private void OnDisablePlugin(string arguments, bool ephemeral)
+    private enum PluginCommandOperation
     {
-        var plugin = this.ValidatePluginName(arguments);
-        if (plugin == null)
-            return;
-
-        var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
-        this.commandQueue
-            .RemoveAll(x => x.Target == target);
-        this.commandQueue.Add((target, ephemeral ? PluginCommandOperation.DisableEphemeral : PluginCommandOperation.Disable));
-    }
-
-    private void OnTogglePlugin(string arguments, bool ephemeral)
-    {
-        var plugin = this.ValidatePluginName(arguments);
-        if (plugin == null)
-            return;
-
-        var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
-        this.commandQueue
-            .RemoveAll(x => x.Target == target);
-        this.commandQueue.Add((target, ephemeral ? PluginCommandOperation.ToggleEphemeral : PluginCommandOperation.Toggle));
-    }
-
-    private string? ValidateProfileName(string arguments)
-    {
-        var name = arguments.Replace("\"", string.Empty);
-        if (this.profileManager.Profiles.All(x => x.Name != name))
-        {
-            this.chat.PrintError(Loc.Localize("ProfileCommandsNotFound", "Collection \"{0}\" not found.").Format(name));
-            return null;
-        }
-
-        return name;
-    }
-
-    private LocalPlugin? ValidatePluginName(string arguments)
-    {
-        var name = arguments.Replace("\"", string.Empty);
-        var targetPlugin =
-            this.pluginManager.InstalledPlugins.FirstOrDefault(x => x.InternalName == name || x.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
-
-        if (targetPlugin == null)
-        {
-            this.chat.PrintError(Loc.Localize("PluginCommandsNotFound", "Plugin \"{0}\" not found.").Format(name));
-            return null;
-        }
-
-        return targetPlugin;
+        Switch,
+        Enable,
+        EnableEphemeral,
+        Disable,
+        DisableEphemeral,
+        Toggle,
+        ToggleEphemeral
     }
 
     private abstract record Target;
 
-    private record PluginTarget(Guid WorkingPluginId) : Target;
+    private sealed record PluginTarget
+    (
+        Guid WorkingPluginId
+    ) : Target;
 
-    private record ProfileTarget(string ProfileName) : Target;
+    private sealed record ProfileTarget
+    (
+        Guid   ProfileGuid,
+        string ProfileName
+    ) : Target;
+
+    private sealed record FolderTarget
+    (
+        Guid FolderGuid
+    ) : Target;
+
+    #region 常量
+
+    public const string COMMAND_SWITCH_PROFILE      = "/xlprofile";
+    public const string COMMAND_ENABLE_FOLDER       = "/xlenablefolder";
+    public const string COMMAND_DISABLE_FOLDER      = "/xldisablefolder";
+    public const string COMMAND_TOGGLE_FOLDER       = "/xltogglefolder";
+    public const string COMMAND_ENABLE_PLUGIN       = "/xlenableplugin";
+    public const string COMMAND_DISABLE_PLUGIN      = "/xldisableplugin";
+    public const string COMMAND_TOGGLE_PLUGIN       = "/xltoggleplugin";
+    public const string COMMAND_ENABLE_PLUGIN_TEMP  = "/xlenableplugintemp";
+    public const string COMMAND_DISABLE_PLUGIN_TEMP = "/xldisableplugintemp";
+    public const string COMMAND_TOGGLE_PLUGIN_TEMP  = "/xltoggleplugintemp";
+
+    #endregion
 }

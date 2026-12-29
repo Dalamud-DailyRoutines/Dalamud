@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Dalamud.Configuration.Internal;
 using Dalamud.Game.Player;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Core;
@@ -9,13 +8,14 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 
 /// <summary>
-/// 插件合集（Profile/Preset）管理服务：概览投影、增删改查、导入导出、应用停用、缺失插件安装与角色绑定。
+/// 插件方案（单选套装）、角色 1 对 1 绑定、自定义文件夹与分享包（DP2）管理服务。
 /// </summary>
 internal sealed class ProfilePresetService : IDisposable
 {
@@ -28,7 +28,7 @@ internal sealed class ProfilePresetService : IDisposable
     /// Initializes a new instance of the <see cref="ProfilePresetService"/> class.
     /// </summary>
     /// <param name="runtime">共享运行时上下文。</param>
-    /// <param name="operations">插件操作服务（用于安装合集缺失插件）。</param>
+    /// <param name="operations">插件操作服务。</param>
     public ProfilePresetService(InstallerRuntimeContext runtime, PluginOperationService operations)
     {
         this.runtime              =  runtime    ?? throw new ArgumentNullException(nameof(runtime));
@@ -37,333 +37,764 @@ internal sealed class ProfilePresetService : IDisposable
     }
 
     /// <summary>
-    /// 当合集或已安装插件状态变化导致合集概览需要刷新时触发。
+    /// 当方案、角色绑定或文件夹数据变更时触发。
     /// </summary>
     public event Action? OverviewChanged;
 
     /// <summary>
-    /// Gets a value indicating whether 合集管理器正在应用合集。
+    /// Gets a value indicating whether 方案管理器正在批量应用插件状态。
     /// </summary>
     public bool IsBusy => this.runtime.ProfilesBusy;
-
-    /// <summary>
-    /// Gets a value indicating whether 全局合集功能总开关已开启。
-    /// </summary>
-    public bool IsEnabled => this.runtime.Configuration.ProfilesEnabled;
 
     /// <inheritdoc/>
     public void Dispose() =>
         this.runtime.StateChanged -= this.OnRuntimeStateChanged;
 
     /// <summary>
-    /// 设置全局合集功能总开关状态。
+    /// 获取当前插件方案与角色绑定概览。
     /// </summary>
-    /// <param name="enabled">是否启用合集功能。</param>
-    public void SetEnabled(bool enabled) =>
-        this.runtime.MutateConfiguration
-        (
-            config =>
-            {
-                if (config.ProfilesEnabled == enabled)
-                    return false;
-
-                config.ProfilesEnabled = enabled;
-                return true;
-            },
-            InstallerStateChangeKind.Profiles
-        );
-
-    /// <summary>
-    /// 获取所有自定义合集及缺失插件候选概览。
-    /// </summary>
-    /// <returns>合集管理概览 DTO。</returns>
-    public PresetOverview GetOverview()
+    /// <returns>方案概览快照。</returns>
+    public ProfileOverview GetProfileOverview()
     {
-        var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
-        if (pm == null || prof == null)
-            return new PresetOverview([], false, 0, null, null);
+        if (prof == null)
+            return new ProfileOverview(ProfileManager.DefaultProfileGUID, PluginProfile.DEFAULT_NAME, [], [], 0, null, null, false);
 
-        return this.runtime.WithCatalog
+        var     player                = Service<PlayerState>.GetNullable();
+        var     currentCID            = ProfileManager.FindApplicableContentIdFromGameState() ?? 0;
+        string? currentCharName       = null;
+        string? currentCharServerName = null;
+
+        if (player is { IsLoaded: true })
+        {
+            if (!string.IsNullOrEmpty(player.CharacterName))
+                currentCharName = player.CharacterName;
+
+            if (player.HomeWorld.IsValid)
+            {
+                var worldName = player.HomeWorld.Value.Name.ToString();
+                if (!string.IsNullOrEmpty(worldName))
+                    currentCharServerName = worldName;
+            }
+        }
+
+        var activeProfile = prof.ActiveProfile;
+        var boundForChar  = prof.GetBoundProfileGuid(currentCID);
+        var profileList   = prof.Profiles;
+        var nameByGuid    = new Dictionary<Guid, string>(profileList.Count);
+        var items         = new List<ProfileItem>(profileList.Count);
+
+        foreach (var profile in profileList)
+        {
+            nameByGuid[profile.Guid] = profile.Name;
+            items.Add
+            (
+                new ProfileItem
+                (
+                    profile.Guid,
+                    profile.Name,
+                    profile.IsDefault,
+                    profile.Guid == activeProfile.Guid,
+                    profile.GetEnabledPluginIds().Count,
+                    boundForChar.HasValue && boundForChar.Value == profile.Guid
+                )
+            );
+        }
+
+        var bindings = new List<CharacterProfileBindingItem>();
+
+        foreach (var binding in prof.CharacterBindings)
+        {
+            bindings.Add
+            (
+                new CharacterProfileBindingItem
+                (
+                    binding.ContentId,
+                    binding.DisplayName,
+                    binding.ServerName,
+                    binding.ProfileGuid,
+                    nameByGuid.GetValueOrDefault(binding.ProfileGuid, PluginProfile.DEFAULT_NAME)
+                )
+            );
+        }
+
+        return new ProfileOverview
         (
-            pm,
-            currentCatalog => BuildOverview(currentCatalog, prof, pm, this.runtime.Configuration)
+            activeProfile.Guid,
+            activeProfile.Name,
+            items,
+            bindings,
+            currentCID,
+            currentCharName,
+            currentCharServerName,
+            prof.IsBusy
         );
     }
 
     /// <summary>
-    /// 获取供合集编辑器使用的已安装插件摘要列表（不影响主列表单槽查询缓存）。
+    /// 获取所有自定义文件夹摘要列表。
     /// </summary>
-    /// <returns>按显示名排序的已安装插件摘要列表。</returns>
-    public IReadOnlyList<PresetInstalledPlugin> GetInstalledPlugins()
+    /// <returns>文件夹摘要列表。</returns>
+    public IReadOnlyList<PluginFolderItem> GetFolders()
     {
-        var pm = this.runtime.GetPluginManager();
-        if (pm == null)
-            return [];
-
+        var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
+        if (pm == null || prof == null)
+            return [];
 
         return this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                var list = new List<PresetInstalledPlugin>(currentCatalog.Installed.Count);
+                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var folders = prof.Folders;
+                var list    = new List<PluginFolderItem>(folders.Count);
 
-                foreach (var plugin in currentCatalog.Installed)
+                foreach (var folder in folders)
                 {
-                    var isWanted = prof?.GetWantStateFast(plugin.EffectiveWorkingPluginId) ?? plugin.IsWantedByAnyProfile;
+                    var installedCount = 0;
+                    var missingCount   = 0;
 
-                    list.Add
-                    (
-                        new PresetInstalledPlugin
-                        (
-                            plugin.EffectiveWorkingPluginId,
-                            plugin.InternalName,
-                            plugin.Manifest.Name,
-                            plugin.Manifest.Author ?? string.Empty,
-                            plugin.EffectiveVersion.ToString(),
-                            plugin.IsLoaded,
-                            isWanted,
-                            plugin.IsDev
-                        )
-                    );
+                    foreach (var entry in folder.GetEntriesSnapshot())
+                    {
+                        if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByName) != null)
+                            installedCount++;
+                        else
+                            missingCount++;
+                    }
+
+                    list.Add(new PluginFolderItem(folder.Guid, folder.Name, installedCount, missingCount));
                 }
 
-                list.Sort((a, b) => StringComparer.CurrentCulture.Compare(a.DisplayName, b.DisplayName));
-                return (IReadOnlyList<PresetInstalledPlugin>)list;
+                return (IReadOnlyList<PluginFolderItem>)list;
             }
         );
     }
 
     /// <summary>
-    /// 导出指定合集的分享码字符串。
+    /// 获取指定插件在所有自定义文件夹中的归属状态（不依赖详情缓存）。
     /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <returns>包含分享码的命令结果。</returns>
-    public CommandResult<string> ExportShareCode(Guid presetGUID)
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <returns>文件夹归属列表。</returns>
+    public IReadOnlyList<PluginFolderMembership> GetPluginFolderMemberships(Guid workingPluginID, string internalName)
     {
+        var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (profile == null)
-            return CommandResult<string>.Fail("未找到指定合集。");
+        if (pm == null || prof == null)
+            return [];
 
-        var shareCode = profile.Model.SerializeForShare();
-        return string.IsNullOrEmpty(shareCode) ?
-                   CommandResult<string>.Fail("无法导出此合集的分享码。") :
-                   CommandResult<string>.Ok(shareCode);
+        return this.runtime.WithCatalog
+        (
+            pm,
+            currentCatalog =>
+            {
+                var installedIds = currentCatalog.Installed.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
+                var folders      = prof.Folders;
+                var list         = new List<PluginFolderMembership>(folders.Count);
+
+                foreach (var folder in folders)
+                    list.Add(new PluginFolderMembership(folder.Guid, folder.Name, folder.ContainsPlugin(workingPluginID, internalName, installedIds)));
+
+                return (IReadOnlyList<PluginFolderMembership>)list;
+            }
+        );
     }
 
     /// <summary>
-    /// 创建一个新的空白合集。
+    /// 切换到指定插件方案。
     /// </summary>
-    /// <param name="name">可选合集名称。</param>
-    /// <returns>包含新建合集 GUID 的命令结果。</returns>
-    public CommandResult<Guid> CreateBlank(string? name = null)
+    /// <param name="profileGUID">目标方案 GUID。</param>
+    /// <returns>命令提交结果。</returns>
+    public CommandResult SwitchProfile(Guid profileGUID)
     {
         var prof = this.runtime.GetProfileManager();
         if (prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
+            return CommandResult.Fail("方案管理器尚未就绪。");
 
-        var created = prof.AddNewProfile(name);
+        var target = prof.FindProfile(profileGUID);
+        if (target == null)
+            return CommandResult.Fail("未找到指定方案。");
+
+        if (target.Guid == prof.ActiveProfileGuid)
+            return CommandResult.Ok();
+
+        this.RunMutation
+        (
+            prof,
+            async manager =>
+            {
+                var result = await manager.SwitchProfileAsync(profileGUID, "SwitchProfileUI").ConfigureAwait(false);
+
+                if (result.Failed > 0 || result.Skipped > 0)
+                {
+                    InstallerRuntimeContext.NotifyUser
+                    (
+                        $"已切换至方案“{target.Name}”（成功{result.Succeeded}，跳过{result.Skipped}，失败{result.Failed}）。",
+                        "切换方案",
+                        NotificationType.Warning
+                    );
+                }
+                else
+                    InstallerRuntimeContext.NotifyUser($"已切换至方案“{target.Name}”。", "切换方案", NotificationType.Success);
+            },
+            "切换方案",
+            "无法切换方案"
+        );
+
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 创建新方案（可选复制指定源方案）。
+    /// </summary>
+    /// <param name="name">方案名称。</param>
+    /// <param name="copyFromProfileGUID">可选源方案 GUID。</param>
+    /// <param name="switchImmediately">创建后是否立即切换至该方案。</param>
+    /// <returns>包含新建方案 GUID 的命令结果。</returns>
+    public CommandResult<Guid> CreateProfile(string? name, Guid? copyFromProfileGUID = null, bool switchImmediately = false)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
+
+        var source = copyFromProfileGUID.HasValue ?
+                         prof.FindProfile(copyFromProfileGUID.Value) :
+                         null;
+        var created = prof.CreateProfile(name, source);
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+
+        if (switchImmediately)
+            this.SwitchProfile(created.Guid);
+
+        return CommandResult<Guid>.Ok(created.Guid);
+    }
+
+    /// <summary>
+    /// 从统一分组（仓库或自定义文件夹）创建一个新方案，将该分组内已安装插件设为启用。
+    /// </summary>
+    /// <param name="kind">分组类型。</param>
+    /// <param name="key">分组键。</param>
+    /// <param name="customName">可选自定义名称。</param>
+    /// <returns>包含新建方案 GUID 的命令结果。</returns>
+    public CommandResult<Guid> CreateProfileFromGroup(PluginListGroupKind kind, string key, string? customName = null)
+    {
+        var pm   = this.runtime.GetPluginManager();
+        var prof = this.runtime.GetProfileManager();
+        if (pm == null || prof == null)
+            return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
+
+        var (groupName, plugins) = this.ResolveGroupPlugins(pm, prof, kind, key);
+        if (plugins.Count == 0)
+            return CommandResult<Guid>.Fail("该分组下没有已安装的插件。");
+
+        var created = prof.CreateProfileFromEnabledPlugins(customName ?? groupName, plugins);
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+        InstallerRuntimeContext.NotifyUser($"已创建方案“{created.Name}”。", "新建方案", NotificationType.Success);
+        return CommandResult<Guid>.Ok(created.Guid);
+    }
+
+    /// <summary>
+    /// 重命名自定义方案。
+    /// </summary>
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <param name="newName">新名称。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult RenameProfile(Guid profileGUID, string newName)
+    {
+        var trimmed = newName?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return CommandResult.Fail("方案名称不能为空。");
+
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null || !prof.RenameProfile(profileGUID, trimmed))
+            return CommandResult.Fail("无法重命名此方案。");
+
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 删除自定义方案。
+    /// </summary>
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <returns>命令提交结果。</returns>
+    public CommandResult DeleteProfile(Guid profileGUID)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult.Fail("方案管理器尚未就绪。");
+
+        if (profileGUID == ProfileManager.DefaultProfileGUID)
+            return CommandResult.Fail("不能删除默认方案。");
+
+        this.RunMutation
+        (
+            prof,
+            async manager => await manager.DeleteProfileAsync(profileGUID).ConfigureAwait(false),
+            "删除方案",
+            "无法删除方案"
+        );
+
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 绑定角色至指定方案。
+    /// </summary>
+    /// <param name="contentID">角色 ContentId。</param>
+    /// <param name="displayName">角色显示名。</param>
+    /// <param name="serverName">服务器名。</param>
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult BindCharacter(ulong contentID, string displayName, string serverName, Guid profileGUID)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult.Fail("方案管理器尚未就绪。");
+
+        if (!prof.BindCharacterToProfile(contentID, displayName, serverName, profileGUID))
+            return CommandResult.Fail("无法绑定角色到此方案。");
+
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 解除角色的方案绑定。
+    /// </summary>
+    /// <param name="contentID">角色 ContentId。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult UnbindCharacter(ulong contentID)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult.Fail("方案管理器尚未就绪。");
+
+        prof.UnbindCharacter(contentID);
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 将指定插件在所有方案中统一启用或禁用。
+    /// </summary>
+    /// <param name="pluginKey">插件键。</param>
+    /// <param name="enabled">目标状态。</param>
+    /// <returns>命令提交结果。</returns>
+    public CommandResult SetPluginEnabledInAllProfiles(string pluginKey, bool enabled)
+    {
+        var prof   = this.runtime.GetProfileManager();
+        var plugin = this.runtime.FindLocalPlugin(pluginKey);
+        if (prof == null || plugin == null)
+            return CommandResult.Fail("未找到指定插件。");
+
+        this.RunMutation
+        (
+            prof,
+            async manager =>
+            {
+                await manager.SetPluginEnabledInAllProfilesAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, enabled)
+                             .ConfigureAwait(false);
+                InstallerRuntimeContext.NotifyUser
+                (
+                    enabled ?
+                        $"已在所有方案中启用“{plugin.Name}”。" :
+                        $"已在所有方案中禁用“{plugin.Name}”。",
+                    "同步插件状态",
+                    NotificationType.Success
+                );
+            },
+            "同步所有方案插件状态",
+            "无法同步插件状态"
+        );
+
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 创建新的空白文件夹。
+    /// </summary>
+    /// <param name="name">文件夹名称。</param>
+    /// <returns>包含新建文件夹 GUID 的命令结果。</returns>
+    public CommandResult<Guid> CreateFolder(string? name = null)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
+
+        var created = prof.CreateFolder(name);
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult<Guid>.Ok(created.Guid);
     }
 
     /// <summary>
-    /// 根据当前期望启用的已安装插件创建合集快照。
+    /// 将当前方案中所有已启用插件保存为一个新文件夹。
     /// </summary>
-    /// <param name="name">可选合集名称。</param>
-    /// <returns>包含新建合集 GUID 的命令结果。</returns>
-    public CommandResult<Guid> CreateFromCurrentlyEnabled(string? name = null)
+    /// <param name="name">可选文件夹名称。</param>
+    /// <returns>包含新建文件夹 GUID 的命令结果。</returns>
+    public CommandResult<Guid> CreateFolderFromActiveProfile(string? name = null)
     {
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
+            return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
 
-        var snapshot = this.runtime.WithCatalog
+        var entries = this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                List<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)> list = [];
+                var list = new List<PluginFolderEntryModel>();
 
                 foreach (var plugin in currentCatalog.Installed)
                 {
-                    if (prof.GetWantStateFast(plugin.EffectiveWorkingPluginId))
-                        list.Add((plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true));
+                    if (!prof.GetWantStateFast(plugin.EffectiveWorkingPluginId))
+                        continue;
+
+                    list.Add
+                    (
+                        new PluginFolderEntryModel
+                        {
+                            WorkingPluginId = plugin.EffectiveWorkingPluginId,
+                            InternalName    = plugin.Manifest.InternalName,
+                            RepoUrl = plugin.IsDev ?
+                                          null :
+                                          plugin.Manifest.InstalledFromUrl
+                        }
+                    );
                 }
 
                 return list;
             }
         );
 
-        var created = prof.CreateProfileFromPlugins(name, snapshot);
+        var created = prof.CreateFolder
+        (
+            string.IsNullOrWhiteSpace(name) ?
+                prof.ActiveProfile.Name :
+                name,
+            entries
+        );
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult<Guid>.Ok(created.Guid);
     }
 
     /// <summary>
-    /// 手动应用指定合集。
+    /// 重命名自定义文件夹。
     /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="exclusive">是否以独占模式应用（禁用合集外的插件）。</param>
-    /// <returns>命令提交结果。</returns>
-    public CommandResult Apply(Guid presetGUID, bool exclusive = false)
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="newName">新名称。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult RenameFolder(Guid folderGUID, string newName)
     {
+        var trimmed = newName?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return CommandResult.Fail("文件夹名称不能为空。");
+
         var prof = this.runtime.GetProfileManager();
-        if (prof == null)
-            return CommandResult.Fail("合集管理器尚未就绪。");
+        if (prof == null || !prof.RenameFolder(folderGUID, trimmed))
+            return CommandResult.Fail("未找到指定文件夹。");
 
-        var profile = FindProfile(prof, presetGUID);
-        if (profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        this.RunProfileMutation
-        (
-            prof,
-            async manager =>
-            {
-                var applyResult = await manager.ApplyProfileAsync(profile, exclusive, "ApplyPreset").ConfigureAwait(false);
-
-                if (applyResult.Failed > 0 || applyResult.Skipped > 0)
-                {
-                    InstallerRuntimeContext.NotifyUser
-                    (
-                        $"部分应用了合集“{profile.Name}”（成功{applyResult.Succeeded}，跳过{applyResult.Skipped}，失败{applyResult.Failed}）。",
-                        "合集部分应用",
-                        NotificationType.Warning
-                    );
-                }
-                else if (applyResult.Succeeded > 0)
-                {
-                    InstallerRuntimeContext.NotifyUser
-                    (
-                        $"应用了合集“{profile.Name}”，变更了{applyResult.Succeeded}个插件。",
-                        "应用合集",
-                        NotificationType.Success
-                    );
-                }
-                else
-                {
-                    InstallerRuntimeContext.NotifyUser
-                    (
-                        $"应用了合集“{profile.Name}”，相关插件均已处于目标状态。",
-                        "应用合集",
-                        NotificationType.Info
-                    );
-                }
-            },
-            "应用合集",
-            "无法应用合集"
-        );
-
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult.Ok();
     }
 
     /// <summary>
-    /// 停用指定合集声明的插件。
+    /// 删除自定义文件夹。
     /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <returns>命令提交结果。</returns>
-    public CommandResult Deactivate(Guid presetGUID)
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult DeleteFolder(Guid folderGUID)
     {
         var prof = this.runtime.GetProfileManager();
-        if (prof == null)
-            return CommandResult.Fail("合集管理器尚未就绪。");
+        if (prof == null || !prof.DeleteFolder(folderGUID))
+            return CommandResult.Fail("未找到指定文件夹。");
 
-        var profile = FindProfile(prof, presetGUID);
-        if (profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        this.RunProfileMutation
-        (
-            prof,
-            async manager =>
-            {
-                var applyResult = await manager.DeactivateProfileAsync(profile, "DeactivatePreset").ConfigureAwait(false);
-
-                if (applyResult.Failed > 0 || applyResult.Skipped > 0)
-                {
-                    InstallerRuntimeContext.NotifyUser
-                    (
-                        $"部分停用了合集“{profile.Name}”（成功{applyResult.Succeeded}，跳过{applyResult.Skipped}，失败{applyResult.Failed}）。",
-                        "合集部分停用",
-                        NotificationType.Warning
-                    );
-                }
-                else
-                {
-                    InstallerRuntimeContext.NotifyUser($"停用了合集“{profile.Name}”。", "停用合集", NotificationType.Info);
-                }
-            },
-            "停用合集",
-            "无法停用合集"
-        );
-
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult.Ok();
     }
 
     /// <summary>
-    /// 为指定合集批量提交缺失插件的安装任务。
+    /// 将插件加入或移出指定自定义文件夹。
     /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="selectedPluginKeyByInternalName">可选的内部名到所选来源插件键映射。</param>
-    /// <returns>命令提交结果。</returns>
-    public CommandResult InstallMissingPlugins
-    (
-        Guid                                 presetGUID,
-        IReadOnlyDictionary<string, string>? selectedPluginKeyByInternalName = null
-    )
+    /// <param name="pluginKey">插件键。</param>
+    /// <param name="folderGUID">目标文件夹 GUID。</param>
+    /// <param name="add">是否加入。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult TogglePluginInFolder(string pluginKey, Guid folderGUID, bool add)
+    {
+        var prof   = this.runtime.GetProfileManager();
+        var plugin = this.runtime.FindLocalPlugin(pluginKey);
+        if (prof == null || plugin == null)
+            return CommandResult.Fail("未找到指定插件。");
+
+        var folder = prof.FindFolder(folderGUID);
+        if (folder == null)
+            return CommandResult.Fail("未找到指定文件夹。");
+
+        var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
+
+        if (add)
+        {
+            folder.AddOrUpdatePlugin
+            (
+                plugin.EffectiveWorkingPluginId,
+                plugin.Manifest.InternalName,
+                plugin.IsDev ?
+                    null :
+                    plugin.Manifest.InstalledFromUrl,
+                installedIDs
+            );
+        }
+        else
+            folder.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIDs);
+
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 将指定插件从所有自定义文件夹中移除。
+    /// </summary>
+    /// <param name="pluginKey">插件键。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult RemovePluginFromAllFolders(string pluginKey)
+    {
+        var prof   = this.runtime.GetProfileManager();
+        var plugin = this.runtime.FindLocalPlugin(pluginKey);
+        if (prof == null || plugin == null)
+            return CommandResult.Fail("未找到指定插件。");
+
+        var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
+        foreach (var folder in prof.Folders)
+            folder.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIDs);
+
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
+    /// 从统一分组（仓库或自定义文件夹）导出 DP2 分享码。
+    /// </summary>
+    /// <param name="kind">分组类型。</param>
+    /// <param name="key">分组键。</param>
+    /// <returns>包含 DP2 分享码的命令结果。</returns>
+    public CommandResult<string> ExportShareCodeFromGroup(PluginListGroupKind kind, string key)
     {
         var pm   = this.runtime.GetPluginManager();
         var prof = this.runtime.GetProfileManager();
         if (pm == null || prof == null)
+            return CommandResult<string>.Fail("管理器尚未就绪。");
+
+        if (kind == PluginListGroupKind.Folder && Guid.TryParse(key, out var folderGuid))
+        {
+            var folder = prof.FindFolder(folderGuid);
+            if (folder == null)
+                return CommandResult<string>.Fail("未找到指定文件夹。");
+
+            var code = this.runtime.WithCatalog
+            (
+                pm,
+                currentCatalog =>
+                {
+                    var (byId, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                    return folder.ExportShareCode(byId, byName);
+                }
+            );
+            return CommandResult<string>.Ok(code);
+        }
+
+        var (groupName, plugins) = this.ResolveGroupPlugins(pm, prof, kind, key);
+        if (plugins.Count == 0)
+            return CommandResult<string>.Fail("该分组下没有可导出的插件。");
+
+        var entries = plugins.Select
+        (p => new PluginShareBundle.BundleEntry
+            {
+                InternalName = p.Manifest.InternalName,
+                RepoUrl = p.IsDev ?
+                              null :
+                              p.Manifest.InstalledFromUrl
+            }
+        );
+
+        return CommandResult<string>.Ok(PluginShareBundle.Serialize(groupName, entries));
+    }
+
+    /// <summary>
+    /// 解析分享码并生成导入预览（含缺失插件候选仓库匹配）。
+    /// </summary>
+    /// <param name="shareCode">DP2 或旧版 DP1 分享码。</param>
+    /// <returns>导入预览；无效时返回失败结果。</returns>
+    public CommandResult<ShareBundleImportPreview> PreviewImportShareCode(string? shareCode)
+    {
+        var pm = this.runtime.GetPluginManager();
+        if (pm == null)
+            return CommandResult<ShareBundleImportPreview>.Fail("插件管理器尚未就绪。");
+
+        var bundle = PluginShareBundle.Deserialize(shareCode);
+        if (bundle == null)
+            return CommandResult<ShareBundleImportPreview>.Fail("分享码无效或不受支持。");
+
+        var preview = this.runtime.WithCatalog
+        (
+            pm,
+            currentCatalog =>
+            {
+                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var availableByName = BuildAvailableByInternalName(currentCatalog);
+                var repoNames       = new RepoDisplayNames(this.runtime.Configuration);
+
+                var installedCount = 0;
+                var missing        = new List<MissingFolderPlugin>();
+
+                foreach (var item in bundle.Plugins)
+                {
+                    if (ProfileManager.ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedById, installedByName) != null)
+                    {
+                        installedCount++;
+                        continue;
+                    }
+
+                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, item.InternalName, item.RepoUrl);
+                    missing.Add(new MissingFolderPlugin(item.InternalName, item.RepoUrl, candidates));
+                }
+
+                return new ShareBundleImportPreview(bundle.Name, bundle.Plugins.Count, installedCount, missing);
+            }
+        );
+
+        return CommandResult<ShareBundleImportPreview>.Ok(preview);
+    }
+
+    /// <summary>
+    /// 确认导入分享码：创建新文件夹，并可选批量提交缺失插件安装任务。
+    /// </summary>
+    /// <param name="shareCode">分享码。</param>
+    /// <param name="customFolderName">可选覆盖文件夹名称。</param>
+    /// <param name="selectedPluginKeyByInternalName">多候选来源时用户选择的来源键映射。</param>
+    /// <param name="installMissing">是否立即提交缺失插件安装。</param>
+    /// <returns>包含新建文件夹 GUID 的命令结果。</returns>
+    public CommandResult<Guid> ConfirmImportShareCode
+    (
+        string                               shareCode,
+        string?                              customFolderName,
+        IReadOnlyDictionary<string, string>? selectedPluginKeyByInternalName,
+        bool                                 installMissing
+    )
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult<Guid>.Fail("管理器尚未就绪。");
+
+        var imported = prof.ImportFolderFromShareCode(shareCode);
+        if (imported == null)
+            return CommandResult<Guid>.Fail("分享码无效或不受支持。");
+
+        if (!string.IsNullOrWhiteSpace(customFolderName))
+            imported.Name = customFolderName.Trim();
+
+        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+
+        if (installMissing)
+            this.InstallFolderMissingPlugins(imported.Guid, selectedPluginKeyByInternalName);
+
+        return CommandResult<Guid>.Ok(imported.Guid);
+    }
+
+    /// <summary>
+    /// 获取指定自定义文件夹中尚未安装的缺失插件列表及其候选源。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <returns>缺失插件列表。</returns>
+    public IReadOnlyList<MissingFolderPlugin> GetFolderMissingPlugins(Guid folderGUID)
+    {
+        var pm   = this.runtime.GetPluginManager();
+        var prof = this.runtime.GetProfileManager();
+        if (pm == null || prof == null)
+            return [];
+
+        var folder = prof.FindFolder(folderGUID);
+        if (folder == null)
+            return [];
+
+        return this.runtime.WithCatalog
+        (
+            pm,
+            currentCatalog =>
+            {
+                var (installedById, installedByName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                var availableByName = BuildAvailableByInternalName(currentCatalog);
+                var repoNames       = new RepoDisplayNames(this.runtime.Configuration);
+                var missing         = new List<MissingFolderPlugin>();
+
+                foreach (var entry in folder.GetEntriesSnapshot())
+                {
+                    if (ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, installedById, installedByName) != null)
+                        continue;
+
+                    var candidates = BuildMissingCandidates(currentCatalog, pm, availableByName, repoNames, entry.InternalName, entry.RepoUrl);
+                    missing.Add(new MissingFolderPlugin(entry.InternalName, entry.RepoUrl, candidates));
+                }
+
+                return (IReadOnlyList<MissingFolderPlugin>)missing;
+            }
+        );
+    }
+
+    /// <summary>
+    /// 为指定文件夹批量提交缺失插件安装任务。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="selectedPluginKeyByInternalName">可选来源选择映射。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult InstallFolderMissingPlugins
+    (
+        Guid                                 folderGUID,
+        IReadOnlyDictionary<string, string>? selectedPluginKeyByInternalName = null
+    )
+    {
+        var pm = this.runtime.GetPluginManager();
+        if (pm == null)
             return CommandResult.Fail("插件管理器尚未就绪。");
 
         if (pm.SafeMode)
             return CommandResult.Fail("安全模式下无法安装插件。");
 
+        var missingPlugins = this.GetFolderMissingPlugins(folderGUID);
+        if (missingPlugins.Count == 0)
+            return CommandResult.Ok();
+
         var selectedLookup = selectedPluginKeyByInternalName != null ?
                                  new Dictionary<string, string>(selectedPluginKeyByInternalName, StringComparer.OrdinalIgnoreCase) :
                                  null;
 
-        var (preset, defaultUseTestingByKey) = this.runtime.WithCatalog
+        var defaultTestingByKey = this.runtime.WithCatalog
         (
             pm,
             currentCatalog =>
             {
-                var foundPreset = BuildOverview(currentCatalog, prof, pm, this.runtime.Configuration)
-                                  .Presets
-                                  .FirstOrDefault(p => p.GUID == presetGUID);
-                var testingMap = new Dictionary<string, bool>(StringComparer.Ordinal);
+                var map = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-                if (foundPreset != null)
+                foreach (var item in missingPlugins)
                 {
-                    foreach (var missing in foundPreset.MissingPlugins)
+                    foreach (var candidate in item.Candidates)
                     {
-                        foreach (var candidate in missing.Candidates)
-                        {
-                            if (currentCatalog.AvailableByKey.TryGetValue(candidate.PluginKey, out var manifest))
-                                testingMap[candidate.PluginKey] = PluginCapabilities.GetDefaultUseTesting(manifest, pm);
-                        }
+                        if (currentCatalog.AvailableByKey.TryGetValue(candidate.PluginKey, out var manifest))
+                            map[candidate.PluginKey] = PluginCapabilities.GetDefaultUseTesting(manifest, pm);
                     }
                 }
 
-                return (foundPreset, testingMap);
+                return map;
             }
         );
-
-        if (preset == null)
-            return CommandResult.Fail("未找到指定合集。");
 
         var submitted = 0;
         var skipped   = 0;
 
-        foreach (var missing in preset.MissingPlugins)
+        foreach (var missing in missingPlugins)
         {
             if (missing.Candidates.Count == 0)
             {
@@ -372,18 +803,12 @@ internal sealed class ProfilePresetService : IDisposable
             }
 
             MissingPluginCandidate? chosen = null;
-
-            if (missing.Candidates.Count == 1)
-            {
-                if (selectedLookup != null && selectedLookup.TryGetValue(missing.InternalName, out var selectedKey))
-                    chosen = missing.Candidates.FirstOrDefault(c => string.Equals(c.PluginKey, selectedKey, StringComparison.Ordinal));
-                else
-                    chosen = missing.Candidates[0];
-            }
-            else if (selectedLookup != null && selectedLookup.TryGetValue(missing.InternalName, out var selectedKey))
-            {
+            if (selectedLookup != null && selectedLookup.TryGetValue(missing.InternalName, out var selectedKey))
                 chosen = missing.Candidates.FirstOrDefault(c => string.Equals(c.PluginKey, selectedKey, StringComparison.Ordinal));
-            }
+            else if (missing.Candidates.Count == 1)
+                chosen = missing.Candidates[0];
+            else if (!string.IsNullOrWhiteSpace(missing.PreferredRepoURL))
+                chosen = missing.Candidates.FirstOrDefault(c => string.Equals(c.RepoURL, missing.PreferredRepoURL, StringComparison.OrdinalIgnoreCase));
 
             if (chosen == null)
             {
@@ -391,9 +816,8 @@ internal sealed class ProfilePresetService : IDisposable
                 continue;
             }
 
-            var useTesting = defaultUseTestingByKey.GetValueOrDefault(chosen.PluginKey);
-            var cmd        = this.operations.SubmitInstall(chosen.RepoURL, missing.InternalName, useTesting);
-            if (cmd.Success)
+            var useTesting = defaultTestingByKey.GetValueOrDefault(chosen.PluginKey);
+            if (this.operations.SubmitInstall(chosen.RepoURL, missing.InternalName, useTesting).Success)
                 submitted++;
             else
                 skipped++;
@@ -415,427 +839,136 @@ internal sealed class ProfilePresetService : IDisposable
         return CommandResult.Ok();
     }
 
-    /// <summary>
-    /// 将插件加入或移出指定自定义合集。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <param name="profileGUID">目标合集 GUID。</param>
-    /// <param name="add">是否加入。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult TogglePluginMembership(string pluginKey, Guid profileGUID, bool add)
-    {
-        var prof   = this.runtime.GetProfileManager();
-        var plugin = this.runtime.FindLocalPlugin(pluginKey);
-        if (prof == null || plugin == null)
-            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪。");
-
-        var targetProfile = FindProfile(prof, profileGUID);
-        if (targetProfile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
-        if (add)
-            targetProfile.AddOrUpdatePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, installedIDs);
-        else
-            targetProfile.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIDs);
-
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 将指定插件从所有自定义合集中移除。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult RemovePluginFromAllProfiles(string pluginKey)
-    {
-        var prof   = this.runtime.GetProfileManager();
-        var plugin = this.runtime.FindLocalPlugin(pluginKey);
-        if (prof == null || plugin == null)
-            return CommandResult.Fail("未找到指定插件或合集管理器尚未就绪。");
-
-        var (installedIDs, _) = this.runtime.GetInstalledIDSetAndName(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName);
-        foreach (var profile in prof.Profiles)
-            profile.RemovePlugin(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, installedIDs);
-
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 设置指定合集的角色登录自动应用开关。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="enabled">是否启用角色登录自动应用。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult SetCharacterAutoApply(Guid presetGUID, bool enabled)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        profile.SetCharacterAutoApply(enabled);
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 设置指定合集内某插件的目标启用状态（若尚未在合集中则自动添加）。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="workingPluginID">插件工作 ID。</param>
-    /// <param name="internalName">插件内部名称。</param>
-    /// <param name="enabled">在合集中的目标启用状态。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult SetPluginState(Guid presetGUID, Guid workingPluginID, string? internalName, bool enabled)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        var (installedIDs, resolvedInternalName) = this.runtime.GetInstalledIDSetAndName(workingPluginID, internalName);
-        profile.AddOrUpdatePlugin(workingPluginID, resolvedInternalName, enabled, installedIDs);
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 从指定合集中移除插件（不触发全局运行态应用）。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="workingPluginID">插件工作 ID。</param>
-    /// <param name="internalName">可选插件内部名称。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult RemovePlugin(Guid presetGUID, Guid workingPluginID, string? internalName = null)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        var (installedIDs, resolvedInternalName) = this.runtime.GetInstalledIDSetAndName(workingPluginID, internalName);
-        profile.RemovePlugin(workingPluginID, resolvedInternalName, installedIDs);
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 删除指定自定义合集。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult Delete(Guid presetGUID)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        prof.DeleteProfile(profile);
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 重命名指定合集。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="newName">新名称。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult Rename(Guid presetGUID, string newName)
-    {
-        var trimmed = newName?.Trim() ?? string.Empty;
-        if (trimmed.Length == 0)
-            return CommandResult.Fail("合集名称不能为空。");
-
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        profile.Name = trimmed;
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 复制指定合集。
-    /// </summary>
-    /// <param name="presetGUID">源合集 GUID。</param>
-    /// <returns>包含新合集 GUID 的命令结果。</returns>
-    public CommandResult<Guid> Clone(Guid presetGUID)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult<Guid>.Fail("未找到指定合集。");
-
-        var cloned = prof.CloneProfile(profile);
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult<Guid>.Ok(cloned.Guid);
-    }
-
-    /// <summary>
-    /// 从序列化字符串导入合集。
-    /// </summary>
-    /// <param name="data">合集导出数据。</param>
-    /// <returns>包含导入合集 GUID 的命令结果。</returns>
-    public CommandResult<Guid> Import(string data)
-    {
-        var prof = this.runtime.GetProfileManager();
-        if (prof == null)
-            return CommandResult<Guid>.Fail("合集管理器尚未就绪。");
-
-        var imported = prof.ImportProfile(data);
-        if (imported == null)
-            return CommandResult<Guid>.Fail("导入数据无效或不受支持。");
-
-        this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-        return CommandResult<Guid>.Ok(imported.Guid);
-    }
-
-    /// <summary>
-    /// 向指定合集的角色限制列表添加角色。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="characterName">角色名。</param>
-    /// <param name="contentID">角色 ContentId。</param>
-    /// <param name="serverName">服务器名。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult AddCharacter(Guid presetGUID, string characterName, ulong contentID, string serverName)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        if (profile.AddEnabledCharacter(characterName, contentID, serverName))
-            this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-
-        return CommandResult.Ok();
-    }
-
-    /// <summary>
-    /// 从指定合集的角色限制列表移除角色。
-    /// </summary>
-    /// <param name="presetGUID">目标合集 GUID。</param>
-    /// <param name="contentID">角色 ContentId。</param>
-    /// <returns>命令执行结果。</returns>
-    public CommandResult RemoveCharacter(Guid presetGUID, ulong contentID)
-    {
-        var prof = this.runtime.GetProfileManager();
-        var profile = prof != null ?
-                          FindProfile(prof, presetGUID) :
-                          null;
-        if (prof == null || profile == null)
-            return CommandResult.Fail("未找到指定合集。");
-
-        if (profile.RemoveEnabledCharacter(contentID))
-            this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
-
-        return CommandResult.Ok();
-    }
-
-    private static PresetOverview BuildOverview
+    private (string GroupName, List<LocalPlugin> Plugins) ResolveGroupPlugins
     (
-        PluginCatalog        catalog,
-        ProfileManager       prof,
-        PluginManager        pm,
-        DalamudConfiguration config
-    )
-    {
-        var     repoNames             = new RepoDisplayNames(config);
-        var     player                = Service<PlayerState>.GetNullable();
-        var     currentCID            = ProfileManager.FindApplicableContentIdFromGameState() ?? 0;
-        string? currentCharName       = null;
-        string? currentCharServerName = null;
-
-        if (player is { IsLoaded: true })
-        {
-            if (!string.IsNullOrEmpty(player.CharacterName))
-                currentCharName = player.CharacterName;
-
-            if (player.HomeWorld.IsValid)
+        PluginManager       pm,
+        ProfileManager      prof,
+        PluginListGroupKind kind,
+        string              key
+    ) =>
+        this.runtime.WithCatalog
+        (
+            pm,
+            currentCatalog =>
             {
-                var worldName = player.HomeWorld.Value.Name.ToString();
-                if (!string.IsNullOrEmpty(worldName))
-                    currentCharServerName = worldName;
+                switch (kind)
+                {
+                    case PluginListGroupKind.Repo:
+                    {
+                        var repoName = new RepoDisplayNames(this.runtime.Configuration).Resolve(key);
+                        var matched = currentCatalog.Installed
+                                                    .Where(p => PluginOperationRunner.MatchesRepoKey(p, key))
+                                                    .ToList();
+                        return (repoName, matched);
+                    }
+
+                    case PluginListGroupKind.Folder when Guid.TryParse(key, out var folderGuid):
+                    {
+                        var folder = prof.FindFolder(folderGuid);
+                        if (folder == null)
+                            return (string.Empty, []);
+
+                        var (byId, byName) = ProfileManager.BuildInstalledLookups(currentCatalog.Installed);
+                        var matched = new List<LocalPlugin>();
+
+                        foreach (var entry in folder.GetEntriesSnapshot())
+                        {
+                            var resolved = ProfileManager.ResolveInstalledPlugin(entry.WorkingPluginId, entry.InternalName, byId, byName);
+                            if (resolved != null && !matched.Contains(resolved))
+                                matched.Add(resolved);
+                        }
+
+                        return (folder.Name, matched);
+                    }
+
+                    case PluginListGroupKind.Uncategorized:
+                    {
+                        var matched = currentCatalog.Installed
+                                                    .Where(p => !prof.IsInAnyCustomFolder(p.EffectiveWorkingPluginId))
+                                                    .ToList();
+                        return ("未分类", matched);
+                    }
+
+                    default:
+                        return (string.Empty, []);
+                }
             }
-        }
+        );
 
-        var (installedByID, installedByInternalName) = ProfileManager.BuildInstalledLookups(catalog.Installed);
-
-        var availableByInternalName = new Dictionary<string, List<RemotePluginManifest>>(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, List<RemotePluginManifest>> BuildAvailableByInternalName(PluginCatalog catalog)
+    {
+        var map = new Dictionary<string, List<RemotePluginManifest>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var manifest in catalog.Available)
         {
-            if (!availableByInternalName.TryGetValue(manifest.InternalName, out var list))
+            if (!map.TryGetValue(manifest.InternalName, out var list))
             {
-                list                                           = [];
-                availableByInternalName[manifest.InternalName] = list;
+                list                       = [];
+                map[manifest.InternalName] = list;
             }
 
             list.Add(manifest);
         }
 
-        var presets = new List<PresetItem>();
+        return map;
+    }
 
-        foreach (var profile in prof.Profiles)
+    private static List<MissingPluginCandidate> BuildMissingCandidates
+    (
+        PluginCatalog                                  catalog,
+        PluginManager                                  pm,
+        Dictionary<string, List<RemotePluginManifest>> availableByName,
+        RepoDisplayNames                               repoNames,
+        string                                         internalName,
+        string?                                        preferredRepoUrl
+    )
+    {
+        var candidates = new List<MissingPluginCandidate>();
+        if (string.IsNullOrEmpty(internalName) || !availableByName.TryGetValue(internalName, out var remotes))
+            return candidates;
+
+        foreach (var m in remotes)
         {
-            var autoApplyForCharacters = profile.EnableForCharacters;
-            var enabledCharacters = profile.GetEnabledCharactersSnapshot()
-                                           .Select
-                                           (c => (c.ContentId, string.IsNullOrWhiteSpace(c.ServerName) ?
-                                                                   c.DisplayName :
-                                                                   $"{c.DisplayName}@{c.ServerName}")
-                                           )
-                                           .ToList();
+            var useTesting = PluginCapabilities.GetDefaultUseTesting(m, pm);
+            var caps       = PluginCapabilities.ForAvailable(catalog, m, pm, useTesting);
+            if (!caps.CanInstall)
+                continue;
 
-            var rawEntries            = profile.Plugins.ToList();
-            var pluginItems           = new List<PresetPluginItem>(rawEntries.Count);
-            var missingItems          = new List<MissingPresetPlugin>();
-            var declaredEnabledCount  = 0;
-            var installedCount        = 0;
-            var installedEnabledCount = 0;
-            var matchingCount         = 0;
-            var matchingRunningCount  = 0;
-            var pendingRunningCount   = 0;
+            var repoURL = m.SourceRepo.PluginMasterUrl;
+            var version = useTesting ?
+                              m.TestingAssemblyVersion ?? m.AssemblyVersion :
+                              m.AssemblyVersion        ?? m.TestingAssemblyVersion;
 
-            foreach (var entry in rawEntries)
-            {
-                if (entry.IsEnabled)
-                    declaredEnabledCount++;
-
-                var local       = ProfileManager.ResolveInstalledPlugin(entry, installedByID, installedByInternalName);
-                var isInstalled = local != null;
-                var isLoaded    = local?.IsLoaded ?? false;
-                var isWanted    = local != null && prof.GetWantStateFast(local.EffectiveWorkingPluginId);
-
-                if (isInstalled)
-                {
-                    installedCount++;
-
-                    if (entry.IsEnabled)
-                    {
-                        installedEnabledCount++;
-
-                        if (isLoaded)
-                        {
-                            matchingRunningCount++;
-                            matchingCount++;
-                        }
-                        else if (isWanted)
-                        {
-                            pendingRunningCount++;
-                        }
-                    }
-                    else if (!isLoaded && !isWanted)
-                    {
-                        matchingCount++;
-                    }
-                }
-
-                List<RemotePluginManifest>? matchingRemotes = null;
-                if (!string.IsNullOrEmpty(entry.InternalName))
-                    availableByInternalName.TryGetValue(entry.InternalName, out matchingRemotes);
-
-                var displayName = local?.Manifest.Name ?? matchingRemotes?.FirstOrDefault()?.Name ?? entry.InternalName;
-
-                pluginItems.Add
-                (
-                    new PresetPluginItem
-                    (
-                        local?.EffectiveWorkingPluginId ?? entry.WorkingPluginId,
-                        entry.InternalName,
-                        displayName,
-                        entry.IsEnabled,
-                        isInstalled,
-                        isLoaded,
-                        isWanted
-                    )
-                );
-
-                if (!isInstalled && entry.IsEnabled)
-                {
-                    var candidates = new List<MissingPluginCandidate>();
-
-                    if (matchingRemotes != null)
-                    {
-                        foreach (var m in matchingRemotes)
-                        {
-                            var useTesting = PluginCapabilities.GetDefaultUseTesting(m, pm);
-                            var caps       = PluginCapabilities.ForAvailable(catalog, m, pm, useTesting);
-                            if (!caps.CanInstall)
-                                continue;
-
-                            var repoURL = m.SourceRepo.PluginMasterUrl;
-                            var version = useTesting ?
-                                              m.TestingAssemblyVersion ?? m.AssemblyVersion :
-                                              m.AssemblyVersion        ?? m.TestingAssemblyVersion;
-                            candidates.Add
-                            (
-                                new MissingPluginCandidate
-                                (
-                                    PluginOperationKeys.GetRemotePluginKey(repoURL, m.InternalName),
-                                    repoURL,
-                                    repoNames.Resolve(repoURL),
-                                    version?.ToString() ?? string.Empty,
-                                    m.Name
-                                )
-                            );
-                        }
-                    }
-
-                    missingItems.Add(new MissingPresetPlugin(entry.WorkingPluginId, entry.InternalName, entry.IsEnabled, candidates));
-                }
-            }
-
-            presets.Add
+            candidates.Add
             (
-                new PresetItem
+                new MissingPluginCandidate
                 (
-                    profile.Guid,
-                    profile.Name,
-                    autoApplyForCharacters,
-                    enabledCharacters,
-                    pluginItems.Count,
-                    declaredEnabledCount,
-                    installedCount,
-                    installedEnabledCount,
-                    matchingCount,
-                    matchingRunningCount,
-                    pendingRunningCount,
-                    missingItems.Count,
-                    pluginItems,
-                    missingItems
+                    PluginOperationKeys.GetRemotePluginKey(repoURL, m.InternalName),
+                    repoURL,
+                    repoNames.Resolve(repoURL),
+                    version?.ToString() ?? string.Empty,
+                    m.Name
                 )
             );
         }
 
-        return new PresetOverview(presets, prof.IsBusy, currentCID, currentCharName, currentCharServerName);
+        // 若分享码中携带了推荐来源仓库，优先排在首位
+        if (!string.IsNullOrWhiteSpace(preferredRepoUrl) && candidates.Count > 1)
+        {
+            candidates.Sort
+            ((a, b) =>
+                {
+                    var aPreferred = string.Equals(a.RepoURL, preferredRepoUrl, StringComparison.OrdinalIgnoreCase);
+                    var bPreferred = string.Equals(b.RepoURL, preferredRepoUrl, StringComparison.OrdinalIgnoreCase);
+                    return bPreferred.CompareTo(aPreferred);
+                }
+            );
+        }
+
+        return candidates;
     }
 
-    private static Profile? FindProfile(ProfileManager prof, Guid profileGUID) =>
-        prof.Profiles.FirstOrDefault(p => p.Guid == profileGUID);
-
-    private void RunProfileMutation
+    private void RunMutation
     (
         ProfileManager             prof,
         Func<ProfileManager, Task> action,

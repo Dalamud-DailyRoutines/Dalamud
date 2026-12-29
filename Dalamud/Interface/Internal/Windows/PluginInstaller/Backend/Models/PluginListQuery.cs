@@ -1,3 +1,5 @@
+using Dalamud.Configuration.Internal;
+
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 
 /// <summary>
@@ -11,5 +13,6 @@ internal readonly record struct PluginListQuery
     PluginSortKind                     SortKind,
     bool                               ShowInstalled,
     bool                               ShowUnsupported,
-    bool                               GroupByRepo
+    bool                               ShowTesting,
+    PluginGroupMode                    GroupMode
 );

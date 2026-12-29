@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
@@ -11,7 +12,6 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
@@ -23,22 +23,20 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal partial class PluginInstallerWindow : Window, IDisposable
 {
-    private static readonly ModuleLog Log = ModuleLog.Create<PluginInstallerWindow>();
-
-    private readonly PluginImageCache       imageCache;
-    private readonly DalamudConfiguration   configuration;
-    private readonly PluginInstallerBackend backend;
-    private readonly InstallerModalsView    modalsView;
-    private readonly PluginActions          pluginActions;
-    private readonly SidebarView            sidebarView;
-    private readonly PluginListView         listView;
-    private readonly PluginDetailPane       detailPane;
-    private readonly OperationBarView       operationBarView;
-    private readonly ProfileManagerWidget   profileManagerWidget;
-    private readonly RepoManagerView        repoManagerView;
-    private readonly PluginSettingsView     settingsView;
-    private readonly FileDialogManager      fileDialogManager = new();
-    private readonly DateTime               timeLoaded;
+    private readonly PluginImageCache           imageCache;
+    private readonly DalamudConfiguration       configuration;
+    private readonly PluginInstallerBackend     backend;
+    private readonly InstallerModalsView        modalsView;
+    private readonly ProfileAndFolderModalsView profileModals;
+    private readonly PluginActions              pluginActions;
+    private readonly SidebarView                sidebarView;
+    private readonly PluginListView             listView;
+    private readonly PluginDetailPane           detailPane;
+    private readonly OperationBarView           operationBarView;
+    private readonly RepoManagerView            repoManagerView;
+    private readonly PluginSettingsView         settingsView;
+    private readonly FileDialogManager          fileDialogManager = new();
+    private readonly DateTime                   timeLoaded;
 
     private readonly Dictionary<string, PluginOperationSnapshot> operationsByPluginKey = new(StringComparer.Ordinal);
     private readonly HashSet<string>                             busyLockKeys          = new(StringComparer.Ordinal);
@@ -59,6 +57,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private PluginSortKind                     sortKind             = PluginSortKind.Alphabetical;
     private bool                               showInstalledPlugins = true;
     private bool                               showUnsupportedPlugins;
+    private bool                               showTestingPlugins = true;
     private string?                            selectedPluginKey;
     private bool                               narrowShowingDetail;
     private bool                               hasInitializedWidth;
@@ -118,7 +117,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         backend.StateChanged      += OnBackendStateChanged;
         backend.OperationsChanged += OnBackendOperationsChanged;
 
-        modalsView = new InstallerModalsView(WindowName, backend.Operations);
+        modalsView    = new InstallerModalsView(WindowName, backend.Operations);
+        profileModals = new ProfileAndFolderModalsView(WindowName, backend.Profiles, modalsView.ShowError);
         pluginActions = new PluginActions
         (
             backend.Operations,
@@ -128,7 +128,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             backend.Host,
             backend.Profiles,
             this.configuration,
-            modalsView
+            modalsView,
+            profileModals
         );
         sidebarView = new SidebarView(backend.Catalog, this.configuration, Navigate);
         listView = new PluginListView
@@ -140,7 +141,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             backend.Profiles,
             this.imageCache,
             this.configuration,
-            pluginActions
+            pluginActions,
+            profileModals
         );
         detailPane = new PluginDetailPane
         (
@@ -152,9 +154,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             this.configuration,
             pluginActions
         );
-        operationBarView     = new OperationBarView(backend.Operations);
-        profileManagerWidget = new ProfileManagerWidget(backend.Profiles, modalsView.ShowError);
-        repoManagerView      = new RepoManagerView(backend.Repos);
+        operationBarView = new OperationBarView(backend.Operations);
+        repoManagerView  = new RepoManagerView(backend.Repos);
         settingsView = new PluginSettingsView
         (
             backend.AutoUpdate,
@@ -180,8 +181,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         disposed                  =  true;
         backend.StateChanged      -= OnBackendStateChanged;
         backend.OperationsChanged -= OnBackendOperationsChanged;
-        DisposeImageTester();
-        profileManagerWidget.Dispose();
         repoManagerView.Dispose();
         modalsView.Dispose();
         backend.Dispose();
@@ -265,7 +264,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             ClearSearch();
 
         backend.Operations.ResetRecentUpdateResults();
-        profileManagerWidget.Reset();
         repoManagerView.Reset();
         settingsView.Reset();
         backend.Changelogs.CheckDalamudUpdateAsync();
@@ -392,7 +390,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             sortKind,
             showInstalledPlugins,
             showUnsupportedPlugins,
-            configuration.UseSoilPluginManager
+            showTestingPlugins,
+            configuration.PluginListGroupMode
         );
         var result = backend.Catalog.QueryPlugins(in query);
 
@@ -409,6 +408,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, InstallerTheme.Popup);
         DrawLayout(result);
         modalsView.Draw();
+        profileModals.Draw();
     }
 
     /// <inheritdoc />
@@ -547,7 +547,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     }
 
     private bool IsInstalledDevPluginsCategory() =>
-        currentGroupKind    == PluginCategoryManager.GroupKind.DevTools &&
+        currentGroupKind    == PluginCategoryManager.GroupKind.Installed &&
         currentCategoryKind == PluginCategoryManager.CategoryKind.DevInstalled;
 
     private bool HasActivePluginFilters()
@@ -556,7 +556,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             return false;
 
         var installedFilterActive = currentGroupKind != PluginCategoryManager.GroupKind.Installed && !showInstalledPlugins;
-        return installedFilterActive || showUnsupportedPlugins;
+        return installedFilterActive || showUnsupportedPlugins || !showTestingPlugins;
     }
 
     private void ResolveSelectionIfDirty()
@@ -580,14 +580,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void EnsureValidCategorySelection()
     {
-        if (currentGroupKind      == PluginCategoryManager.GroupKind.DevTools      &&
-            currentCategoryKind   == PluginCategoryManager.CategoryKind.IconTester &&
-            configuration.DevMode != true)
-        {
-            currentGroupKind    = PluginCategoryManager.GroupKind.Installed;
-            currentCategoryKind = PluginCategoryManager.CategoryKind.All;
-        }
-
         if (!backend.Catalog.IsSelectionValid(currentGroupKind, currentCategoryKind))
             currentCategoryKind = backend.Catalog.GetDefaultCategory(currentGroupKind);
     }
@@ -880,28 +872,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     }
 
     private bool IsPluginListPage() =>
-        currentGroupKind    != PluginCategoryManager.GroupKind.Management &&
-        currentCategoryKind != PluginCategoryManager.CategoryKind.IconTester;
+        currentGroupKind != PluginCategoryManager.GroupKind.Management;
 
     private void DrawPage(PluginListResult result, bool isNarrow)
     {
         switch (currentCategoryKind)
         {
-            case PluginCategoryManager.CategoryKind.IconTester:
-                DrawPageTitle(null);
-
-                using (var scroll = ImRaii.Child("##XlInstallerTesterScroll"u8, new Vector2(-1, -1), false))
-                {
-                    if (scroll)
-                        DrawImageTester();
-                }
-
-                return;
-
-            case PluginCategoryManager.CategoryKind.PluginProfiles:
-                profileManagerWidget.Draw();
-                return;
-
             case PluginCategoryManager.CategoryKind.Repositories:
                 repoManagerView.Draw();
                 return;
@@ -951,7 +927,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             currentCategoryKind,
             searchText,
             HasActivePluginFilters(),
-            configuration.UseSoilPluginManager,
+            configuration.PluginListGroupMode,
             selectedPluginKey,
             operationsByPluginKey,
             busyLockKeys,
@@ -998,9 +974,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 ))
                 backend.Repos.RefreshAllRepos();
 
-            switch (currentGroupKind)
+            switch (currentGroupKind, currentCategoryKind)
             {
-                case PluginCategoryManager.GroupKind.DevTools:
+                case (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DevInstalled):
                 {
                     const string SCAN_LABEL = "扫描本地插件";
                     Place(InstallerWidgets.GetButtonWidth(SCAN_LABEL));
@@ -1010,7 +986,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
                     break;
                 }
-                case PluginCategoryManager.GroupKind.Available when currentCategoryKind == PluginCategoryManager.CategoryKind.Hidden && result.HasHiddenPlugins:
+                case (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.Hidden) when result.HasHiddenPlugins:
                 {
                     const string RESTORE_LABEL = "全部恢复";
                     Place(InstallerWidgets.GetButtonWidth(RESTORE_LABEL));
@@ -1028,6 +1004,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     break;
                 }
             }
+
+            if (currentGroupKind == PluginCategoryManager.GroupKind.Installed && backend.IsReady)
+                DrawProfileSwitcherButton(Place);
         }
 
         var title = sidebarView.GetTitle(currentGroupKind, currentCategoryKind) ?? string.Empty;
@@ -1116,22 +1095,226 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         }
 
         ImGui.SameLine(0f, gap);
-        var grouped = configuration.UseSoilPluginManager;
-
-        if (InstallerWidgets.IconButton
-            (
-                "##group_by_repo",
-                FontAwesomeIcon.LayerGroup,
-                grouped ?
-                    "按仓库分组：开" :
-                    "按仓库分组：关",
-                selected: grouped,
-                filled: true
-            ))
+        const string GROUP_POPUP_ID = "##group_mode_popup";
+        var          groupMode      = configuration.PluginListGroupMode;
+        var          groupActive    = groupMode != PluginGroupMode.None;
+        var groupTooltip = groupMode switch
         {
-            configuration.UseSoilPluginManager = !grouped;
+            PluginGroupMode.ByRepo   => "分组：按仓库",
+            PluginGroupMode.ByFolder => "分组：按文件夹",
+            _                        => "分组：无"
+        };
+        var groupIcon = groupMode == PluginGroupMode.ByFolder ?
+                            FontAwesomeIcon.FolderOpen :
+                            FontAwesomeIcon.LayerGroup;
+
+        if (InstallerWidgets.IconButton("##group_mode", groupIcon, groupTooltip, selected: groupActive, filled: true))
+            ImGui.OpenPopup(GROUP_POPUP_ID);
+
+        var groupPopupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
+        ImGui.SetNextWindowPos(groupPopupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
+
+        using (InstallerWidgets.PushMenuStyle())
+        using (var popup = ImRaii.Popup(GROUP_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (popup)
+                DrawGroupModePopup();
+        }
+    }
+
+    private void DrawGroupModePopup()
+    {
+        var current = configuration.PluginListGroupMode;
+
+        if (ImGui.MenuItem("不分组", current == PluginGroupMode.None) && current != PluginGroupMode.None)
+        {
+            configuration.PluginListGroupMode = PluginGroupMode.None;
             configuration.QueueSave();
             listView.ResetScroll();
+        }
+
+        if (ImGui.MenuItem("按仓库分组", current == PluginGroupMode.ByRepo) && current != PluginGroupMode.ByRepo)
+        {
+            configuration.PluginListGroupMode = PluginGroupMode.ByRepo;
+            configuration.QueueSave();
+            listView.ResetScroll();
+        }
+
+        if (ImGui.MenuItem("按文件夹分组", current == PluginGroupMode.ByFolder) && current != PluginGroupMode.ByFolder)
+        {
+            configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
+            configuration.QueueSave();
+            listView.ResetScroll();
+        }
+
+        ImGui.Separator();
+
+        if (ImGui.MenuItem("新建文件夹……"))
+        {
+            profileModals.ShowTextPrompt
+            (
+                "新建文件夹",
+                string.Empty,
+                "创建",
+                name =>
+                {
+                    var created = backend.Profiles.CreateFolder(name);
+
+                    if (created.Success)
+                    {
+                        configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
+                        configuration.QueueSave();
+                    }
+                    else if (!string.IsNullOrEmpty(created.ErrorMessage))
+                        modalsView.ShowError(created.ErrorMessage);
+                }
+            );
+        }
+
+        if (ImGui.MenuItem("导入分享码……"))
+            profileModals.ShowImportShareCode();
+    }
+
+    private void DrawProfileSwitcherButton(Action<float> place)
+    {
+        const string PROFILE_POPUP_ID = "##profile_switcher_popup";
+        var          overview         = backend.Profiles.GetProfileOverview();
+        var          hasCustom        = overview.Profiles.Count    > 1;
+        var          isNonDefault     = overview.ActiveProfileGUID != Plugin.Internal.Profiles.ProfileManager.DefaultProfileGUID;
+
+        if (!hasCustom)
+        {
+            place(InstallerWidgets.IconButtonSize);
+            if (InstallerWidgets.IconButton("##profile_switcher", FontAwesomeIcon.Suitcase, "插件方案", filled: true))
+                ImGui.OpenPopup(PROFILE_POPUP_ID);
+        }
+        else
+        {
+            var label = overview.ActiveProfileName;
+            var width = InstallerWidgets.GetButtonWidth(label, FontAwesomeIcon.Suitcase);
+            place(width);
+            if (InstallerWidgets.Button
+                (
+                    "##profile_switcher",
+                    label,
+                    isNonDefault ?
+                        ButtonKind.Primary :
+                        ButtonKind.Secondary,
+                    FontAwesomeIcon.Suitcase,
+                    !overview.IsBusy,
+                    "切换插件方案",
+                    width
+                ))
+                ImGui.OpenPopup(PROFILE_POPUP_ID);
+        }
+
+        var scale    = InstallerTheme.Scale;
+        var popupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
+        ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
+
+        using (InstallerWidgets.PushMenuStyle())
+        using (var popup = ImRaii.Popup(PROFILE_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (!popup)
+                return;
+
+            foreach (var profile in overview.Profiles)
+            {
+                using var id = ImRaii.PushId(profile.GUID.ToString("N"));
+                var label = profile.IsBoundToCurrentCharacter ?
+                                $"{profile.Name}  [当前角色]" :
+                                profile.Name;
+                if (ImGui.MenuItem(label, profile.IsActive, !overview.IsBusy))
+                    pluginActions.Report(backend.Profiles.SwitchProfile(profile.GUID));
+            }
+
+            ImGui.Separator();
+
+            if (ImGui.MenuItem("新建空白方案……"))
+            {
+                profileModals.ShowTextPrompt
+                (
+                    "新建方案",
+                    string.Empty,
+                    "创建",
+                    name =>
+                    {
+                        var res = backend.Profiles.CreateProfile(name, null, true);
+                        if (!res.Success && !string.IsNullOrEmpty(res.ErrorMessage))
+                            modalsView.ShowError(res.ErrorMessage);
+                    }
+                );
+            }
+
+            if (ImGui.MenuItem("复制当前方案……"))
+            {
+                var sourceGUID = overview.ActiveProfileGUID;
+                profileModals.ShowTextPrompt
+                (
+                    "复制方案",
+                    $"{overview.ActiveProfileName} 副本",
+                    "创建",
+                    name =>
+                    {
+                        var res = backend.Profiles.CreateProfile(name, sourceGUID, true);
+                        if (!res.Success && !string.IsNullOrEmpty(res.ErrorMessage))
+                            modalsView.ShowError(res.ErrorMessage);
+                    }
+                );
+            }
+
+            if (ImGui.MenuItem("将当前启用存为文件夹……"))
+            {
+                profileModals.ShowTextPrompt
+                (
+                    "保存为文件夹",
+                    overview.ActiveProfileName,
+                    "创建",
+                    name =>
+                    {
+                        var res = backend.Profiles.CreateFolderFromActiveProfile(name);
+
+                        if (res.Success)
+                        {
+                            configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
+                            configuration.QueueSave();
+                        }
+                        else if (!string.IsNullOrEmpty(res.ErrorMessage))
+                            modalsView.ShowError(res.ErrorMessage);
+                    }
+                );
+            }
+
+            if (overview.CurrentCharacterContentID != 0)
+            {
+                ImGui.Separator();
+                var currentBound = overview.Bindings.FirstOrDefault(b => b.ContentID == overview.CurrentCharacterContentID);
+                var isBoundHere  = currentBound?.ProfileGUID == overview.ActiveProfileGUID;
+
+                if (ImGui.MenuItem("绑定当前角色到此方案", isBoundHere))
+                {
+                    if (isBoundHere)
+                        pluginActions.Report(backend.Profiles.UnbindCharacter(overview.CurrentCharacterContentID));
+                    else
+                    {
+                        pluginActions.Report
+                        (
+                            backend.Profiles.BindCharacter
+                            (
+                                overview.CurrentCharacterContentID,
+                                overview.CurrentCharacterName       ?? string.Empty,
+                                overview.CurrentCharacterServerName ?? string.Empty,
+                                overview.ActiveProfileGUID
+                            )
+                        );
+                    }
+                }
+            }
+
+            ImGui.Separator();
+
+            if (ImGui.MenuItem("管理方案……"))
+                profileModals.ShowManageProfiles();
         }
     }
 
@@ -1173,6 +1356,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var installedLocked    = currentGroupKind == PluginCategoryManager.GroupKind.Installed || isDevPage;
         var includeInstalled   = installedLocked                                               || showInstalledPlugins;
         var includeUnsupported = isDevPage                                                     || showUnsupportedPlugins;
+        var includeTesting     = isDevPage                                                     || showTestingPlugins;
         var changed            = false;
 
         using (InstallerWidgets.PushInputColors())
@@ -1193,6 +1377,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     showUnsupportedPlugins = includeUnsupported;
                     changed                = true;
                 }
+
+                if (ImGui.Checkbox("包含测试版插件", ref includeTesting))
+                {
+                    showTestingPlugins = includeTesting;
+                    changed            = true;
+                }
             }
         }
 
@@ -1200,6 +1390,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         {
             showInstalledPlugins   = true;
             showUnsupportedPlugins = false;
+            showTestingPlugins     = true;
             changed                = true;
         }
 
@@ -1350,8 +1541,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         ("下载次数", PluginSortKind.DownloadCount),
         ("最近更新", PluginSortKind.LastUpdate),
         ("新插件优先", PluginSortKind.NewOrNot),
-        ("启用状态", PluginSortKind.EnabledDisabled),
-        ("在合集中", PluginSortKind.ProfileOrNot)
+        ("启用状态", PluginSortKind.EnabledDisabled)
     ];
 
     #endregion

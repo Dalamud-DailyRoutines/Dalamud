@@ -9,6 +9,5 @@ internal enum PluginSortKind
     DownloadCount,
     LastUpdate,
     NewOrNot,
-    EnabledDisabled,
-    ProfileOrNot
+    EnabledDisabled
 }
