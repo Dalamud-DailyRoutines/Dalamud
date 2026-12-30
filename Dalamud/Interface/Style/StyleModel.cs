@@ -1,43 +1,48 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-
+using System.Text.Json.Serialization;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
 using Dalamud.Utility;
-
+using Dalamud.Utility.JSON;
 using Newtonsoft.Json;
-
 using Serilog;
+using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace Dalamud.Interface.Style;
 
 /// <summary>
 /// Superclass for all versions of the Dalamud style model.
 /// </summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "$style")]
+[JsonDerivedType(typeof(StyleModelV1), "v1")]
 public abstract class StyleModel
 {
-    private static int numPushedStyles = 0;
-    private static int numPushedColors = 0;
-    private static bool hasPushedOnce = false;
+    private static int  NumPushedStyles;
+    private static int  NumPushedColors;
+    private static bool HasPushedOnce;
 
     /// <summary>
     /// Gets or sets the name of the style model.
     /// </summary>
     [JsonProperty("name")]
+    [JsonPropertyName("name")]
     public string Name { get; set; } = "Unknown";
 
     /// <summary>
     /// Gets or sets class representing Dalamud-builtin <see cref="ImGuiColors"/>.
     /// </summary>
     [JsonProperty("dol")]
+    [JsonPropertyName("dol")]
     public DalamudColors? BuiltInColors { get; set; }
 
     /// <summary>
     /// Gets or sets version number of this model.
     /// </summary>
     [JsonProperty("ver")]
+    [JsonPropertyName("ver")]
     public int Version { get; set; }
 
     /// <summary>
@@ -72,10 +77,9 @@ public abstract class StyleModel
     {
         var json = Util.DecompressString(Convert.FromBase64String(model[3..]));
 
-        if (model.StartsWith(StyleModelV1.SerializedPrefix))
-            return JsonConvert.DeserializeObject<StyleModelV1>(json);
-
-        throw new ArgumentException("Was not a compressed style model.");
+        return model.StartsWith(StyleModelV1.SerializedPrefix) ?
+                   JsonSerializer.Deserialize<StyleModelV1>(json, InternalJSONOptions.Compact) :
+                   throw new ArgumentException("Was not a compressed style model.");
     }
 
     /// <summary>
@@ -106,13 +110,13 @@ public abstract class StyleModel
         var prefix = this switch
         {
             StyleModelV1 => StyleModelV1.SerializedPrefix,
-            _ => throw new ArgumentOutOfRangeException(),
+            _            => throw new ArgumentOutOfRangeException()
         };
-        return prefix + Convert.ToBase64String(Util.CompressString(JsonConvert.SerializeObject(this)));
+        return prefix + Convert.ToBase64String(Util.CompressString(JsonSerializer.Serialize(this, this.GetType(), InternalJSONOptions.Compact)));
     }
 
     public abstract StyleModel Clone();
-    
+
     /// <summary>
     /// Apply this style model to ImGui.
     /// </summary>
@@ -128,11 +132,11 @@ public abstract class StyleModel
     /// </summary>
     public void Pop()
     {
-        if (!hasPushedOnce)
+        if (!HasPushedOnce)
             throw new InvalidOperationException("Wasn't pushed at least once.");
 
-        ImGui.PopStyleVar(numPushedStyles);
-        ImGui.PopStyleColor(numPushedColors);
+        ImGui.PopStyleVar(NumPushedStyles);
+        ImGui.PopStyleColor(NumPushedColors);
     }
 
     /// <summary>
@@ -144,8 +148,8 @@ public abstract class StyleModel
     {
         ImGui.PushStyleVar(style, arg);
 
-        if (!hasPushedOnce)
-            numPushedStyles++;
+        if (!HasPushedOnce)
+            NumPushedStyles++;
     }
 
     /// <summary>
@@ -157,8 +161,8 @@ public abstract class StyleModel
     {
         ImGui.PushStyleVar(style, arg);
 
-        if (!hasPushedOnce)
-            numPushedStyles++;
+        if (!HasPushedOnce)
+            NumPushedStyles++;
     }
 
     /// <summary>
@@ -170,15 +174,12 @@ public abstract class StyleModel
     {
         ImGui.PushStyleColor(color, value);
 
-        if (!hasPushedOnce)
-            numPushedColors++;
+        if (!HasPushedOnce)
+            NumPushedColors++;
     }
 
     /// <summary>
     /// Indicate that you have pushed.
     /// </summary>
-    protected void DonePushing()
-    {
-        hasPushedOnce = true;
-    }
+    protected void DonePushing() => HasPushedOnce = true;
 }

@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis.Types;
 
@@ -10,12 +10,12 @@ internal class UniversalisItemMateria
     /// <summary>
     /// Gets or sets the item slot ID.
     /// </summary>
-    [JsonProperty("slotID")]
+    [JsonPropertyName("slotID")]
     public int SlotId { get; set; }
 
     /// <summary>
     /// Gets or sets the materia ID.
     /// </summary>
-    [JsonProperty("materiaID")]
+    [JsonPropertyName("materiaID")]
     public int MateriaId { get; set; }
 }

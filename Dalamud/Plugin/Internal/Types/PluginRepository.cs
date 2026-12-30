@@ -3,13 +3,14 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Logging.Internal;
 using Dalamud.Networking.Http;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Plugin.Internal.Types;
 
@@ -140,7 +141,7 @@ internal class PluginRepository
             response.EnsureSuccessStatusCode();
 
             var data         = await response.Content.ReadAsStringAsync();
-            var pluginMaster = JsonConvert.DeserializeObject<List<RemotePluginManifest>>(data) ?? throw new Exception("插件列表反序列化失败，结果为空");
+            var pluginMaster = JsonSerializer.Deserialize<List<RemotePluginManifest>>(data, InternalJSONOptions.Compact) ?? throw new Exception("插件列表反序列化失败，结果为空");
 
             // A stray null entry must not take down the whole repository.
             pluginMaster.RemoveAll(manifest => manifest is null);
@@ -161,8 +162,10 @@ internal class PluginRepository
         catch (Exception ex)
         {
             Log.Error(ex, "仓库数据获取失败：{PluginMasterUrl}", this.PluginMasterUrl);
-            this.LastError = ex is OperationCanceledException ? "请求超时" : ex.Message;
-            this.State     = PluginRepositoryState.Fail;
+            this.LastError = ex is OperationCanceledException ?
+                                 "请求超时" :
+                                 ex.Message;
+            this.State = PluginRepositoryState.Fail;
         }
     }
 
@@ -206,7 +209,10 @@ internal class PluginRepository
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true
+        };
 
         using var requestCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
 

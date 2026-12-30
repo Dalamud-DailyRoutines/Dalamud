@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis.Types;
 
@@ -10,30 +10,30 @@ internal class UniversalisItemListingDeleteRequest
     /// <summary>
     /// Gets or sets the object ID of the retainer associated with the sale.
     /// </summary>
-    [JsonProperty("retainerID")]
+    [JsonPropertyName("retainerID")]
     public string RetainerId { get; set; }
 
     /// <summary>
     /// Gets or sets the object ID of the item listing.
     /// </summary>
-    [JsonProperty("listingID")]
+    [JsonPropertyName("listingID")]
     public string ListingId { get; set; }
 
     /// <summary>
     /// Gets or sets the quantity of the item that was purchased.
     /// </summary>
-    [JsonProperty("quantity")]
+    [JsonPropertyName("quantity")]
     public uint Quantity { get; set; }
 
     /// <summary>
     /// Gets or sets the unit price of the item.
     /// </summary>
-    [JsonProperty("pricePerUnit")]
+    [JsonPropertyName("pricePerUnit")]
     public uint PricePerUnit { get; set; }
 
     /// <summary>
     /// Gets or sets the uploader ID.
     /// </summary>
-    [JsonProperty("uploaderID")]
+    [JsonPropertyName("uploaderID")]
     public string UploaderId { get; set; }
 }

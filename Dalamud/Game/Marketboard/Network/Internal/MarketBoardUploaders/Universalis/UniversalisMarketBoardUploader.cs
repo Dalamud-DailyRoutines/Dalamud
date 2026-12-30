@@ -1,13 +1,12 @@
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
-
 using Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis.Types;
 using Dalamud.Game.Network.Structures;
 using Dalamud.Logging.Internal;
 using Dalamud.Networking.Http;
-
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis;
 
@@ -37,11 +36,11 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
     {
         var uploadObject = new UniversalisItemUploadRequest
         {
-            WorldId = worldId,
+            WorldId    = worldId,
             UploaderId = uploaderId.ToString(),
-            ItemId = request.CatalogId,
-            Listings = [],
-            Sales = [],
+            ItemId     = request.CatalogId,
+            Listings   = [],
+            Sales      = [],
         };
 
         foreach (var marketBoardItemListing in request.Listings)
@@ -49,29 +48,32 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
 #pragma warning disable CS0618 // Type or member is obsolete
             var universalisListing = new UniversalisItemListingsEntry
             {
-                ListingId = marketBoardItemListing.ListingId.ToString(),
-                Hq = marketBoardItemListing.IsHq,
-                SellerId = marketBoardItemListing.RetainerOwnerId.ToString(),
-                RetainerName = marketBoardItemListing.RetainerName,
-                RetainerId = marketBoardItemListing.RetainerId.ToString(),
-                CreatorId = marketBoardItemListing.ArtisanId.ToString(),
-                CreatorName = marketBoardItemListing.PlayerName,
-                OnMannequin = marketBoardItemListing.OnMannequin,
+                ListingId      = marketBoardItemListing.ListingId.ToString(),
+                Hq             = marketBoardItemListing.IsHq,
+                SellerId       = marketBoardItemListing.RetainerOwnerId.ToString(),
+                RetainerName   = marketBoardItemListing.RetainerName,
+                RetainerId     = marketBoardItemListing.RetainerId.ToString(),
+                CreatorId      = marketBoardItemListing.ArtisanId.ToString(),
+                CreatorName    = marketBoardItemListing.PlayerName,
+                OnMannequin    = marketBoardItemListing.OnMannequin,
                 LastReviewTime = ((DateTimeOffset)marketBoardItemListing.LastReviewTime).ToUnixTimeSeconds(),
-                PricePerUnit = marketBoardItemListing.PricePerUnit,
-                Quantity = marketBoardItemListing.ItemQuantity,
-                RetainerCity = marketBoardItemListing.RetainerCityId,
-                Materia = [],
+                PricePerUnit   = marketBoardItemListing.PricePerUnit,
+                Quantity       = marketBoardItemListing.ItemQuantity,
+                RetainerCity   = marketBoardItemListing.RetainerCityId,
+                Materia        = [],
             };
 #pragma warning restore CS0618 // Type or member is obsolete
 
             foreach (var itemMateria in marketBoardItemListing.Materia)
             {
-                universalisListing.Materia.Add(new UniversalisItemMateria
-                {
-                    MateriaId = itemMateria.MateriaId,
-                    SlotId = itemMateria.Index,
-                });
+                universalisListing.Materia.Add
+                (
+                    new UniversalisItemMateria
+                    {
+                        MateriaId = itemMateria.MateriaId,
+                        SlotId    = itemMateria.Index,
+                    }
+                );
             }
 
             uploadObject.Listings.Add(universalisListing);
@@ -79,19 +81,22 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
 
         foreach (var marketBoardHistoryListing in request.History)
         {
-            uploadObject.Sales.Add(new UniversalisHistoryEntry
-            {
-                BuyerName = marketBoardHistoryListing.BuyerName,
-                Hq = marketBoardHistoryListing.IsHq,
-                OnMannequin = marketBoardHistoryListing.OnMannequin,
-                PricePerUnit = marketBoardHistoryListing.SalePrice,
-                Quantity = marketBoardHistoryListing.Quantity,
-                Timestamp = ((DateTimeOffset)marketBoardHistoryListing.PurchaseTime).ToUnixTimeSeconds(),
-            });
+            uploadObject.Sales.Add
+            (
+                new UniversalisHistoryEntry
+                {
+                    BuyerName    = marketBoardHistoryListing.BuyerName,
+                    Hq           = marketBoardHistoryListing.IsHq,
+                    OnMannequin  = marketBoardHistoryListing.OnMannequin,
+                    PricePerUnit = marketBoardHistoryListing.SalePrice,
+                    Quantity     = marketBoardHistoryListing.Quantity,
+                    Timestamp    = ((DateTimeOffset)marketBoardHistoryListing.PurchaseTime).ToUnixTimeSeconds(),
+                }
+            );
         }
 
         var uploadPath = "/upload";
-        var uploadData = JsonConvert.SerializeObject(uploadObject);
+        var uploadData = JsonSerializer.Serialize(uploadObject, InternalJSONOptions.Compact);
         Log.Verbose("POST {ListingPath}: {ListingUpload}", uploadPath, uploadData);
         var response = await this.httpClient.PostAsync($"{ApiBase}{uploadPath}/{ApiKey}", new StringContent(uploadData, Encoding.UTF8, "application/json"));
 
@@ -102,8 +107,14 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
         else
         {
             var body = await response.Content.ReadAsStringAsync();
-            Log.Warning("Universalis data upload for item#{CatalogId} returned status code {StatusCode}.\n" +
-                        "    Response Body: {Body}", request.CatalogId, response.StatusCode, body);
+            Log.Warning
+            (
+                "Universalis data upload for item#{CatalogId} returned status code {StatusCode}.\n" +
+                "    Response Body: {Body}",
+                request.CatalogId,
+                response.StatusCode,
+                body
+            );
         }
     }
 
@@ -112,23 +123,23 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
     {
         var taxUploadObject = new UniversalisTaxUploadRequest
         {
-            WorldId = worldId,
+            WorldId    = worldId,
             UploaderId = uploaderId.ToString(),
             TaxData = new UniversalisTaxData
             {
                 LimsaLominsa = taxRates.LimsaLominsaTax,
-                Gridania = taxRates.GridaniaTax,
-                Uldah = taxRates.UldahTax,
-                Ishgard = taxRates.IshgardTax,
-                Kugane = taxRates.KuganeTax,
-                Crystarium = taxRates.CrystariumTax,
-                Sharlayan = taxRates.SharlayanTax,
-                Tuliyollal = taxRates.TuliyollalTax,
+                Gridania     = taxRates.GridaniaTax,
+                Uldah        = taxRates.UldahTax,
+                Ishgard      = taxRates.IshgardTax,
+                Kugane       = taxRates.KuganeTax,
+                Crystarium   = taxRates.CrystariumTax,
+                Sharlayan    = taxRates.SharlayanTax,
+                Tuliyollal   = taxRates.TuliyollalTax,
             },
         };
 
-        var taxPath = "/upload";
-        var taxUpload = JsonConvert.SerializeObject(taxUploadObject);
+        var taxPath   = "/upload";
+        var taxUpload = JsonSerializer.Serialize(taxUploadObject, InternalJSONOptions.Compact);
         Log.Verbose("POST {TaxPath}: {TaxUpload}", taxPath, taxUpload);
 
         await this.httpClient.PostAsync($"{ApiBase}{taxPath}/{ApiKey}", new StringContent(taxUpload, Encoding.UTF8, "application/json"));
@@ -153,14 +164,14 @@ internal class UniversalisMarketBoardUploader : IMarketBoardUploader
         var deleteListingObject = new UniversalisItemListingDeleteRequest
         {
             PricePerUnit = purchaseHandler.PricePerUnit,
-            Quantity = purchaseHandler.ItemQuantity,
-            ListingId = purchaseHandler.ListingId.ToString(),
-            RetainerId = purchaseHandler.RetainerId.ToString(),
-            UploaderId = uploaderId.ToString(),
+            Quantity     = purchaseHandler.ItemQuantity,
+            ListingId    = purchaseHandler.ListingId.ToString(),
+            RetainerId   = purchaseHandler.RetainerId.ToString(),
+            UploaderId   = uploaderId.ToString(),
         };
 
-        var deletePath = $"/api/{worldId}/{itemId}/delete";
-        var deleteListing = JsonConvert.SerializeObject(deleteListingObject);
+        var deletePath    = $"/api/{worldId}/{itemId}/delete";
+        var deleteListing = JsonSerializer.Serialize(deleteListingObject, InternalJSONOptions.Compact);
         Log.Verbose("POST {DeletePath}: {DeleteListing}", deletePath, deleteListing);
 
         var content = new StringContent(deleteListing, Encoding.UTF8, "application/json");

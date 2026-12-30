@@ -15,7 +15,8 @@ using Lumina.Data;
 using Lumina.Data.Structs.Excel;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
-using Newtonsoft.Json;
+using System.Text.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Data;
 
@@ -93,9 +94,10 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
                     try
                     {
                         var tsInfo =
-                            JsonConvert.DeserializeObject<LauncherTroubleshootingInfo>
+                            JsonSerializer.Deserialize<LauncherTroubleshootingInfo>
                             (
-                                dalamud.StartInfo.TroubleshootingPackData
+                                dalamud.StartInfo.TroubleshootingPackData,
+                                InternalJSONOptions.Compact
                             );
 
                         // Don't fail for IndexIntegrityResult.Exception, since the check during launch has a very small timeout

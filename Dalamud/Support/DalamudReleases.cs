@@ -1,11 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
-
 using Dalamud.Configuration.Internal;
 using Dalamud.Networking.Http;
 using Dalamud.Utility;
-
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Support;
 
@@ -17,7 +17,7 @@ internal class DalamudReleases : IServiceType
 {
     private const string VersionInfoUrl = "https://kamori.goats.dev/Dalamud/Release/VersionInfo?track={0}";
 
-    private readonly HappyHttpClient httpClient;
+    private readonly HappyHttpClient      httpClient;
     private readonly DalamudConfiguration config;
 
     /// <summary>
@@ -29,7 +29,7 @@ internal class DalamudReleases : IServiceType
     public DalamudReleases(HappyHttpClient httpClient, DalamudConfiguration config)
     {
         this.httpClient = httpClient;
-        this.config = config;
+        this.config     = config;
     }
 
     /// <summary>
@@ -42,35 +42,35 @@ internal class DalamudReleases : IServiceType
         if (currentTrack.IsNullOrEmpty())
             return null;
 
-        var url = string.Format(VersionInfoUrl, [currentTrack]);
+        var url      = string.Format(VersionInfoUrl, [currentTrack]);
         var response = await this.httpClient.SharedHttpClient.GetAsync(url);
         response.EnsureSuccessStatusCode();
         var content = await response.Content.ReadAsStringAsync();
-        return JsonConvert.DeserializeObject<DalamudVersionInfo>(content);
+        return JsonSerializer.Deserialize<DalamudVersionInfo>(content, InternalJSONOptions.Compact);
     }
 
     [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "laziness")]
     public class DalamudVersionInfo
     {
-        [JsonProperty("key")]
+        [JsonPropertyName("key")]
         public string? Key { get; set; }
 
-        [JsonProperty("track")]
+        [JsonPropertyName("track")]
         public string Track { get; set; } = null!;
 
-        [JsonProperty("assemblyVersion")]
+        [JsonPropertyName("assemblyVersion")]
         public string AssemblyVersion { get; set; } = null!;
 
-        [JsonProperty("runtimeVersion")]
+        [JsonPropertyName("runtimeVersion")]
         public string RuntimeVersion { get; set; } = null!;
 
-        [JsonProperty("runtimeRequired")]
+        [JsonPropertyName("runtimeRequired")]
         public bool RuntimeRequired { get; set; }
 
-        [JsonProperty("supportedGameVer")]
+        [JsonPropertyName("supportedGameVer")]
         public string SupportedGameVer { get; set; } = null!;
 
-        [JsonProperty("isApplicableForCurrentGameVer")]
+        [JsonPropertyName("isApplicableForCurrentGameVer")]
         public bool IsApplicableForCurrentGameVer { get; set; }
     }
 }

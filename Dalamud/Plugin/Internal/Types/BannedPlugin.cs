@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Dalamud.Plugin.Internal.Types;
 
@@ -10,18 +10,18 @@ internal struct BannedPlugin
     /// <summary>
     /// Gets plugin name.
     /// </summary>
-    [JsonProperty]
+    [JsonInclude]
     public string Name { get; private set; }
 
     /// <summary>
     /// Gets plugin assembly version.
     /// </summary>
-    [JsonProperty]
+    [JsonInclude]
     public Version? AssemblyVersion { get; private set; }
 
     /// <summary>
     /// Gets reason for the ban.
     /// </summary>
-    [JsonProperty]
+    [JsonInclude]
     public string Reason { get; private set; }
 }

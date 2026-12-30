@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Dalamud.Game.Text;
 using Dalamud.Interface;
@@ -22,11 +24,13 @@ using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Plugin.Services;
 using Dalamud.Storage;
 using Dalamud.Utility;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
+using Dalamud.Utility.JSON;
 using Serilog.Events;
 using Windows.Win32.UI.WindowsAndMessaging;
 using AutoUpdateBehaviorEnum = Dalamud.Plugin.Internal.AutoUpdate.AutoUpdateBehavior;
+using LegacyJsonIgnoreAttribute = Newtonsoft.Json.JsonIgnoreAttribute;
+using LegacyJsonPropertyAttribute = Newtonsoft.Json.JsonPropertyAttribute;
+using LegacyNullValueHandling = Newtonsoft.Json.NullValueHandling;
 using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
 using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;
 
@@ -44,21 +48,27 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
 {
     private static readonly ModuleLog Log = ModuleLog.Create<DalamudConfiguration>();
 
-    private static readonly JsonSerializerSettings SerializerSettings = new()
-    {
-        TypeNameHandling               = TypeNameHandling.All,
-        TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
-        SerializationBinder            = new LegacyConfigSerializationBinder(),
-        Formatting                     = Formatting.Indented
-    };
-
     internal static DalamudConfiguration? Deserialize(string json) =>
-        JsonConvert.DeserializeObject<DalamudConfiguration>(json, SerializerSettings);
+        Deserialize(json, out _);
+
+    private static DalamudConfiguration? Deserialize(string json, out bool migratedFromLegacy)
+    {
+        if (LegacyDalamudConfigurationLoader.IsLegacyFormat(json))
+        {
+            migratedFromLegacy = true;
+            return LegacyDalamudConfigurationLoader.Deserialize(json);
+        }
+
+        migratedFromLegacy = false;
+        return JsonSerializer.Deserialize<DalamudConfiguration>(json, InternalJSONOptions.ConfigIndented);
+    }
 
     [JsonIgnore]
+    [LegacyJsonIgnore]
     private string? configPath;
 
     [JsonIgnore]
+    [LegacyJsonIgnore]
     private bool isSaveQueued;
 
     private Task? writeTask;
@@ -77,13 +87,15 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// 仅用于从旧配置迁移主库地址。
     /// </summary>
-    [JsonProperty("MainRepoUrl")]
+    [JsonPropertyName("MainRepoUrl")]
+    [LegacyJsonProperty("MainRepoUrl")]
     public string? LegacyMainRepoUrl { get; set; }
 
     /// <summary>
     /// 仅用于运行期将旧插件清单中的 OFFICIAL 还原为迁移前的主库地址。
     /// </summary>
     [JsonIgnore]
+    [LegacyJsonIgnore]
     public string MigratedFromMainRepoUrl { get; private set; } = PluginRepository.DEFAULT_SOIL_REPO_URL;
 
     /// <summary>
@@ -164,18 +176,21 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// 已合入过的预置插件仓库地址集合。
     /// </summary>
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public HashSet<string> KnownPresetRepoUrls { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 仅用于从旧配置迁移第三方仓库列表。
     /// </summary>
-    [JsonProperty("ThirdRepoList")]
+    [JsonPropertyName("ThirdRepoList")]
+    [LegacyJsonProperty("ThirdRepoList")]
     public List<PluginRepoSettings>? LegacyThirdRepoList { get; set; }
 
     /// <summary>
     /// 仅用于从旧配置迁移是否添加预置仓库的选项。
     /// </summary>
-    [JsonProperty("AddPresetThirdRepos")]
+    [JsonPropertyName("AddPresetThirdRepos")]
+    [LegacyJsonProperty("AddPresetThirdRepos")]
     public bool? LegacyAddPresetThirdRepos { get; set; }
 
     /// <summary>
@@ -335,7 +350,8 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets the "sigma" value passed into the shader for Windows. 0 == disabled.
     /// </summary>
-    [JsonProperty("PluginUiBackgroundBlurStrengthExperimental")]
+    [JsonPropertyName("PluginUiBackgroundBlurStrengthExperimental")]
+    [LegacyJsonProperty("PluginUiBackgroundBlurStrengthExperimental")]
     public float PluginUiBackgroundBlurStrength { get; set; }
 
     /// <summary>
@@ -389,13 +405,15 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets a list of saved styles.
     /// </summary>
-    [JsonProperty(nameof(SavedStyles))]
+    [JsonPropertyName(nameof(SavedStyles))]
+    [LegacyJsonProperty(nameof(SavedStyles))]
     public List<StyleModelV1>? SavedStylesOld { get; set; }
 
     /// <summary>
     /// Gets or sets a list of saved styles.
     /// </summary>
-    [JsonProperty("SavedStylesVersioned")]
+    [JsonPropertyName("SavedStylesVersioned")]
+    [LegacyJsonProperty("SavedStylesVersioned")]
     public List<StyleModel>? SavedStyles { get; set; }
 
     /// <summary>
@@ -431,13 +449,15 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets 旧版合集列表（仅用于首次单向迁移，迁移后置空）。
     /// </summary>
-    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    [JsonIgnore]
+    [LegacyJsonProperty(NullValueHandling = LegacyNullValueHandling.Ignore)]
     public List<ProfileModel>? SavedProfiles { get; set; }
 
     /// <summary>
     /// Gets or sets 旧版默认合集（仅用于首次单向迁移，迁移后置空）。
     /// </summary>
-    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    [JsonIgnore]
+    [LegacyJsonProperty(NullValueHandling = LegacyNullValueHandling.Ignore)]
     public ProfileModel? DefaultProfile { get; set; }
 
     /// <summary>
@@ -487,6 +507,8 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets the ISO 639-1 two-letter code for the language of the effective Dalamud display language.
     /// </summary>
+    [JsonIgnore]
+    [LegacyJsonIgnore]
     public string EffectiveLanguage
     {
         get
@@ -534,7 +556,8 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool WindowIsImmersive { get; set; }
 
     /// <summary>Gets or sets the mode specifying how to handle ReShade.</summary>
-    [JsonProperty("ReShadeHandlingModeV2")]
+    [JsonPropertyName("ReShadeHandlingModeV2")]
+    [LegacyJsonProperty("ReShadeHandlingModeV2")]
     public ReShadeHandlingMode ReShadeHandlingMode { get; set; } = ReShadeHandlingMode.Default;
 
     /// <summary>Gets or sets the swap chain hook mode.</summary>
@@ -629,7 +652,8 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <returns>The deserialized configuration file.</returns>
     public static async Task<DalamudConfiguration> Load(string path, ReliableFileStorage fs)
     {
-        DalamudConfiguration deserialized = null;
+        DalamudConfiguration? deserialized       = null;
+        var                   migratedFromLegacy = false;
 
         try
         {
@@ -639,7 +663,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 text =>
                 {
                     // If this reads as null, the file was empty, that's no good
-                    deserialized = Deserialize(text) ?? throw new Exception("Read config was null.");
+                    deserialized = Deserialize(text, out migratedFromLegacy) ?? throw new Exception("Read config was null.");
                 }
             );
         }
@@ -650,10 +674,17 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
         catch (Exception e)
         {
             Log.Error(e, "Could not load configuration at {Path}, creating new", path);
+            LegacyDalamudConfigurationLoader.BackupCorruptConfig(path);
         }
 
         deserialized            ??= new DalamudConfiguration();
         deserialized.configPath =   path;
+
+        if (migratedFromLegacy)
+        {
+            Log.Information("Migrated legacy Newtonsoft.Json configuration format at {Path} to System.Text.Json", path);
+            deserialized.QueueSave();
+        }
 
         try
         {
@@ -884,26 +915,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     // Unsure of the cause, but a null URL repo is possible
     private void Cleanup() => this.RepoList.RemoveAll(repo => repo.Url.IsNullOrEmpty());
 
-    private sealed class LegacyConfigSerializationBinder : DefaultSerializationBinder
-    {
-        private const string LEGACY_THIRD_PARTY_REPO_TYPE = "Dalamud.Configuration.ThirdPartyRepoSettings";
-
-        public override Type BindToType(string? assemblyName, string typeName)
-        {
-            if (typeName.Contains(LEGACY_THIRD_PARTY_REPO_TYPE, StringComparison.Ordinal))
-            {
-                typeName = typeName.Replace
-                (
-                    LEGACY_THIRD_PARTY_REPO_TYPE,
-                    typeof(PluginRepoSettings).FullName!,
-                    StringComparison.Ordinal
-                );
-            }
-
-            return base.BindToType(assemblyName, typeName);
-        }
-    }
-
     private void Save()
     {
         ThreadSafety.AssertMainThread();
@@ -919,7 +930,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
                 await Service<ReliableFileStorage>.Get().WriteAllTextAsync
                 (
                     this.configPath,
-                    JsonConvert.SerializeObject(this, SerializerSettings)
+                    JsonSerializer.Serialize(this, InternalJSONOptions.ConfigIndented)
                 );
                 Log.Verbose("Configuration saved");
             }

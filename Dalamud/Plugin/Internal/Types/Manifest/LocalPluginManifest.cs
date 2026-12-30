@@ -1,6 +1,7 @@
 using System.IO;
+using System.Text.Json;
 using Dalamud.Utility;
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 using Serilog;
 
 namespace Dalamud.Plugin.Internal.Types.Manifest;
@@ -50,7 +51,7 @@ internal record LocalPluginManifest : PluginManifest, ILocalPluginManifest
 
         try
         {
-            FilesystemUtil.WriteAllTextSafe(manifestFile.FullName, JsonConvert.SerializeObject(this, Formatting.Indented));
+            FilesystemUtil.WriteAllTextSafe(manifestFile.FullName, JsonSerializer.Serialize(this, InternalJSONOptions.StandardIndented));
         }
         catch
         {
@@ -64,7 +65,8 @@ internal record LocalPluginManifest : PluginManifest, ILocalPluginManifest
     /// </summary>
     /// <param name="manifestFile">Path to the manifest.</param>
     /// <returns>A <see cref="PluginManifest"/> object.</returns>
-    public static LocalPluginManifest? Load(FileInfo manifestFile) => JsonConvert.DeserializeObject<LocalPluginManifest>(File.ReadAllText(manifestFile.FullName));
+    public static LocalPluginManifest? Load(FileInfo manifestFile) => JsonSerializer.Deserialize<LocalPluginManifest>
+        (File.ReadAllText(manifestFile.FullName), InternalJSONOptions.StandardIndented);
 
     /// <summary>
     /// A standardized way to get the plugin DLL name that should accompany a manifest file.

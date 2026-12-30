@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis.Types;
 
@@ -10,18 +10,18 @@ internal class UniversalisTaxUploadRequest
     /// <summary>
     /// Gets or sets the uploader's ID.
     /// </summary>
-    [JsonProperty("uploaderID")]
+    [JsonPropertyName("uploaderID")]
     public string UploaderId { get; set; }
 
     /// <summary>
     /// Gets or sets the world to retrieve data from.
     /// </summary>
-    [JsonProperty("worldID")]
+    [JsonPropertyName("worldID")]
     public uint WorldId { get; set; }
 
     /// <summary>
     /// Gets or sets tax data for each city's market.
     /// </summary>
-    [JsonProperty("marketTaxRates")]
+    [JsonPropertyName("marketTaxRates")]
     public UniversalisTaxData TaxData { get; set; }
 }

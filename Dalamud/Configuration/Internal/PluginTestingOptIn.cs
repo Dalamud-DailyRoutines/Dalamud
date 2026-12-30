@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Dalamud.Configuration.Internal;
 
 /// <summary>
@@ -12,16 +14,18 @@ internal record PluginTestingOptIn
     public PluginTestingOptIn(string internalName)
     {
         this.InternalName = internalName;
-        this.Branch = "testing-live"; // TODO: make these do something, needs work in plogon
+        this.Branch       = "testing-live"; // TODO: make these do something, needs work in plogon
     }
 
     /// <summary>
     /// Gets the internal name of the plugin to test.
     /// </summary>
+    [JsonInclude]
     public string InternalName { get; private set; }
 
     /// <summary>
     /// Gets the testing branch to use.
     /// </summary>
+    [JsonInclude]
     public string Branch { get; private set; }
 }

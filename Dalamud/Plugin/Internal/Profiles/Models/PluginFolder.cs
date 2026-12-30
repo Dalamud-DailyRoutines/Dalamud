@@ -1,5 +1,6 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
+using LegacyJsonPropertyAttribute = Newtonsoft.Json.JsonPropertyAttribute;
 
 namespace Dalamud.Plugin.Internal.Profiles.Models;
 
@@ -11,18 +12,21 @@ public sealed class PluginFolder
     /// <summary>
     /// Gets or sets 文件夹唯一标识。
     /// </summary>
-    [JsonProperty("id")]
+    [JsonPropertyName("id")]
+    [LegacyJsonProperty("id")]
     public Guid GUID { get; set; }
 
     /// <summary>
     /// Gets or sets 文件夹名称。
     /// </summary>
-    [JsonProperty("n")]
+    [JsonPropertyName("n")]
+    [LegacyJsonProperty("n")]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets 文件夹包含的插件条目列表。
     /// </summary>
-    [JsonProperty("p")]
+    [JsonPropertyName("p")]
+    [LegacyJsonProperty("p")]
     public List<PluginFolderEntry> Plugins { get; set; } = [];
 }

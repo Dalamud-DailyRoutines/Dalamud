@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Dalamud.Logging.Internal;
 using Dalamud.Utility;
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Plugin.Internal.Profiles;
 
@@ -15,13 +17,13 @@ internal sealed class PluginShareBundle
     /// <summary>
     /// Gets or sets 分享包名称。
     /// </summary>
-    [JsonProperty("n")]
+    [JsonPropertyName("n")]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets 分享包包含的插件条目列表。
     /// </summary>
-    [JsonProperty("p")]
+    [JsonPropertyName("p")]
     public List<BundleEntry> Plugins { get; set; } = [];
 
     /// <summary>
@@ -59,7 +61,7 @@ internal sealed class PluginShareBundle
             );
         }
 
-        var json = JsonConvert.SerializeObject(bundle, Formatting.None);
+        var json = JsonSerializer.Serialize(bundle, InternalJSONOptions.Compact);
         return PREFIX_V2 + Convert.ToBase64String(Util.CompressString(json));
     }
 
@@ -82,14 +84,14 @@ internal sealed class PluginShareBundle
             if (trimmed.StartsWith(PREFIX_V2, StringComparison.Ordinal))
             {
                 var json   = Util.DecompressString(Convert.FromBase64String(trimmed[PREFIX_V2.Length..]));
-                var bundle = JsonConvert.DeserializeObject<PluginShareBundle>(json);
+                var bundle = JsonSerializer.Deserialize<PluginShareBundle>(json, InternalJSONOptions.Compact);
                 return Normalize(bundle);
             }
 
             if (trimmed.StartsWith(PREFIX_V1, StringComparison.Ordinal))
             {
                 var json   = Util.DecompressString(Convert.FromBase64String(trimmed[PREFIX_V1.Length..]));
-                var legacy = JsonConvert.DeserializeObject<LegacyBundleV1>(json);
+                var legacy = JsonSerializer.Deserialize<LegacyBundleV1>(json, InternalJSONOptions.Compact);
                 if (legacy?.Plugins == null)
                     return null;
 
@@ -167,22 +169,23 @@ internal sealed class PluginShareBundle
         /// <summary>
         /// Gets or sets 插件内部名称。
         /// </summary>
-        [JsonProperty("n")]
+        [JsonPropertyName("n")]
         public string InternalName { get; set; } = string.Empty;
 
         /// <summary>
         /// Gets or sets 可选的推荐来源仓库地址。
         /// </summary>
-        [JsonProperty("r", NullValueHandling = NullValueHandling.Ignore)]
+        [JsonPropertyName("r")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? RepoURL { get; set; }
     }
 
     private sealed class LegacyBundleV1
     {
-        [JsonProperty("n")]
-        public string? Name { get; set; }
+        [JsonPropertyName("n")]
+        public string? Name { get; init; }
 
-        public List<LegacyPluginV1>? Plugins { get; set; }
+        public List<LegacyPluginV1>? Plugins { get; init; }
     }
 
     private sealed class LegacyPluginV1

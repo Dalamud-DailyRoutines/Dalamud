@@ -1,4 +1,5 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
+using LegacyJsonPropertyAttribute = Newtonsoft.Json.JsonPropertyAttribute;
 
 namespace Dalamud.Configuration.Internal;
 
@@ -13,35 +14,40 @@ internal class CharacterStyleAssignment
     /// <param name="displayName">Display name of the character.</param>
     /// <param name="contentId">Content ID used to match the character on login.</param>
     /// <param name="serverName">Home world name of the character.</param>
+    [JsonConstructor]
     public CharacterStyleAssignment(string displayName, ulong contentId, string serverName)
     {
         this.DisplayName = displayName;
-        this.ContentId = contentId;
-        this.ServerName = serverName;
+        this.ContentId   = contentId;
+        this.ServerName  = serverName;
     }
 
     /// <summary>
     /// Gets or sets the display name of the character. Used to identify the character in the UI.
     /// </summary>
-    [JsonProperty("d")]
+    [JsonPropertyName("d")]
+    [LegacyJsonProperty("d")]
     public string DisplayName { get; set; }
 
     /// <summary>
     /// Gets or sets the Content ID of the character. Used to match the character on login.
     /// </summary>
-    [JsonProperty("c")]
+    [JsonPropertyName("c")]
+    [LegacyJsonProperty("c")]
     public ulong ContentId { get; set; }
 
     /// <summary>
     /// Gets or sets the home world name of the character. Displayed alongside the character name in the UI.
     /// </summary>
-    [JsonProperty("s")]
+    [JsonPropertyName("s")]
+    [LegacyJsonProperty("s")]
     public string ServerName { get; set; }
 
     /// <summary>
     /// Gets or sets the name of the style to apply when this character logs in. Null means no choice was made
     /// and we use the last selected one.
     /// </summary>
-    [JsonProperty("style")]
+    [JsonPropertyName("style")]
+    [LegacyJsonProperty("style")]
     public string? StyleName { get; set; }
 }
