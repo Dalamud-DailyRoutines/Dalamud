@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using Dalamud.Configuration.Internal;
 using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Utility;
 using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;
@@ -13,19 +12,13 @@ namespace Dalamud.Plugin.Internal.Profiles;
 /// </summary>
 internal sealed class PluginProfile
 {
-    private readonly ProfileManager manager;
-    private readonly Lock           profileLock = new();
+    private readonly Lock profileLock = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginProfile"/> class.
     /// </summary>
-    /// <param name="manager">所属方案管理器。</param>
     /// <param name="model">持久化模型。</param>
-    public PluginProfile(ProfileManager manager, PluginProfileData model)
-    {
-        this.manager = manager;
-        this.Model   = model;
-    }
+    public PluginProfile(PluginProfileData model) => this.Model = model;
 
     /// <summary>
     /// Gets 方案唯一标识。
@@ -38,7 +31,7 @@ internal sealed class PluginProfile
     public bool IsDefault => this.Model.GUID == ProfileManager.DefaultProfileGUID;
 
     /// <summary>
-    /// Gets or sets 方案显示名称。
+    /// Gets 方案显示名称。
     /// </summary>
     public string Name
     {
@@ -49,17 +42,19 @@ internal sealed class PluginProfile
                            DEFAULT_NAME :
                            this.Model.Name;
         }
-        set
-        {
-            if (this.IsDefault)
-                return;
+    }
 
-            using (this.profileLock.EnterScope())
-                this.Model.Name = value;
+    /// <summary>
+    /// 设置方案显示名称（由 <see cref="ProfileManager"/> 在校验唯一性后调用）。
+    /// </summary>
+    /// <param name="name">新名称。</param>
+    internal void SetName(string name)
+    {
+        if (this.IsDefault)
+            return;
 
-            Service<DalamudConfiguration>.Get().QueueSave();
-            this.manager.NotifyDataChanged();
-        }
+        using (this.profileLock.EnterScope())
+            this.Model.Name = name;
     }
 
     /// <summary>

@@ -1,7 +1,5 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Configuration.Internal;
@@ -20,7 +18,7 @@ namespace Dalamud.Plugin.Internal.Profiles;
 /// 负责管理插件方案（单选套装）、角色 1 对 1 方案绑定以及自定义插件文件夹。
 /// </summary>
 [ServiceManager.BlockingEarlyLoadedService($"Data provider for {nameof(PluginManager)}.")]
-internal sealed partial class ProfileManager : IServiceType
+internal sealed class ProfileManager : IServiceType
 {
     private static readonly ModuleLog            Log          = ModuleLog.Create<ProfileManager>();
     private static readonly ProfilePluginSummary EmptySummary = new(false, 0, []);
@@ -266,8 +264,12 @@ internal sealed partial class ProfileManager : IServiceType
     }
 
     /// <summary>
-    /// 读取某插件在当前生效方案中的期望状态，若尚未记录则按默认值写入。
+    /// 读取某插件在当前生效方案中的期望状态，若尚未记录则写入初始状态。
     /// </summary>
+    /// <remarks>
+    /// 切换方案时，方案中没有记录的插件视为禁用。其他方案已记录过的插件在此沿用同一规则，
+    /// 否则同一方案在切换后与重启后会得到不同结果。只有所有方案都未记录的新插件才使用默认状态。
+    /// </remarks>
     /// <param name="workingPluginID">插件工作 ID。</param>
     /// <param name="internalName">插件内部名称。</param>
     /// <param name="defaultState">未记录时的默认状态。</param>
@@ -282,15 +284,18 @@ internal sealed partial class ProfileManager : IServiceType
 
         if (addIfNotDeclared && workingPluginID != Guid.Empty)
         {
-            if (active.SetPluginState(workingPluginID, internalName, defaultState))
+            var knownElsewhere = this.Profiles.Any(x => x.TryGetPluginEnabledState(workingPluginID).HasValue);
+            var initialState   = !knownElsewhere && defaultState;
+
+            if (active.SetPluginState(workingPluginID, internalName, initialState))
             {
                 Log.Verbose
-                    ("{Guid}({InternalName}) was not in active profile {Profile}, adding with {Default}", workingPluginID, internalName, active, defaultState);
+                    ("{Guid}({InternalName}) was not in active profile {Profile}, adding with {State}", workingPluginID, internalName, active, initialState);
                 this.config.QueueSave();
                 this.NotifyDataChanged();
             }
 
-            return Task.FromResult(defaultState);
+            return Task.FromResult(initialState);
         }
 
         return Task.FromResult(false);
@@ -389,7 +394,7 @@ internal sealed partial class ProfileManager : IServiceType
             var model = new PluginProfileData
             {
                 GUID = Guid.NewGuid(),
-                Name = this.GenerateUniqueProfileNameLocked(baseName)
+                Name = GenerateUniqueName(baseName, this.profiles.Select(x => x.Name))
             };
 
             if (copyFrom != null)
@@ -409,7 +414,7 @@ internal sealed partial class ProfileManager : IServiceType
             }
 
             this.config.PluginProfiles.Add(model);
-            created = new PluginProfile(this, model);
+            created = new PluginProfile(model);
             this.profiles.Add(created);
         }
 
@@ -439,7 +444,7 @@ internal sealed partial class ProfileManager : IServiceType
             var model = new PluginProfileData
             {
                 GUID = Guid.NewGuid(),
-                Name = this.GenerateUniqueProfileNameLocked(baseName)
+                Name = GenerateUniqueName(baseName, this.profiles.Select(x => x.Name))
             };
 
             foreach (var plugin in installed)
@@ -460,7 +465,7 @@ internal sealed partial class ProfileManager : IServiceType
             }
 
             this.config.PluginProfiles.Add(model);
-            created = new PluginProfile(this, model);
+            created = new PluginProfile(model);
             this.profiles.Add(created);
         }
 
@@ -474,19 +479,28 @@ internal sealed partial class ProfileManager : IServiceType
     /// </summary>
     /// <param name="profileGUID">方案 GUID。</param>
     /// <param name="newName">新名称。</param>
-    /// <returns>是否成功。</returns>
-    public bool RenameProfile(Guid profileGUID, string newName)
+    /// <returns>重命名结果。</returns>
+    public RenameResult RenameProfile(Guid profileGUID, string newName)
     {
         var trimmed = newName.Trim();
         if (trimmed.Length == 0 || profileGUID == DefaultProfileGUID)
-            return false;
+            return RenameResult.Invalid;
 
-        var profile = this.FindProfile(profileGUID);
-        if (profile == null)
-            return false;
+        using (this.dataLock.EnterScope())
+        {
+            var profile = this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
+            if (profile == null)
+                return RenameResult.Invalid;
 
-        profile.Name = trimmed;
-        return true;
+            if (this.profiles.Any(x => x.GUID != profileGUID && IsSameName(x.Name, trimmed)))
+                return RenameResult.NameInUse;
+
+            profile.SetName(trimmed);
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return RenameResult.Success;
     }
 
     /// <summary>
@@ -686,7 +700,7 @@ internal sealed partial class ProfileManager : IServiceType
             var model = new PluginFolderData
             {
                 GUID = Guid.NewGuid(),
-                Name = this.GenerateUniqueFolderNameLocked(baseName)
+                Name = GenerateUniqueName(baseName, this.folders.Select(x => x.Name))
             };
 
             if (entries != null)
@@ -731,19 +745,28 @@ internal sealed partial class ProfileManager : IServiceType
     /// </summary>
     /// <param name="folderGUID">文件夹 GUID。</param>
     /// <param name="newName">新名称。</param>
-    /// <returns>是否成功。</returns>
-    public bool RenameFolder(Guid folderGUID, string newName)
+    /// <returns>重命名结果。</returns>
+    public RenameResult RenameFolder(Guid folderGUID, string newName)
     {
         var trimmed = newName.Trim();
         if (trimmed.Length == 0)
-            return false;
+            return RenameResult.Invalid;
 
-        var folder = this.FindFolder(folderGUID);
-        if (folder == null)
-            return false;
+        using (this.dataLock.EnterScope())
+        {
+            var folder = this.folders.FirstOrDefault(x => x.GUID == folderGUID);
+            if (folder == null)
+                return RenameResult.Invalid;
 
-        folder.Name = trimmed;
-        return true;
+            if (this.folders.Any(x => x.GUID != folderGUID && IsSameName(x.Name, trimmed)))
+                return RenameResult.NameInUse;
+
+            folder.SetName(trimmed);
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return RenameResult.Success;
     }
 
     /// <summary>
@@ -780,8 +803,9 @@ internal sealed partial class ProfileManager : IServiceType
     /// 从 DP2 或旧版 DP1 分享码导入并创建一个新文件夹。
     /// </summary>
     /// <param name="shareCode">分享码字符串。</param>
+    /// <param name="customName">自定义文件夹名称；为空时使用分享码中的名称。</param>
     /// <returns>导入生成的文件夹；分享码无效时返回 <see langword="null"/>。</returns>
-    public PluginFolder? ImportFolderFromShareCode(string? shareCode)
+    public PluginFolder? ImportFolderFromShareCode(string? shareCode, string? customName = null)
     {
         var bundle = PluginShareBundle.Deserialize(shareCode);
         if (bundle == null)
@@ -812,7 +836,13 @@ internal sealed partial class ProfileManager : IServiceType
             );
         }
 
-        return this.CreateFolder(bundle.Name, entries);
+        return this.CreateFolder
+        (
+            string.IsNullOrWhiteSpace(customName) ?
+                bundle.Name :
+                customName,
+            entries
+        );
     }
 
     /// <summary>
@@ -945,9 +975,6 @@ internal sealed partial class ProfileManager : IServiceType
             return this.folders.FirstOrDefault(x => x.GUID == folderGUID);
     }
 
-    [GeneratedRegex(@" \(.* Mix\)")]
-    private static partial Regex MixRegex();
-
     private async Task<ApplyResult> ApplyAllWantStatesCoreAsync(string reason, HashSet<Guid>? targetPluginIDs = null)
     {
         var succeeded = 0;
@@ -1054,36 +1081,18 @@ internal sealed partial class ProfileManager : IServiceType
         }
     }
 
-    private string GenerateUniqueProfileNameLocked(string startingWith)
+    private static bool IsSameName(string left, string right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static string GenerateUniqueName(string baseName, IEnumerable<string> existingNames)
     {
-        if (this.profiles.All(x => !string.Equals(x.Name, startingWith, StringComparison.OrdinalIgnoreCase)))
-            return startingWith;
+        var used      = existingNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidate = baseName;
 
-        startingWith = MixRegex().Replace(startingWith, string.Empty);
+        for (var index = 2; used.Contains(candidate); index++)
+            candidate = $"{baseName} ({index})";
 
-        while (true)
-        {
-            var candidate = $"{startingWith} ({CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Util.GetRandomName())} Mix)";
-            if (this.profiles.All(x => !string.Equals(x.Name, candidate, StringComparison.OrdinalIgnoreCase)))
-                return candidate;
-        }
-    }
-
-    private string GenerateUniqueFolderNameLocked(string startingWith)
-    {
-        if (this.folders.All(x => !string.Equals(x.Name, startingWith, StringComparison.OrdinalIgnoreCase)))
-            return startingWith;
-
-        var index = 2;
-
-        while (true)
-        {
-            var candidate = $"{startingWith} ({index})";
-            if (this.folders.All(x => !string.Equals(x.Name, candidate, StringComparison.OrdinalIgnoreCase)))
-                return candidate;
-
-            index++;
-        }
+        return candidate;
     }
 
     private Dictionary<Guid, ProfilePluginSummary> GetOrRebuildSummaryCache()
@@ -1191,11 +1200,27 @@ internal sealed partial class ProfileManager : IServiceType
             changed           = true;
         }
 
+        // 旧版本允许重名，而指令按名称查找，因此加载时为后出现的重名项追加序号。默认方案的名称固定，优先占用。
         foreach (var model in this.config.PluginProfiles)
-            this.profiles.Add(new PluginProfile(this, model));
+        {
+            if (!ReferenceEquals(model, defaultModel))
+            {
+                var otherNames = this.profiles.Select(x => x.Name).Append(PluginProfile.DEFAULT_NAME);
+                var uniqueName = GenerateUniqueName(model.Name, otherNames);
+                changed    |= uniqueName != model.Name;
+                model.Name =  uniqueName;
+            }
+
+            this.profiles.Add(new PluginProfile(model));
+        }
 
         foreach (var model in this.config.PluginFolders)
+        {
+            var uniqueName = GenerateUniqueName(model.Name, this.folders.Select(x => x.Name));
+            changed    |= uniqueName != model.Name;
+            model.Name =  uniqueName;
             this.folders.Add(new PluginFolder(this, model));
+        }
 
         var validProfileGUIDs = this.profiles.Select(x => x.GUID).ToHashSet();
         var seenCharacters    = new HashSet<ulong>();
@@ -1372,6 +1397,27 @@ internal sealed partial class ProfileManager : IServiceType
             this.config.PluginFolders.Count,
             this.config.CharacterProfileBindings.Count
         );
+    }
+
+    /// <summary>
+    /// 重命名方案或文件夹的结果。
+    /// </summary>
+    internal enum RenameResult
+    {
+        /// <summary>
+        /// 重命名成功。
+        /// </summary>
+        Success,
+
+        /// <summary>
+        /// 目标不存在、不可重命名或名称为空。
+        /// </summary>
+        Invalid,
+
+        /// <summary>
+        /// 名称已被其他方案或文件夹使用。
+        /// </summary>
+        NameInUse
     }
 
     /// <summary>

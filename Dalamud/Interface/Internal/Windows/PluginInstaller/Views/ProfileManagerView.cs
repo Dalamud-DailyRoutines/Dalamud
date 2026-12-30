@@ -12,7 +12,7 @@ using Dalamud.Interface.Utility.Raii;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
 /// <summary>
-/// 插件方案一级管理页。
+///     插件方案一级管理页。
 /// </summary>
 internal sealed class ProfileManagerView
 {
@@ -34,7 +34,7 @@ internal sealed class ProfileManagerView
     private double confirmDeleteUntil;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ProfileManagerView"/> class.
+    ///     Initializes a new instance of the <see cref="ProfileManagerView" /> class.
     /// </summary>
     /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
@@ -55,52 +55,52 @@ internal sealed class ProfileManagerView
     }
 
     /// <summary>
-    /// 重置临时编辑状态，打开安装器时调用。
+    ///     重置临时编辑状态，打开安装器时调用。
     /// </summary>
     public void Reset()
     {
-        this.createBarOpen       = false;
-        this.focusCreateInput    = false;
-        this.createName          = string.Empty;
-        this.createSourceGUID    = null;
-        this.renamingProfileGUID = null;
-        this.focusRenameInput    = false;
-        this.renamingName        = string.Empty;
-        this.confirmDeleteGUID   = null;
-        this.confirmDeleteUntil  = 0d;
+        createBarOpen       = false;
+        focusCreateInput    = false;
+        createName          = string.Empty;
+        createSourceGUID    = null;
+        renamingProfileGUID = null;
+        focusRenameInput    = false;
+        renamingName        = string.Empty;
+        confirmDeleteGUID   = null;
+        confirmDeleteUntil  = 0d;
     }
 
     /// <summary>
-    /// 打开内联新建栏。
+    ///     打开内联新建栏。
     /// </summary>
     /// <param name="sourceProfileGUID">复制来源方案 GUID；为空表示空白方案。</param>
     /// <param name="suggestedName">建议名称。</param>
     public void OpenCreate(Guid? sourceProfileGUID = null, string? suggestedName = null)
     {
-        this.createBarOpen       = true;
-        this.focusCreateInput    = true;
-        this.createSourceGUID    = sourceProfileGUID;
-        this.createName          = suggestedName ?? string.Empty;
-        this.renamingProfileGUID = null;
-        this.confirmDeleteGUID   = null;
+        createBarOpen       = true;
+        focusCreateInput    = true;
+        createSourceGUID    = sourceProfileGUID;
+        createName          = suggestedName ?? string.Empty;
+        renamingProfileGUID = null;
+        confirmDeleteGUID   = null;
     }
 
     /// <summary>
-    /// 绘制插件方案管理页。
+    ///     绘制插件方案管理页。
     /// </summary>
     public void Draw()
     {
         using var id       = ImRaii.PushId("XlProfileManagerView"u8);
-        var       overview = this.profiles.GetProfileOverview();
+        var       overview = profiles.GetProfileOverview();
 
-        if (this.confirmDeleteGUID.HasValue && ImGui.GetTime() > this.confirmDeleteUntil)
-            this.confirmDeleteGUID = null;
+        if (confirmDeleteGUID.HasValue && ImGui.GetTime() > confirmDeleteUntil)
+            confirmDeleteGUID = null;
 
-        this.DrawTitle(overview);
+        DrawTitle(overview);
 
-        if (this.createBarOpen)
+        if (createBarOpen)
         {
-            this.DrawCreateBar(overview);
+            DrawCreateBar(overview);
             ImGuiHelpers.ScaledDummy(6f);
         }
 
@@ -108,12 +108,12 @@ internal sealed class ProfileManagerView
         if (!scroll)
             return;
 
-        this.DrawProfileList(overview);
+        DrawProfileList(overview);
 
         if (overview.CurrentCharacterContentID != 0 || overview.Bindings.Count > 0)
         {
             ImGuiHelpers.ScaledDummy(12f);
-            this.DrawCharacterBindingsSection(overview);
+            DrawCharacterBindingsSection(overview);
         }
     }
 
@@ -156,10 +156,10 @@ internal sealed class ProfileManagerView
 
         if (InstallerWidgets.Button("##open_create_profile", NEW_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus, !overview.IsBusy))
         {
-            if (this.createBarOpen)
-                this.createBarOpen = false;
+            if (createBarOpen)
+                createBarOpen = false;
             else
-                this.OpenCreate();
+                OpenCreate();
         }
 
         ImGui.SetCursorScreenPos(start);
@@ -193,31 +193,31 @@ internal sealed class ProfileManagerView
         ImGui.SetCursorScreenPos(new Vector2(innerLeft, innerY));
         ImGui.SetNextItemWidth(inputW);
 
-        if (this.focusCreateInput)
+        if (focusCreateInput)
         {
             ImGui.SetKeyboardFocusHere();
-            this.focusCreateInput = false;
+            focusCreateInput = false;
         }
 
         bool submitted;
         using (InstallerWidgets.PushInputStyle())
         using (InstallerWidgets.PushInputColors())
-            submitted = ImGui.InputTextWithHint("##create_profile_name", "方案名称", ref this.createName, 128, ImGuiInputTextFlags.EnterReturnsTrue);
+            submitted = ImGui.InputTextWithHint("##create_profile_name", "方案名称", ref createName, 128, ImGuiInputTextFlags.EnterReturnsTrue);
 
         if (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape))
-            this.createBarOpen = false;
+            createBarOpen = false;
 
         ImGui.SetCursorScreenPos(new Vector2(innerLeft + inputW + gap, innerY));
         ImGui.SetNextItemWidth(sourceW);
         var sourceLabel = "空白方案";
 
-        if (this.createSourceGUID is { } sourceGUID)
+        if (createSourceGUID is { } sourceGUID)
         {
             var matched = overview.Profiles.FirstOrDefault(p => p.GUID == sourceGUID);
             if (matched != null)
                 sourceLabel = $"复制：{matched.Name}";
             else
-                this.createSourceGUID = null;
+                createSourceGUID = null;
         }
 
         using (InstallerWidgets.PushInputStyle())
@@ -226,18 +226,18 @@ internal sealed class ProfileManagerView
         {
             if (combo)
             {
-                if (ImGui.Selectable("空白方案", !this.createSourceGUID.HasValue))
-                    this.createSourceGUID = null;
+                if (ImGui.Selectable("空白方案", !createSourceGUID.HasValue))
+                    createSourceGUID = null;
 
                 foreach (var profile in overview.Profiles)
                 {
-                    if (ImGui.Selectable($"复制：{profile.Name}", this.createSourceGUID == profile.GUID))
-                        this.createSourceGUID = profile.GUID;
+                    if (ImGui.Selectable($"复制：{profile.Name}", createSourceGUID == profile.GUID))
+                        createSourceGUID = profile.GUID;
                 }
             }
         }
 
-        var canSubmit = !string.IsNullOrWhiteSpace(this.createName) && !overview.IsBusy;
+        var canSubmit = !string.IsNullOrWhiteSpace(createName) && !overview.IsBusy;
         ImGui.SetCursorScreenPos(new Vector2(innerLeft + inputW + sourceW + (gap * 2f), innerY));
         submitted |= InstallerWidgets.Button
         (
@@ -251,20 +251,20 @@ internal sealed class ProfileManagerView
 
         ImGui.SetCursorScreenPos(new Vector2(innerRight - closeW, innerY));
         if (InstallerWidgets.IconButton("##cancel_create_profile", FontAwesomeIcon.Times, "取消", InstallerTheme.TextMuted))
-            this.createBarOpen = false;
+            createBarOpen = false;
 
         if (submitted && canSubmit)
         {
-            var result = this.profiles.CreateProfile(this.createName.Trim(), this.createSourceGUID, true);
+            var result = profiles.CreateProfile(createName.Trim(), createSourceGUID, true);
 
             if (result.Success)
             {
-                this.createBarOpen    = false;
-                this.createName       = string.Empty;
-                this.createSourceGUID = null;
+                createBarOpen    = false;
+                createName       = string.Empty;
+                createSourceGUID = null;
             }
             else if (!string.IsNullOrEmpty(result.ErrorMessage))
-                this.showError(result.ErrorMessage);
+                showError(result.ErrorMessage);
         }
 
         ImGui.SetCursorScreenPos(min);
@@ -290,7 +290,7 @@ internal sealed class ProfileManagerView
         {
             using var id = ImRaii.PushId(profile.GUID.ToString("N"));
             bindingsByProfile.TryGetValue(profile.GUID, out var boundChars);
-            this.DrawProfileRow(profile, overview.IsBusy, boundChars);
+            DrawProfileRow(profile, overview.IsBusy, boundChars);
         }
     }
 
@@ -321,9 +321,7 @@ internal sealed class ProfileManagerView
             );
         }
         else if (isHovered)
-        {
             drawList.AddRectFilled(min + new Vector2(0f, scale), max - new Vector2(0f, scale), InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
-        }
 
         // 右侧固定列宽操作区：更多 / 删除 / 重命名 / 复制 / 切换
         var btnSize = InstallerWidgets.IconButtonSize;
@@ -333,7 +331,7 @@ internal sealed class ProfileManagerView
         // 槽位 5：更多菜单（仅激活方案提供“将已启用插件保存为文件夹”）
         x -= btnSize;
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
-        this.DrawProfileMoreMenu(profile, isBusy);
+        DrawProfileMoreMenu(profile, isBusy);
 
         // 槽位 4：删除（默认方案留空占位，保持对齐）
         x -= btnSize + gap;
@@ -341,7 +339,7 @@ internal sealed class ProfileManagerView
         if (!profile.IsDefault)
         {
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
-            var isConfirming = this.confirmDeleteGUID == profile.GUID;
+            var isConfirming = confirmDeleteGUID == profile.GUID;
 
             if (InstallerWidgets.IconButton
                 (
@@ -354,19 +352,19 @@ internal sealed class ProfileManagerView
                         "删除方案",
                     InstallerTheme.Error,
                     !isBusy,
-                    selected: isConfirming,
-                    filled: isConfirming
+                    isConfirming,
+                    isConfirming
                 ))
             {
                 if (isConfirming)
                 {
-                    this.confirmDeleteGUID = null;
-                    this.Report(this.profiles.DeleteProfile(profile.GUID));
+                    confirmDeleteGUID = null;
+                    Report(profiles.DeleteProfile(profile.GUID));
                 }
                 else
                 {
-                    this.confirmDeleteGUID  = profile.GUID;
-                    this.confirmDeleteUntil = ImGui.GetTime() + DELETE_CONFIRM_SECONDS;
+                    confirmDeleteGUID  = profile.GUID;
+                    confirmDeleteUntil = ImGui.GetTime() + DELETE_CONFIRM_SECONDS;
                 }
             }
         }
@@ -377,7 +375,7 @@ internal sealed class ProfileManagerView
         if (!profile.IsDefault)
         {
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
-            var isRenamingThis = this.renamingProfileGUID == profile.GUID;
+            var isRenamingThis = renamingProfileGUID == profile.GUID;
 
             if (InstallerWidgets.IconButton
                 (
@@ -391,13 +389,13 @@ internal sealed class ProfileManagerView
                 ))
             {
                 if (isRenamingThis)
-                    this.renamingProfileGUID = null;
+                    renamingProfileGUID = null;
                 else
                 {
-                    this.renamingProfileGUID = profile.GUID;
-                    this.renamingName        = profile.Name;
-                    this.focusRenameInput    = true;
-                    this.confirmDeleteGUID   = null;
+                    renamingProfileGUID = profile.GUID;
+                    renamingName        = profile.Name;
+                    focusRenameInput    = true;
+                    confirmDeleteGUID   = null;
                 }
             }
         }
@@ -406,7 +404,7 @@ internal sealed class ProfileManagerView
         x -= btnSize + gap;
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
         if (InstallerWidgets.IconButton("##clone", FontAwesomeIcon.Copy, "复制方案", InstallerTheme.TextMuted, !isBusy))
-            this.OpenCreate(profile.GUID, $"{profile.Name} 副本");
+            OpenCreate(profile.GUID, $"{profile.Name} 副本");
 
         // 槽位 1：切换按钮（激活项留空占位，由左侧“当前”徽章表达）
         const string SWITCH_LABEL = "切换";
@@ -417,16 +415,14 @@ internal sealed class ProfileManagerView
         {
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
             if (InstallerWidgets.Button("##switch", SWITCH_LABEL, enabled: !isBusy, width: switchW))
-                this.Report(this.profiles.SwitchProfile(profile.GUID));
+                Report(profiles.SwitchProfile(profile.GUID));
         }
 
         var contentLeft  = min.X + (14f * scale);
         var contentRight = x     - (12f * scale);
 
-        if (this.renamingProfileGUID == profile.GUID)
-        {
-            this.DrawInlineRename(profile, contentLeft, contentRight, controlY);
-        }
+        if (renamingProfileGUID == profile.GUID)
+            DrawInlineRename(profile, contentLeft, contentRight, controlY);
         else
         {
             DrawProfileRowInfo(profile, boundCharacters, contentLeft, contentRight, textY, drawList);
@@ -436,7 +432,7 @@ internal sealed class ProfileManagerView
             {
                 ImGui.SetCursorScreenPos(min);
                 if (ImGui.InvisibleButton("##row_switch", new Vector2(MathF.Max(1f, contentRight - min.X), rowHeight)))
-                    this.Report(this.profiles.SwitchProfile(profile.GUID));
+                    Report(profiles.SwitchProfile(profile.GUID));
             }
         }
 
@@ -454,24 +450,24 @@ internal sealed class ProfileManagerView
         ImGui.SetCursorScreenPos(new Vector2(left, controlY));
         ImGui.SetNextItemWidth(inputW);
 
-        if (this.focusRenameInput)
+        if (focusRenameInput)
         {
             ImGui.SetKeyboardFocusHere();
-            this.focusRenameInput = false;
+            focusRenameInput = false;
         }
 
         bool submitted;
         using (InstallerWidgets.PushInputStyle())
         using (InstallerWidgets.PushInputColors())
-            submitted = ImGui.InputText("##rename_input", ref this.renamingName, 128, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
+            submitted = ImGui.InputText("##rename_input", ref renamingName, 128, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
 
         if (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape))
         {
-            this.renamingProfileGUID = null;
+            renamingProfileGUID = null;
             return;
         }
 
-        var canSave = !string.IsNullOrWhiteSpace(this.renamingName);
+        var canSave = !string.IsNullOrWhiteSpace(renamingName);
         ImGui.SetCursorScreenPos(new Vector2(left + inputW + gap, controlY));
         submitted |= InstallerWidgets.IconButton("##save_rename", FontAwesomeIcon.Check, "保存", InstallerTheme.AccentText, canSave);
 
@@ -479,16 +475,16 @@ internal sealed class ProfileManagerView
 
         if (InstallerWidgets.IconButton("##cancel_rename", FontAwesomeIcon.Times, "取消", InstallerTheme.TextMuted))
         {
-            this.renamingProfileGUID = null;
+            renamingProfileGUID = null;
             return;
         }
 
         if (submitted && canSave)
         {
-            var nextName = this.renamingName.Trim();
-            this.renamingProfileGUID = null;
+            var nextName = renamingName.Trim();
+            renamingProfileGUID = null;
             if (!string.Equals(nextName, profile.Name, StringComparison.Ordinal))
-                this.Report(this.profiles.RenameProfile(profile.GUID, nextName));
+                Report(profiles.RenameProfile(profile.GUID, nextName));
         }
     }
 
@@ -565,9 +561,7 @@ internal sealed class ProfileManagerView
             if (ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) &&
                 ImGui.IsMouseHoveringRect(chipMin, chipMax)                           &&
                 boundCharacters is { Count: > 1 })
-            {
                 ImGui.SetTooltip(string.Join('\n', boundCharacters));
-            }
         }
     }
 
@@ -589,22 +583,22 @@ internal sealed class ProfileManagerView
         if (ImGui.MenuItem("将已启用插件保存为文件夹……"))
         {
             var profileName = profile.Name;
-            this.profileModals.ShowTextPrompt
+            profileModals.ShowTextPrompt
             (
                 "保存为文件夹",
                 profileName,
                 "创建",
                 name =>
                 {
-                    var res = this.profiles.CreateFolderFromActiveProfile(name);
+                    var res = profiles.CreateFolderFromActiveProfile(name);
 
                     if (res.Success)
                     {
-                        this.configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
-                        this.configuration.QueueSave();
+                        configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
+                        configuration.QueueSave();
                     }
                     else if (!string.IsNullOrEmpty(res.ErrorMessage))
-                        this.showError(res.ErrorMessage);
+                        showError(res.ErrorMessage);
                 }
             );
         }
@@ -627,7 +621,7 @@ internal sealed class ProfileManagerView
         ImGuiHelpers.ScaledDummy(4f);
 
         if (overview.CurrentCharacterContentID != 0)
-            this.DrawCurrentCharacterRow(overview);
+            DrawCurrentCharacterRow(overview);
 
         foreach (var binding in overview.Bindings)
         {
@@ -635,7 +629,7 @@ internal sealed class ProfileManagerView
                 continue;
 
             using var id = ImRaii.PushId($"bind_{binding.ContentID}");
-            this.DrawOfflineCharacterRow(binding, overview.Profiles);
+            DrawOfflineCharacterRow(binding, overview.Profiles);
         }
     }
 
@@ -653,17 +647,17 @@ internal sealed class ProfileManagerView
             overview.Profiles,
             profileGUID =>
             {
-                this.Report
+                Report
                 (
                     profileGUID.HasValue ?
-                        this.profiles.BindCharacter
+                        profiles.BindCharacter
                         (
                             overview.CurrentCharacterContentID,
                             overview.CurrentCharacterName       ?? string.Empty,
                             overview.CurrentCharacterServerName ?? string.Empty,
                             profileGUID.Value
                         ) :
-                        this.profiles.UnbindCharacter(overview.CurrentCharacterContentID)
+                        profiles.UnbindCharacter(overview.CurrentCharacterContentID)
                 );
             },
             false
@@ -683,11 +677,11 @@ internal sealed class ProfileManagerView
             profileList,
             profileGUID =>
             {
-                this.Report
+                Report
                 (
                     profileGUID.HasValue ?
-                        this.profiles.BindCharacter(binding.ContentID, binding.DisplayName, binding.ServerName, profileGUID.Value) :
-                        this.profiles.UnbindCharacter(binding.ContentID)
+                        profiles.BindCharacter(binding.ContentID, binding.DisplayName, binding.ServerName, profileGUID.Value) :
+                        profiles.UnbindCharacter(binding.ContentID)
                 );
             },
             true
@@ -787,7 +781,7 @@ internal sealed class ProfileManagerView
     private void Report(CommandResult result)
     {
         if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-            this.showError(result.ErrorMessage);
+            showError(result.ErrorMessage);
     }
 
     #region 常量

@@ -34,7 +34,7 @@ internal sealed class PluginFolder
     public Guid GUID => this.Model.GUID;
 
     /// <summary>
-    /// Gets or sets 文件夹名称。
+    /// Gets 文件夹名称。
     /// </summary>
     public string Name
     {
@@ -43,14 +43,16 @@ internal sealed class PluginFolder
             using (this.folderLock.EnterScope())
                 return this.Model.Name;
         }
-        set
-        {
-            using (this.folderLock.EnterScope())
-                this.Model.Name = value;
+    }
 
-            Service<DalamudConfiguration>.Get().QueueSave();
-            this.manager.NotifyDataChanged();
-        }
+    /// <summary>
+    /// 设置文件夹名称（由 <see cref="ProfileManager"/> 在校验唯一性后调用）。
+    /// </summary>
+    /// <param name="name">新名称。</param>
+    internal void SetName(string name)
+    {
+        using (this.folderLock.EnterScope())
+            this.Model.Name = name;
     }
 
     /// <summary>
