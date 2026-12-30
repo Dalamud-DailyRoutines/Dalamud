@@ -148,6 +148,19 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             }
         );
 
+        // 旧版合集指令，保留以兼容已有的宏
+        foreach (var (command, operation) in LegacyCollectionCommands)
+        {
+            this.cmd.AddHandler
+            (
+                command,
+                new CommandInfo((_, args) => this.OnLegacyCollectionCommand(args, operation))
+                {
+                    ShowInHelp = false
+                }
+            );
+        }
+
         this.framework.Update += this.FrameworkOnUpdate;
     }
 
@@ -164,6 +177,9 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
         this.cmd.RemoveHandler(COMMAND_DISABLE_FOLDER);
         this.cmd.RemoveHandler(COMMAND_ENABLE_FOLDER);
         this.cmd.RemoveHandler(COMMAND_SWITCH_PROFILE);
+
+        foreach (var (command, _) in LegacyCollectionCommands)
+            this.cmd.RemoveHandler(command);
 
         this.framework.Update -= this.FrameworkOnUpdate;
     }
@@ -436,8 +452,43 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
             return;
         }
 
+        this.QueueProfileSwitch(target);
+    }
+
+    private void QueueProfileSwitch(PluginProfile target)
+    {
         this.commandQueue.RemoveAll(x => x.Target is ProfileTarget);
         this.commandQueue.Add((new ProfileTarget(target.GUID, target.Name), PluginCommandOperation.Switch));
+    }
+
+    private void OnLegacyCollectionCommand(string arguments, PluginCommandOperation operation)
+    {
+        var name   = arguments.Replace("\"", string.Empty).Trim();
+        var folder = this.profileManager.Folders.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        // 含禁用项的旧合集会同时迁移为共用 GUID 的文件夹与方案，其中只有方案保留了禁用项
+        var profile = folder != null ?
+                          this.profileManager.FindProfile(folder.GUID) :
+                          this.profileManager.Profiles.FirstOrDefault(x => !x.IsDefault && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (profile == null)
+        {
+            if (folder == null)
+                this.chat.PrintError($"未找到由合集“{name}”迁移的方案或文件夹。");
+            else
+                this.OnFolderCommand(arguments, operation);
+            return;
+        }
+
+        var isActive = this.profileManager.ActiveProfileGUID == profile.GUID;
+        var activate = operation == PluginCommandOperation.Enable || (operation == PluginCommandOperation.Toggle && !isActive);
+
+        if (activate)
+            this.QueueProfileSwitch(profile);
+        else if (isActive && this.profileManager.FindProfile(ProfileManager.DefaultProfileGUID) is { } defaultProfile)
+            this.QueueProfileSwitch(defaultProfile);
+        else
+            this.chat.Print($"方案“{profile.Name}”当前未在使用。");
     }
 
     private void OnFolderCommand(string arguments, PluginCommandOperation operation)
@@ -503,6 +554,16 @@ internal sealed class PluginManagementCommandHandler : IInternalDisposableServic
     ) : Target;
 
     #region 常量
+
+    private static readonly (string Command, PluginCommandOperation Operation)[] LegacyCollectionCommands =
+    [
+        ("/xlenablecollection", PluginCommandOperation.Enable),
+        ("/xldisablecollection", PluginCommandOperation.Disable),
+        ("/xltogglecollection", PluginCommandOperation.Toggle),
+        ("/xlenableprofile", PluginCommandOperation.Enable),
+        ("/xldisableprofile", PluginCommandOperation.Disable),
+        ("/xltoggleprofile", PluginCommandOperation.Toggle)
+    ];
 
     public const string COMMAND_SWITCH_PROFILE      = "/xlprofile";
     public const string COMMAND_ENABLE_FOLDER       = "/xlenablefolder";

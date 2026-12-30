@@ -159,7 +159,7 @@ internal sealed class ProfileManagerView
             if (this.createBarOpen)
                 this.createBarOpen = false;
             else
-                this.OpenCreate();
+                this.OpenCreate(overview.ActiveProfileGUID);
         }
 
         ImGui.SetCursorScreenPos(start);
@@ -255,7 +255,8 @@ internal sealed class ProfileManagerView
 
         if (submitted && canSubmit)
         {
-            var result = this.profiles.CreateProfile(this.createName.Trim(), this.createSourceGUID, true);
+            // 仅复制当前方案时立即切换，此时不会改变任何插件的运行状态；其余情况由用户自行点击“切换”
+            var result = this.profiles.CreateProfile(this.createName.Trim(), this.createSourceGUID, this.createSourceGUID == overview.ActiveProfileGUID);
 
             if (result.Success)
             {

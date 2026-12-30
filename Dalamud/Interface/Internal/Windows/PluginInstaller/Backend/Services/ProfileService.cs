@@ -329,8 +329,16 @@ internal sealed class ProfileService : IDisposable
             return CommandResult.Fail("方案名称不能为空。");
 
         var prof = this.runtime.GetProfileManager();
-        if (prof == null || !prof.RenameProfile(profileGUID, trimmed))
-            return CommandResult.Fail("无法重命名此方案。");
+        if (prof == null)
+            return CommandResult.Fail("方案管理器尚未就绪。");
+
+        switch (prof.RenameProfile(profileGUID, trimmed))
+        {
+            case ProfileManager.RenameResult.NameInUse:
+                return CommandResult.Fail($"已有名为“{trimmed}”的方案。");
+            case ProfileManager.RenameResult.Invalid:
+                return CommandResult.Fail("无法重命名此方案。");
+        }
 
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult.Ok();
@@ -515,8 +523,16 @@ internal sealed class ProfileService : IDisposable
             return CommandResult.Fail("文件夹名称不能为空。");
 
         var prof = this.runtime.GetProfileManager();
-        if (prof == null || !prof.RenameFolder(folderGUID, trimmed))
-            return CommandResult.Fail("未找到指定文件夹。");
+        if (prof == null)
+            return CommandResult.Fail("方案管理器尚未就绪。");
+
+        switch (prof.RenameFolder(folderGUID, trimmed))
+        {
+            case ProfileManager.RenameResult.NameInUse:
+                return CommandResult.Fail($"已有名为“{trimmed}”的文件夹。");
+            case ProfileManager.RenameResult.Invalid:
+                return CommandResult.Fail("未找到指定文件夹。");
+        }
 
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
         return CommandResult.Ok();
@@ -710,12 +726,9 @@ internal sealed class ProfileService : IDisposable
         if (prof == null)
             return CommandResult<Guid>.Fail("方案管理器尚未就绪。");
 
-        var imported = prof.ImportFolderFromShareCode(shareCode);
+        var imported = prof.ImportFolderFromShareCode(shareCode, customFolderName);
         if (imported == null)
             return CommandResult<Guid>.Fail("分享码无效或格式不受支持。");
-
-        if (!string.IsNullOrWhiteSpace(customFolderName))
-            imported.Name = customFolderName.Trim();
 
         this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
 

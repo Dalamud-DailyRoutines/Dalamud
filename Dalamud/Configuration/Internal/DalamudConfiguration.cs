@@ -432,6 +432,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public Guid ActiveProfileGUID { get; set; } = ProfileManager.DefaultProfileGUID;
 
     /// <summary>
+    /// Gets or sets 用户最近一次手动选择的插件方案 GUID，登录未绑定方案的角色时使用；尚未记录时为空。
+    /// </summary>
+    public Guid? ManualProfileGUID { get; set; }
+
+    /// <summary>
     /// Gets or sets 已保存的插件方案列表。
     /// </summary>
     public List<PluginProfileData> PluginProfiles { get; set; } = [];

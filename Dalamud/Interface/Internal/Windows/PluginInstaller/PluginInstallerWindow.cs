@@ -1199,7 +1199,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private void OpenToCreateProfile()
     {
         IsOpen = true;
-        profileManagerView.OpenCreate();
+        profileManagerView.OpenCreate(backend.Profiles.GetProfileOverview().ActiveProfileGUID);
         Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Profiles);
     }
 
