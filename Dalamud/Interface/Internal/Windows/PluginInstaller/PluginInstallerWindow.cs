@@ -54,7 +54,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private PluginCategoryManager.CategoryKind currentCategoryKind = PluginCategoryManager.CategoryKind.All;
     private string                             searchText          = string.Empty;
     private bool                               isSearchTextPrefilled;
-    private PluginSortKind                     sortKind             = PluginSortKind.Alphabetical;
     private bool                               showInstalledPlugins = true;
     private bool                               showUnsupportedPlugins;
     private bool                               showTestingPlugins = true;
@@ -407,7 +406,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             currentGroupKind,
             currentCategoryKind,
             searchText,
-            sortKind,
+            configuration.PluginListSortKind,
             showInstalledPlugins,
             showUnsupportedPlugins,
             showTestingPlugins,
@@ -1213,7 +1212,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void DrawPluginSortSelector(float width)
     {
-        var current = Array.Find(SortOptions, option => option.Kind == sortKind).Label;
+        var sortKind = configuration.PluginListSortKind;
+        var current  = Array.Find(SortOptions, option => option.Kind == sortKind).Label;
         ImGui.SetNextItemWidth(width);
         using var padding = InstallerWidgets.PushInputStyle();
         using var colors  = InstallerWidgets.PushInputColors();
@@ -1229,7 +1229,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         {
             if (ImGui.Selectable(option.Label, sortKind == option.Kind) && sortKind != option.Kind)
             {
-                sortKind = option.Kind;
+                configuration.PluginListSortKind = option.Kind;
+                configuration.QueueSave();
                 listView.ResetScroll();
             }
         }

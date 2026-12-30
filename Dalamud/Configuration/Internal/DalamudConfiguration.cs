@@ -104,6 +104,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public PluginGroupMode PluginListGroupMode { get; set; } = PluginGroupMode.ByRepo;
 
     /// <summary>
+    /// Gets or sets 插件安装器列表的排序方式。
+    /// </summary>
+    public PluginSortKind PluginListSortKind { get; set; } = PluginSortKind.Alphabetical;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the sidebar of the plugin installer shows labels instead of icons only.
     /// </summary>
     public bool PluginInstallerSidebarExpanded { get; set; }
