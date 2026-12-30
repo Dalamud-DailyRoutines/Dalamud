@@ -20,7 +20,7 @@ internal sealed class SettingsTabDtr : SettingsTab
     private int           dtrSpacing;
     private bool          dtrSwapDirection;
 
-    public override string Title => "基本信息";
+    public override string Title => "基本情报";
 
     public override SettingsOpenKind Kind => SettingsOpenKind.ServerInfoBar;
 
@@ -28,7 +28,7 @@ internal sealed class SettingsTabDtr : SettingsTab
 
     public override void Draw()
     {
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "插件可以向“基本信息”界面添加其他条目。\n可以在此调整顺序与启用禁用这些条目。");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "部分插件会向“基本情报”界面添加条目。\n可以在此调整条目的顺序并决定要显示哪些条目。");
 
         ImGuiHelpers.ScaledDummy(10);
 
@@ -143,13 +143,13 @@ internal sealed class SettingsTabDtr : SettingsTab
         ImGuiHelpers.ScaledDummy(10);
 
         ImGui.Text("间距");
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "调整“基本信息”界面中各条目之间的间距。");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "调整“基本情报”界面中各条目之间的间距。");
         ImGui.SliderInt("##Spacing"u8, ref this.dtrSpacing, 0, 40);
 
         ImGui.NewLine();
 
         ImGui.Text("排列方向");
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "勾选后，“基本信息”界面中的条目将向右展开。");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "“基本情报”界面中的条目将从向左展开调整为向右展开。");
         ImGui.Checkbox("向右展开"u8, ref this.dtrSwapDirection);
 
         base.Draw();

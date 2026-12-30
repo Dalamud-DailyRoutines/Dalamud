@@ -20,13 +20,13 @@ internal sealed class SettingsTabTooltips : SettingsTab
 
     public override SettingsEntry[] Entries { get; } = [];
 
-    public override string Title => "游戏提示框";
+    public override string Title => "道具帮助";
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Tooltips;
 
     public override void Draw()
     {
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "插件可以向游戏内提示框添加额外信息。\n可以在此调整顺序与启用禁用这些条目。");
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, "部分插件会向“道具帮助”界面添加条目。\n可以在此调整条目的顺序并决定要显示哪些条目。");
 
         ImGuiHelpers.ScaledDummy(10);
 

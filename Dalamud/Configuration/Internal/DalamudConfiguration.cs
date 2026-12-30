@@ -483,7 +483,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// <summary>
     /// Gets or sets the spacing used for DTR entries.
     /// </summary>
-    public int DtrSpacing { get; set; } = 10;
+    public int DtrSpacing { get; set; } = 6;
 
     /// <summary>
     /// Gets or sets a value indicating whether to swap the
