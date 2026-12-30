@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.FontIdentifier;
@@ -16,7 +15,6 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
-
 using TerraFX.Interop.DirectX;
 
 namespace Dalamud.Interface.ManagedFontAtlas.Internals;
@@ -26,8 +24,8 @@ namespace Dalamud.Interface.ManagedFontAtlas.Internals;
 /// </summary>
 internal sealed partial class FontAtlasFactory
 {
-    private static readonly Dictionary<ulong, List<(char Left, char Right, float Distance)>> PairAdjustmentsCache = [];
-    private static readonly Lock PairAdjustmentsCacheLock = new();
+    private static readonly Dictionary<ulong, List<(char Left, char Right, float Distance)>> PairAdjustmentsCache     = [];
+    private static readonly Lock                                                             PairAdjustmentsCacheLock = new();
 
     /// <summary>
     /// Implementations for <see cref="IFontAtlasBuildToolkitPreBuild"/> and
@@ -41,11 +39,11 @@ internal sealed partial class FontAtlasFactory
         private static readonly ushort FontAwesomeIconMax =
             (ushort)Enum.GetValues<FontAwesomeIcon>().Where(x => x > 0).Max();
 
-        private readonly DisposeSafety.ScopedFinalizer disposeAfterBuild = new();
+        private readonly DisposeSafety.ScopedFinalizer          disposeAfterBuild = new();
         private readonly GamePrebakedFontHandle.HandleSubstance gameFontHandleSubstance;
-        private readonly FontAtlasFactory factory;
-        private readonly FontAtlasBuiltData data;
-        private readonly List<Action> registeredPostBuildActions = [];
+        private readonly FontAtlasFactory                       factory;
+        private readonly FontAtlasBuiltData                     data;
+        private readonly List<Action>                           registeredPostBuildActions = [];
 
         /// <summary>
         /// Initializes a new instance of the <see cref="BuildToolkit"/> class.
@@ -54,16 +52,18 @@ internal sealed partial class FontAtlasFactory
         /// <param name="data">New atlas.</param>
         /// <param name="gameFontHandleSubstance">An instance of <see cref="GamePrebakedFontHandle.HandleSubstance"/>.</param>
         /// <param name="isAsync">Specify whether the current build operation is an asynchronous one.</param>
-        public BuildToolkit(
-            FontAtlasFactory factory,
-            FontAtlasBuiltData data,
+        public BuildToolkit
+        (
+            FontAtlasFactory                       factory,
+            FontAtlasBuiltData                     data,
             GamePrebakedFontHandle.HandleSubstance gameFontHandleSubstance,
-            bool isAsync)
+            bool                                   isAsync
+        )
         {
-            this.data = data;
+            this.data                    = data;
             this.gameFontHandleSubstance = gameFontHandleSubstance;
-            this.IsAsyncBuildOperation = isAsync;
-            this.factory = factory;
+            this.IsAsyncBuildOperation   = isAsync;
+            this.factory                 = factory;
         }
 
         /// <inheritdoc cref="IFontAtlasBuildToolkit.Font"/>
@@ -143,23 +143,28 @@ internal sealed partial class FontAtlasFactory
         public void RegisterPostBuild(Action action) => this.registeredPostBuildActions.Add(action);
 
         /// <inheritdoc/>
-        public unsafe ImFontPtr AddFontFromImGuiHeapAllocatedMemory(
-            void* dataPointer,
-            int dataSize,
+        public unsafe ImFontPtr AddFontFromImGuiHeapAllocatedMemory
+        (
+            void*             dataPointer,
+            int               dataSize,
             in SafeFontConfig fontConfig,
-            bool freeOnException,
-            string debugTag)
+            bool              freeOnException,
+            string            debugTag
+        )
         {
-            Log.Verbose(
+            Log.Verbose
+            (
                 "[{name}] 0x{atlas:X}: {funcname}(0x{dataPointer:X}, 0x{dataSize:X}, ...) from {tag}",
                 this.data.Owner?.Name ?? "(error)",
                 (nint)this.NewImAtlas.Handle,
                 nameof(this.AddFontFromImGuiHeapAllocatedMemory),
                 (nint)dataPointer,
                 dataSize,
-                debugTag);
+                debugTag
+            );
 
             var font = default(ImFontPtr);
+
             try
             {
                 fontConfig.ThrowOnInvalidValues();
@@ -174,8 +179,10 @@ internal sealed partial class FontAtlasFactory
                 if (fontConfig.GlyphRanges is not { Length: > 0 } ranges)
                     ranges = [1, 0xFFFE, 0];
 
-                raw.GlyphRanges = (ushort*)this.DisposeAfterBuild(
-                    GCHandle.Alloc(ranges, GCHandleType.Pinned)).AddrOfPinnedObject();
+                raw.GlyphRanges = (ushort*)this.DisposeAfterBuild
+                (
+                    GCHandle.Alloc(ranges, GCHandleType.Pinned)
+                ).AddrOfPinnedObject();
 
                 TrueTypeUtils.CheckImGuiCompatibleOrThrow(raw);
 
@@ -186,11 +193,13 @@ internal sealed partial class FontAtlasFactory
                 var hashIdent = (uint)dataHash.ToHashCode() | ((ulong)dataSize << 32);
 
                 List<(char Left, char Right, float Distance)> pairAdjustments;
+
                 using (PairAdjustmentsCacheLock.EnterScope())
                 {
                     if (!PairAdjustmentsCache.TryGetValue(hashIdent, out pairAdjustments))
                     {
                         PairAdjustmentsCache.Add(hashIdent, pairAdjustments = []);
+
                         try
                         {
                             pairAdjustments.AddRange(TrueTypeUtils.ExtractHorizontalPairAdjustments(raw).ToArray());
@@ -240,21 +249,28 @@ internal sealed partial class FontAtlasFactory
         /// <inheritdoc/>
         public ImFontPtr AddFontFromFile(string path, in SafeFontConfig fontConfig)
         {
-            return this.AddFontFromStream(
+            return this.AddFontFromStream
+            (
                 File.OpenRead(path),
                 fontConfig,
                 false,
-                $"{nameof(this.AddFontFromFile)}({path})");
+                $"{nameof(this.AddFontFromFile)}({path})"
+            );
         }
 
         /// <inheritdoc/>
-        public unsafe ImFontPtr AddFontFromStream(
-            Stream stream,
+        public unsafe ImFontPtr AddFontFromStream
+        (
+            Stream            stream,
             in SafeFontConfig fontConfig,
-            bool leaveOpen,
-            string debugTag)
+            bool              leaveOpen,
+            string            debugTag
+        )
         {
-            using var streamCloser = leaveOpen ? null : stream;
+            using var streamCloser = leaveOpen ?
+                                         null :
+                                         stream;
+
             if (!stream.CanSeek)
             {
                 // There is no need to dispose a MemoryStream.
@@ -265,15 +281,18 @@ internal sealed partial class FontAtlasFactory
 
             var length = checked((uint)stream.Length);
             var memory = ImGuiHelpers.AllocateMemory(length);
+
             try
             {
                 stream.ReadExactly(new(memory, checked((int)length)));
-                return this.AddFontFromImGuiHeapAllocatedMemory(
+                return this.AddFontFromImGuiHeapAllocatedMemory
+                (
                     memory,
                     checked((int)length),
                     fontConfig,
                     false,
-                    $"{nameof(this.AddFontFromStream)}({debugTag})");
+                    $"{nameof(this.AddFontFromStream)}({debugTag})"
+                );
             }
             catch
             {
@@ -283,22 +302,27 @@ internal sealed partial class FontAtlasFactory
         }
 
         /// <inheritdoc/>
-        public unsafe ImFontPtr AddFontFromMemory(
+        public unsafe ImFontPtr AddFontFromMemory
+        (
             ReadOnlySpan<byte> span,
-            in SafeFontConfig fontConfig,
-            string debugTag)
+            in SafeFontConfig  fontConfig,
+            string             debugTag
+        )
         {
             var length = span.Length;
             var memory = ImGuiHelpers.AllocateMemory(checked((uint)length));
+
             try
             {
                 span.CopyTo(new(memory, length));
-                return this.AddFontFromImGuiHeapAllocatedMemory(
+                return this.AddFontFromImGuiHeapAllocatedMemory
+                (
                     memory,
                     length,
                     fontConfig,
                     false,
-                    $"{nameof(this.AddFontFromMemory)}({debugTag})");
+                    $"{nameof(this.AddFontFromMemory)}({debugTag})"
+                );
             }
             catch
             {
@@ -325,10 +349,20 @@ internal sealed partial class FontAtlasFactory
                 }
                 else
                 {
-                    sfs = sfs with { SizePx = sizePx };
+                    sfs = sfs with
+                    {
+                        SizePx = sizePx
+                    };
                     font = sfs.AddToBuildToolkit(this);
                     if (sfs.FontId is not GameFontAndFamilyId { GameFontFamily: GameFontFamily.Axis })
-                        this.AddGameSymbol(new() { SizePx = sizePx, MergeFont = font });
+                        this.AddGameSymbol
+                        (
+                            new()
+                            {
+                                SizePx    = sizePx,
+                                MergeFont = font
+                            }
+                        );
                 }
             }
 
@@ -338,7 +372,14 @@ internal sealed partial class FontAtlasFactory
                 font = this.AddGameGlyphs(new(GameFontFamily.Axis, sizePx), glyphRanges, default);
             }
 
-            this.AttachExtraGlyphsForDalamudLanguage(new() { SizePx = sizePx, MergeFont = font });
+            this.AttachExtraGlyphsForDalamudLanguage
+            (
+                new()
+                {
+                    SizePx    = sizePx,
+                    MergeFont = font
+                }
+            );
             if (this.Font.IsNull)
                 this.Font = font;
             return font;
@@ -353,40 +394,49 @@ internal sealed partial class FontAtlasFactory
             switch (asset)
             {
                 case DalamudAsset.LodestoneGameSymbol when this.factory.HasGameSymbolsFontFile:
-                   return this.factory.AddFont(
-                       this,
-                       asset,
-                       fontConfig with
-                       {
-                           FontNo = 0,
-                           SizePx = (fontConfig.SizePx * 3) / 2,
-                       });
-
-                case DalamudAsset.LodestoneGameSymbol when !this.factory.HasGameSymbolsFontFile:
-                    return this.AddGameGlyphs(
-                        new(GameFontFamily.Axis, fontConfig.SizePx),
-                        fontConfig.GlyphRanges,
-                        fontConfig.MergeFont);
-
-                default:
-                    return this.factory.AddFont(
+                    return this.factory.AddFont
+                    (
                         this,
                         asset,
-                        fontConfig);
+                        fontConfig with
+                        {
+                            FontNo = 0,
+                            SizePx = (fontConfig.SizePx * 3) / 2,
+                        }
+                    );
+
+                case DalamudAsset.LodestoneGameSymbol when !this.factory.HasGameSymbolsFontFile:
+                    return this.AddGameGlyphs
+                    (
+                        new(GameFontFamily.Axis, fontConfig.SizePx),
+                        fontConfig.GlyphRanges,
+                        fontConfig.MergeFont
+                    );
+
+                default:
+                    return this.factory.AddFont
+                    (
+                        this,
+                        asset,
+                        fontConfig
+                    );
             }
         }
 
         /// <inheritdoc/>
-        public ImFontPtr AddFontAwesomeIconFont(in SafeFontConfig fontConfig) => this.AddDalamudAssetFont(
+        public ImFontPtr AddFontAwesomeIconFont(in SafeFontConfig fontConfig) => this.AddDalamudAssetFont
+        (
             DalamudAsset.FontAwesomeFreeSolid,
             fontConfig with
             {
                 GlyphRanges = [FontAwesomeIconMin, FontAwesomeIconMax, 0],
-            });
+            }
+        );
 
         /// <inheritdoc/>
         public ImFontPtr AddGameSymbol(in SafeFontConfig fontConfig) =>
-            this.AddDalamudAssetFont(
+            this.AddDalamudAssetFont
+            (
                 DalamudAsset.LodestoneGameSymbol,
                 fontConfig with
                 {
@@ -396,19 +446,22 @@ internal sealed partial class FontAtlasFactory
                         GamePrebakedFontHandle.SeIconCharMax,
                         0,
                     ],
-                });
+                }
+            );
 
         /// <inheritdoc/>
         public ImFontPtr AddGameGlyphs(GameFontStyle gameFontStyle, ushort[]? glyphRanges, ImFontPtr mergeFont) =>
             this.gameFontHandleSubstance.AttachGameGlyphs(this, mergeFont, gameFontStyle, glyphRanges);
 
         /// <inheritdoc/>
-        public void AttachWindowsDefaultFont(
-            CultureInfo cultureInfo,
+        public void AttachWindowsDefaultFont
+        (
+            CultureInfo       cultureInfo,
             in SafeFontConfig fontConfig,
-            int weight = (int)DWRITE_FONT_WEIGHT.DWRITE_FONT_WEIGHT_NORMAL,
-            int stretch = (int)DWRITE_FONT_STRETCH.DWRITE_FONT_STRETCH_NORMAL,
-            int style = (int)DWRITE_FONT_STYLE.DWRITE_FONT_STYLE_NORMAL)
+            int               weight  = (int)DWRITE_FONT_WEIGHT.DWRITE_FONT_WEIGHT_NORMAL,
+            int               stretch = (int)DWRITE_FONT_STRETCH.DWRITE_FONT_STRETCH_NORMAL,
+            int               style   = (int)DWRITE_FONT_STYLE.DWRITE_FONT_STYLE_NORMAL
+        )
         {
             var targetFont = fontConfig.MergeFont;
             if (targetFont.IsNull)
@@ -418,134 +471,137 @@ internal sealed partial class FontAtlasFactory
 
             // https://learn.microsoft.com/en-us/windows/apps/design/globalizing/loc-international-fonts
             var splitTag = cultureInfo.IetfLanguageTag.Split("-");
-            foreach (var test in new[]
-                     {
-                         cultureInfo.IetfLanguageTag,
-                         $"{splitTag[0]}-{splitTag[^1]}",
-                     })
+
+            foreach (var test in new[] { cultureInfo.IetfLanguageTag, $"{splitTag[0]}-{splitTag[^1]}", })
             {
                 var familyName = test switch
                 {
-                    "af-ZA" => "Segoe UI",
-                    "am-ET" => "Ebrima",
-                    "ar-SA" => "Segoe UI",
-                    "as-IN" => "Nirmala UI",
-                    "az-Latn-AZ" => "Segoe UI",
-                    "be-BY" => "Segoe UI",
-                    "bg-BG" => "Segoe UI",
-                    "bn-BD" => "Nirmala UI",
-                    "bn-IN" => "Nirmala UI",
-                    "bs-Latn-BA" => "Segoe UI",
-                    "ca-ES" => "Segoe UI",
+                    "af-ZA"          => "Segoe UI",
+                    "am-ET"          => "Ebrima",
+                    "ar-SA"          => "Segoe UI",
+                    "as-IN"          => "Nirmala UI",
+                    "az-Latn-AZ"     => "Segoe UI",
+                    "be-BY"          => "Segoe UI",
+                    "bg-BG"          => "Segoe UI",
+                    "bn-BD"          => "Nirmala UI",
+                    "bn-IN"          => "Nirmala UI",
+                    "bs-Latn-BA"     => "Segoe UI",
+                    "ca-ES"          => "Segoe UI",
                     "ca-ES-valencia" => "Segoe UI",
-                    "chr-CHER-US" => "Gadugi",
-                    "cs-CZ" => "Segoe UI",
-                    "cy-GB" => "Segoe UI",
-                    "da-DK" => "Segoe UI",
-                    "de-DE" => "Segoe UI",
-                    "el-GR" => "Segoe UI",
-                    "en-GB" => "Segoe UI",
-                    "es-ES" => "Segoe UI",
-                    "et-EE" => "Segoe UI",
-                    "eu-ES" => "Segoe UI",
-                    "fa-IR" => "Segoe UI",
-                    "fi-FI" => "Segoe UI",
-                    "fil-PH" => "Segoe UI",
-                    "fr-FR" => "Segoe UI",
-                    "ga-IE" => "Segoe UI",
-                    "gd-GB" => "Segoe UI",
-                    "gl-ES" => "Segoe UI",
-                    "gu-IN" => "Nirmala UI",
-                    "ha-Latn-NG" => "Segoe UI",
-                    "he-IL" => "Segoe UI",
-                    "hi-IN" => "Nirmala UI",
-                    "hr-HR" => "Segoe UI",
-                    "hu-HU" => "Segoe UI",
-                    "hy-AM" => "Segoe UI",
-                    "id-ID" => "Segoe UI",
-                    "ig-NG" => "Segoe UI",
-                    "is-IS" => "Segoe UI",
-                    "it-IT" => "Segoe UI",
-                    "ja-JP" => "Yu Gothic UI",
-                    "ka-GE" => "Segoe UI",
-                    "kk-KZ" => "Segoe UI",
-                    "km-KH" => "Leelawadee UI",
-                    "kn-IN" => "Nirmala UI",
-                    "ko-KR" => "Malgun Gothic",
-                    "kok-IN" => "Nirmala UI",
-                    "ku-ARAB-IQ" => "Segoe UI",
-                    "ky-KG" => "Segoe UI",
-                    "lb-LU" => "Segoe UI",
-                    "lt-LT" => "Segoe UI",
-                    "lv-LV" => "Segoe UI",
-                    "mi-NZ" => "Segoe UI",
-                    "mk-MK" => "Segoe UI",
-                    "ml-IN" => "Nirmala UI",
-                    "mn-MN" => "Segoe UI",
-                    "mr-IN" => "Nirmala UI",
-                    "ms-MY" => "Segoe UI",
-                    "mt-MT" => "Segoe UI",
-                    "nb-NO" => "Segoe UI",
-                    "ne-NP" => "Nirmala UI",
-                    "nl-NL" => "Segoe UI",
-                    "nn-NO" => "Segoe UI",
-                    "nso-ZA" => "Segoe UI",
-                    "or-IN" => "Nirmala UI",
-                    "pa-Arab-PK" => "Segoe UI",
-                    "pa-IN" => "Nirmala UI",
-                    "pl-PL" => "Segoe UI",
-                    "prs-AF" => "Segoe UI",
-                    "pt-BR" => "Segoe UI",
-                    "pt-PT" => "Segoe UI",
-                    "qut-GT" => "Segoe UI",
-                    "quz-PE" => "Segoe UI",
-                    "ro-RO" => "Segoe UI",
-                    "ru-RU" => "Segoe UI",
-                    "rw-RW" => "Segoe UI",
-                    "sd-Arab-PK" => "Segoe UI",
-                    "si-LK" => "Nirmala UI",
-                    "sk-SK" => "Segoe UI",
-                    "sl-SI" => "Segoe UI",
-                    "sq-AL" => "Segoe UI",
-                    "sr-Cyrl-BA" => "Segoe UI",
-                    "sr-Cyrl-CS" => "Segoe UI",
-                    "sr-Latn-CS" => "Segoe UI",
-                    "sv-SE" => "Segoe UI",
-                    "sw-KE" => "Segoe UI",
-                    "ta-IN" => "Nirmala UI",
-                    "te-IN" => "Nirmala UI",
-                    "tg-Cyrl-TJ" => "Segoe UI",
-                    "th-TH" => "Leelawadee UI",
-                    "ti-ET" => "Ebrima",
-                    "tk-TM" => "Segoe UI",
-                    "tn-ZA" => "Segoe UI",
-                    "tr-TR" => "Segoe UI",
-                    "tt-RU" => "Segoe UI",
-                    "ug-CN" => "Segoe UI",
-                    "uk-UA" => "Segoe UI",
-                    "ur-PK" => "Segoe UI",
-                    "uz-Latn-UZ" => "Segoe UI",
-                    "vi-VN" => "Segoe UI",
-                    "wo-SN" => "Segoe UI",
-                    "xh-ZA" => "Segoe UI",
-                    "yo-NG" => "Segoe UI",
-                    "zh-CN" => "Microsoft YaHei UI",
-                    "zh-HK" => "Microsoft JhengHei UI",
-                    "zh-TW" => "Microsoft JhengHei UI",
-                    "zh-Hans" => "Microsoft YaHei UI",
-                    "zh-Hant" => "Microsoft YaHei UI",
-                    "zu-ZA" => "Segoe UI",
-                    _ => null,
+                    "chr-CHER-US"    => "Gadugi",
+                    "cs-CZ"          => "Segoe UI",
+                    "cy-GB"          => "Segoe UI",
+                    "da-DK"          => "Segoe UI",
+                    "de-DE"          => "Segoe UI",
+                    "el-GR"          => "Segoe UI",
+                    "en-GB"          => "Segoe UI",
+                    "es-ES"          => "Segoe UI",
+                    "et-EE"          => "Segoe UI",
+                    "eu-ES"          => "Segoe UI",
+                    "fa-IR"          => "Segoe UI",
+                    "fi-FI"          => "Segoe UI",
+                    "fil-PH"         => "Segoe UI",
+                    "fr-FR"          => "Segoe UI",
+                    "ga-IE"          => "Segoe UI",
+                    "gd-GB"          => "Segoe UI",
+                    "gl-ES"          => "Segoe UI",
+                    "gu-IN"          => "Nirmala UI",
+                    "ha-Latn-NG"     => "Segoe UI",
+                    "he-IL"          => "Segoe UI",
+                    "hi-IN"          => "Nirmala UI",
+                    "hr-HR"          => "Segoe UI",
+                    "hu-HU"          => "Segoe UI",
+                    "hy-AM"          => "Segoe UI",
+                    "id-ID"          => "Segoe UI",
+                    "ig-NG"          => "Segoe UI",
+                    "is-IS"          => "Segoe UI",
+                    "it-IT"          => "Segoe UI",
+                    "ja-JP"          => "Yu Gothic UI",
+                    "ka-GE"          => "Segoe UI",
+                    "kk-KZ"          => "Segoe UI",
+                    "km-KH"          => "Leelawadee UI",
+                    "kn-IN"          => "Nirmala UI",
+                    "ko-KR"          => "Malgun Gothic",
+                    "kok-IN"         => "Nirmala UI",
+                    "ku-ARAB-IQ"     => "Segoe UI",
+                    "ky-KG"          => "Segoe UI",
+                    "lb-LU"          => "Segoe UI",
+                    "lt-LT"          => "Segoe UI",
+                    "lv-LV"          => "Segoe UI",
+                    "mi-NZ"          => "Segoe UI",
+                    "mk-MK"          => "Segoe UI",
+                    "ml-IN"          => "Nirmala UI",
+                    "mn-MN"          => "Segoe UI",
+                    "mr-IN"          => "Nirmala UI",
+                    "ms-MY"          => "Segoe UI",
+                    "mt-MT"          => "Segoe UI",
+                    "nb-NO"          => "Segoe UI",
+                    "ne-NP"          => "Nirmala UI",
+                    "nl-NL"          => "Segoe UI",
+                    "nn-NO"          => "Segoe UI",
+                    "nso-ZA"         => "Segoe UI",
+                    "or-IN"          => "Nirmala UI",
+                    "pa-Arab-PK"     => "Segoe UI",
+                    "pa-IN"          => "Nirmala UI",
+                    "pl-PL"          => "Segoe UI",
+                    "prs-AF"         => "Segoe UI",
+                    "pt-BR"          => "Segoe UI",
+                    "pt-PT"          => "Segoe UI",
+                    "qut-GT"         => "Segoe UI",
+                    "quz-PE"         => "Segoe UI",
+                    "ro-RO"          => "Segoe UI",
+                    "ru-RU"          => "Segoe UI",
+                    "rw-RW"          => "Segoe UI",
+                    "sd-Arab-PK"     => "Segoe UI",
+                    "si-LK"          => "Nirmala UI",
+                    "sk-SK"          => "Segoe UI",
+                    "sl-SI"          => "Segoe UI",
+                    "sq-AL"          => "Segoe UI",
+                    "sr-Cyrl-BA"     => "Segoe UI",
+                    "sr-Cyrl-CS"     => "Segoe UI",
+                    "sr-Latn-CS"     => "Segoe UI",
+                    "sv-SE"          => "Segoe UI",
+                    "sw-KE"          => "Segoe UI",
+                    "ta-IN"          => "Nirmala UI",
+                    "te-IN"          => "Nirmala UI",
+                    "tg-Cyrl-TJ"     => "Segoe UI",
+                    "th-TH"          => "Leelawadee UI",
+                    "ti-ET"          => "Ebrima",
+                    "tk-TM"          => "Segoe UI",
+                    "tn-ZA"          => "Segoe UI",
+                    "tr-TR"          => "Segoe UI",
+                    "tt-RU"          => "Segoe UI",
+                    "ug-CN"          => "Segoe UI",
+                    "uk-UA"          => "Segoe UI",
+                    "ur-PK"          => "Segoe UI",
+                    "uz-Latn-UZ"     => "Segoe UI",
+                    "vi-VN"          => "Segoe UI",
+                    "wo-SN"          => "Segoe UI",
+                    "xh-ZA"          => "Segoe UI",
+                    "yo-NG"          => "Segoe UI",
+                    "zh-CN"          => "Microsoft YaHei UI",
+                    "zh-HK"          => "Microsoft JhengHei UI",
+                    "zh-TW"          => "Microsoft JhengHei UI",
+                    "zh-Hans"        => "Microsoft YaHei UI",
+                    "zh-Hant"        => "Microsoft YaHei UI",
+                    "zu-ZA"          => "Segoe UI",
+                    _                => null,
                 };
                 if (familyName is null)
                     continue;
                 var family = IFontFamilyId
                              .ListSystemFonts(false)
-                             .FirstOrDefault(
-                                 x => x.EnglishName.Equals(familyName, StringComparison.InvariantCultureIgnoreCase));
+                             .FirstOrDefault(x => x.EnglishName.Equals(familyName, StringComparison.InvariantCultureIgnoreCase));
                 if (family?.Fonts[family.FindBestMatch(weight, stretch, style)] is not { } font)
                     return;
-                font.AddToBuildToolkit(this, fontConfig with { MergeFont = targetFont });
+                font.AddToBuildToolkit
+                (
+                    this,
+                    fontConfig with
+                    {
+                        MergeFont = targetFont
+                    }
+                );
                 return;
             }
         }
@@ -560,43 +616,47 @@ internal sealed partial class FontAtlasFactory
                 return;
 
             var dalamudConfiguration = Service<DalamudConfiguration>.Get();
-            var ime = Service<DalamudIme>.GetNullable();
+            var ime                  = Service<DalamudIme>.GetNullable();
 
             string langTag = null;
-            // fontNo: 0 = japanese, 1 = traditional chinese, 2 = simplified chinese, 3 = korean
-            int fontNo = 0;
+            // fontNo: 0 = japanese, 1 = korean, 2 = simplified chinese, 3 = traditional chinese
+            var fontNo = 0;
 
             if (dalamudConfiguration.EffectiveLanguage == "tw")
             {
                 langTag = "zh-hant";
-                fontNo = 1;
+                fontNo  = 3;
             }
             else if (dalamudConfiguration.EffectiveLanguage == "zh" || ime?.EncounteredHan is true)
             {
                 langTag = "zh-hans";
-                fontNo = 2;
+                fontNo  = 2;
             }
             else if (dalamudConfiguration.EffectiveLanguage == "ko" || ime?.EncounteredHangul is true)
             {
                 langTag = "ko-kr";
-                fontNo = 3;
+                fontNo  = 1;
             }
 
-            Log.Debug($"Loading extra glyphs for language tag '{langTag}' (font no {fontNo})");
+            Log.Debug("Loading extra glyphs for language tag '{LangTag}' (font no {FontNo})", langTag, fontNo);
+
             if (langTag != null)
             {
                 var builder = default(FluentGlyphRangeBuilder).WithLanguage(langTag);
-                if (fontNo is 1 or 2)
+
+                if (fontNo is 2 or 3)
                     builder = builder.WithLanguage("ja").WithLanguage("ko");
 
-                this.AddDalamudAssetFont(
+                this.AddDalamudAssetFont
+                (
                     DalamudAsset.NotoSansCjkRegular,
                     fontConfig with
                     {
                         FontNo = fontNo,
                         MergeFont = targetFont,
-                        GlyphRanges = builder.BuildExact(),
-                    });
+                        GlyphRanges = builder.BuildExact()
+                    }
+                );
             }
         }
 
@@ -611,6 +671,7 @@ internal sealed partial class FontAtlasFactory
         public unsafe void PreBuild()
         {
             var configData = this.data.ConfigData;
+
             foreach (ref var config in configData.DataSpan)
             {
                 if (this.GetFontScaleMode(config.DstFont) != FontScaleMode.Default)
@@ -620,11 +681,15 @@ internal sealed partial class FontAtlasFactory
 
                 config.GlyphMaxAdvanceX *= this.Scale;
                 if (float.IsInfinity(config.GlyphMaxAdvanceX) || float.IsNaN(config.GlyphMaxAdvanceX))
-                    config.GlyphMaxAdvanceX = config.GlyphMaxAdvanceX > 0 ? float.MaxValue : -float.MaxValue;
+                    config.GlyphMaxAdvanceX = config.GlyphMaxAdvanceX > 0 ?
+                                                  float.MaxValue :
+                                                  -float.MaxValue;
 
                 config.GlyphMinAdvanceX *= this.Scale;
                 if (float.IsInfinity(config.GlyphMinAdvanceX) || float.IsNaN(config.GlyphMinAdvanceX))
-                    config.GlyphMinAdvanceX = config.GlyphMinAdvanceX > 0 ? float.MaxValue : -float.MaxValue;
+                    config.GlyphMinAdvanceX = config.GlyphMinAdvanceX > 0 ?
+                                                  float.MaxValue :
+                                                  -float.MaxValue;
 
                 config.GlyphOffset *= this.Scale;
             }
@@ -637,9 +702,15 @@ internal sealed partial class FontAtlasFactory
             // We add a dummy font to prevent that.
             if (this.data.ConfigData.Length == 0)
             {
-                this.AddDalamudAssetFont(
-                    DalamudAsset.NotoSansCjkMedium,
-                    new() { GlyphRanges = [' ', ' ', '\0'], SizePx = 1 });
+                this.AddDalamudAssetFont
+                (
+                    DalamudAsset.NotoSansCjkRegular,
+                    new()
+                    {
+                        GlyphRanges = [' ', ' ', '\0'],
+                        SizePx      = 1
+                    }
+                );
             }
 
             if (!this.NewImAtlas.Build())
@@ -651,6 +722,7 @@ internal sealed partial class FontAtlasFactory
         public unsafe void PostBuild()
         {
             var scale = this.Scale;
+
             foreach (ref var font in this.Fonts.DataSpan)
             {
                 if (this.GetFontScaleMode(font) != FontScaleMode.SkipHandling)
@@ -694,28 +766,35 @@ internal sealed partial class FontAtlasFactory
         public unsafe void UploadTextures()
         {
             var buf = Array.Empty<byte>();
+
             try
             {
                 var use4 = this.factory.TextureManager.IsDxgiFormatSupported(DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM);
-                var bpp = use4 ? 2 : 4;
-                var width = this.NewImAtlas.TexWidth;
-                var height = this.NewImAtlas.TexHeight;
+                var bpp = use4 ?
+                              2 :
+                              4;
+                var width       = this.NewImAtlas.TexWidth;
+                var height      = this.NewImAtlas.TexHeight;
                 var textureSpan = this.data.ImTextures.DataSpan;
+
                 for (var i = 0; i < textureSpan.Length; i++)
                 {
                     ref var texture = ref textureSpan[i];
                     var name =
                         $"{nameof(FontAtlasBuiltData)}[{this.data.Owner?.Name ?? "-"}][0x{(long)this.data.Atlas.Handle:X}][{i}]";
+
                     if (!texture.TexID.IsNull)
                     {
                         // Nothing to do
                     }
                     else if (texture.TexPixelsRGBA32 is not null)
                     {
-                        var wrap = this.factory.TextureManager.CreateFromRaw(
+                        var wrap = this.factory.TextureManager.CreateFromRaw
+                        (
                             RawImageSpecification.Rgba32(width, height),
                             new(texture.TexPixelsRGBA32, width * height * 4),
-                            name);
+                            name
+                        );
                         this.factory.TextureManager.Blame(wrap, this.data.Owner?.OwnerPlugin);
                         this.data.AddExistingTexture(wrap);
                         texture.TexID = wrap.Handle;
@@ -723,6 +802,7 @@ internal sealed partial class FontAtlasFactory
                     else if (texture.TexPixelsAlpha8 is not null)
                     {
                         var numPixels = width * height;
+
                         if (buf.Length < numPixels * bpp)
                         {
                             ArrayPool<byte>.Shared.Return(buf);
@@ -732,9 +812,11 @@ internal sealed partial class FontAtlasFactory
                         fixed (void* pBuf = buf)
                         {
                             var sourcePtr = texture.TexPixelsAlpha8;
+
                             if (use4)
                             {
                                 var target = (ushort*)pBuf;
+
                                 while (numPixels-- > 0)
                                 {
                                     *target = (ushort)((*sourcePtr << 8) | 0x0FFF);
@@ -745,6 +827,7 @@ internal sealed partial class FontAtlasFactory
                             else
                             {
                                 var target = (uint*)pBuf;
+
                                 while (numPixels-- > 0)
                                 {
                                     *target = (uint)((*sourcePtr << 24) | 0x00FFFFFF);
@@ -754,14 +837,20 @@ internal sealed partial class FontAtlasFactory
                             }
                         }
 
-                        var wrap = this.factory.TextureManager.CreateFromRaw(
-                            new(
+                        var wrap = this.factory.TextureManager.CreateFromRaw
+                        (
+                            new
+                            (
                                 width,
                                 height,
-                                (int)(use4 ? DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM : DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM),
-                                width * bpp),
+                                (int)(use4 ?
+                                          DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM :
+                                          DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM),
+                                width * bpp
+                            ),
                             buf,
-                            name);
+                            name
+                        );
                         this.factory.TextureManager.Blame(wrap, this.data.Owner?.OwnerPlugin);
                         this.data.AddExistingTexture(wrap);
                         texture.TexID = wrap.Handle;
@@ -769,9 +858,11 @@ internal sealed partial class FontAtlasFactory
                     }
                     else
                     {
-                        Log.Warning(
+                        Log.Warning
+                        (
                             "[{name}]: TexID, TexPixelsRGBA32, and TexPixelsAlpha8 are all null",
-                            this.data.Owner?.Name ?? "(error)");
+                            this.data.Owner?.Name ?? "(error)"
+                        );
                     }
 
                     if (texture.TexPixelsRGBA32 is not null)
@@ -789,16 +880,19 @@ internal sealed partial class FontAtlasFactory
         }
 
         /// <inheritdoc/>
-        public unsafe void CopyGlyphsAcrossFonts(
+        public unsafe void CopyGlyphsAcrossFonts
+        (
             ImFontPtr source,
             ImFontPtr target,
-            bool missingOnly,
-            bool rebuildLookupTable = true,
-            char rangeLow = ' ',
-            char rangeHigh = '\uFFFE')
+            bool      missingOnly,
+            bool      rebuildLookupTable = true,
+            char      rangeLow           = ' ',
+            char      rangeHigh          = '\uFFFE'
+        )
         {
             var sourceFound = false;
             var targetFound = false;
+
             foreach (var f in this.Fonts)
             {
                 sourceFound |= f.Handle == source.Handle;
@@ -807,13 +901,15 @@ internal sealed partial class FontAtlasFactory
 
             if (sourceFound && targetFound)
             {
-                ImGuiHelpers.CopyGlyphsAcrossFonts(
+                ImGuiHelpers.CopyGlyphsAcrossFonts
+                (
                     source,
                     target,
                     missingOnly,
                     false,
                     rangeLow,
-                    rangeHigh);
+                    rangeHigh
+                );
                 if (rebuildLookupTable)
                     this.BuildLookupTable(target);
             }
@@ -823,21 +919,22 @@ internal sealed partial class FontAtlasFactory
         public unsafe void BuildLookupTable(ImFontPtr font)
         {
             // Need to clear previous Fallback pointers before BuildLookupTable, or it may crash
-            font.Handle->FallbackGlyph = null;
+            font.Handle->FallbackGlyph   = null;
             font.Handle->FallbackHotData = null;
             font.BuildLookupTable();
 
             // Need to fix our custom ImGui, so that imgui_widgets.cpp:3656 stops thinking
             // Codepoint < FallbackHotData.size always means that it's not fallback char.
             // Otherwise, having a fallback character in ImGui.InputText gets strange.
-            var indexedHotData = font.IndexedHotDataWrapped();
-            var indexLookup = font.IndexLookupWrapped();
+            var     indexedHotData  = font.IndexedHotDataWrapped();
+            var     indexLookup     = font.IndexLookupWrapped();
             ref var fallbackHotData = ref *(ImGuiHelpers.ImFontGlyphHotDataReal*)font.Handle->FallbackHotData;
+
             for (var codepoint = 0; codepoint < indexedHotData.Length; codepoint++)
             {
                 if (indexLookup[codepoint] == ushort.MaxValue)
                 {
-                    indexedHotData[codepoint].AdvanceX = fallbackHotData.AdvanceX;
+                    indexedHotData[codepoint].AdvanceX      = fallbackHotData.AdvanceX;
                     indexedHotData[codepoint].OccupiedWidth = fallbackHotData.OccupiedWidth;
                 }
             }
@@ -846,8 +943,9 @@ internal sealed partial class FontAtlasFactory
         /// <inheritdoc/>
         public void FitRatio(ImFontPtr font, bool rebuildLookupTable = true)
         {
-            var nsize = font.FontSize;
+            var nsize  = font.FontSize;
             var glyphs = font.GlyphsWrapped();
+
             foreach (ref var glyph in glyphs.DataSpan)
             {
                 var ratio = 1f;
@@ -857,10 +955,10 @@ internal sealed partial class FontAtlasFactory
                     ratio = Math.Max(ratio, (glyph.Y1 - glyph.Y0) / nsize);
                 var w = MathF.Round((glyph.X1 - glyph.X0) / ratio, MidpointRounding.ToZero);
                 var h = MathF.Round((glyph.Y1 - glyph.Y0) / ratio, MidpointRounding.AwayFromZero);
-                glyph.X0 = MathF.Round((nsize - w) / 2f, MidpointRounding.ToZero);
-                glyph.Y0 = MathF.Round((nsize - h) / 2f, MidpointRounding.AwayFromZero);
-                glyph.X1 = glyph.X0 + w;
-                glyph.Y1 = glyph.Y0 + h;
+                glyph.X0       = MathF.Round((nsize - w) / 2f, MidpointRounding.ToZero);
+                glyph.Y0       = MathF.Round((nsize - h) / 2f, MidpointRounding.AwayFromZero);
+                glyph.X1       = glyph.X0 + w;
+                glyph.Y1       = glyph.Y0 + h;
                 glyph.AdvanceX = nsize;
             }
 

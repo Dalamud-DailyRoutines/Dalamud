@@ -5,16 +5,13 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reactive.Disposables;
 using System.Threading;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
 using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
 using Dalamud.Utility;
-
 using Lumina.Data.Files;
-
 using Vector4 = System.Numerics.Vector4;
 
 namespace Dalamud.Interface.ManagedFontAtlas.Internals;
@@ -102,9 +99,9 @@ internal class GamePrebakedFontHandle : FontHandle
     /// </summary>
     internal sealed class HandleManager : IFontHandleManager
     {
-        private readonly Dictionary<GameFontStyle, int> gameFontsRc = [];
-        private readonly HashSet<GamePrebakedFontHandle> handles = [];
-        private readonly Lock syncRoot = new();
+        private readonly Dictionary<GameFontStyle, int>  gameFontsRc = [];
+        private readonly HashSet<GamePrebakedFontHandle> handles     = [];
+        private readonly Lock                            syncRoot    = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="HandleManager"/> class.
@@ -114,7 +111,7 @@ internal class GamePrebakedFontHandle : FontHandle
         public HandleManager(string atlasName, IGameFontTextureProvider gameFontTextureProvider)
         {
             this.GameFontTextureProvider = gameFontTextureProvider;
-            this.Name = $"{atlasName}:{nameof(GamePrebakedFontHandle)}:Manager";
+            this.Name                    = $"{atlasName}:{nameof(GamePrebakedFontHandle)}:Manager";
         }
 
         /// <inheritdoc/>
@@ -140,13 +137,14 @@ internal class GamePrebakedFontHandle : FontHandle
         /// <inheritdoc cref="IFontAtlas.NewGameFontHandle"/>
         public IFontHandle NewFontHandle(GameFontStyle style)
         {
-            var handle = new GamePrebakedFontHandle(this, style);
+            var  handle = new GamePrebakedFontHandle(this, style);
             bool suggestRebuild;
+
             using (this.syncRoot.EnterScope())
             {
                 this.handles.Add(handle);
                 this.gameFontsRc[style] = this.gameFontsRc.GetValueOrDefault(style, 0) + 1;
-                suggestRebuild = this.Substance?.GetFontPtr(handle).IsNotNullAndLoaded() is not true;
+                suggestRebuild          = this.Substance?.GetFontPtr(handle).IsNotNullAndLoaded() is not true;
             }
 
             if (suggestRebuild)
@@ -185,13 +183,13 @@ internal class GamePrebakedFontHandle : FontHandle
     /// </summary>
     internal sealed class HandleSubstance : IFontHandleSubstance
     {
-        private readonly HandleManager handleManager;
+        private readonly HandleManager          handleManager;
         private readonly HashSet<GameFontStyle> gameFontStyles;
 
         // Owned by this class, but ImFontPtr values still do not belong to this.
-        private readonly Dictionary<GameFontStyle, FontDrawPlan> fonts = [];
-        private readonly Dictionary<GameFontStyle, Exception?> buildExceptions = [];
-        private readonly List<(ImFontPtr Font, GameFontStyle Style, ushort[]? Ranges)> attachments = [];
+        private readonly Dictionary<GameFontStyle, FontDrawPlan>                       fonts           = [];
+        private readonly Dictionary<GameFontStyle, Exception?>                         buildExceptions = [];
+        private readonly List<(ImFontPtr Font, GameFontStyle Style, ushort[]? Ranges)> attachments     = [];
 
         private readonly HashSet<ImFontPtr> templatedFonts = [];
 
@@ -202,18 +200,20 @@ internal class GamePrebakedFontHandle : FontHandle
         /// <param name="dataRoot">The data root.</param>
         /// <param name="relevantHandles">The relevant handles.</param>
         /// <param name="gameFontStyles">The game font styles.</param>
-        public HandleSubstance(
-            HandleManager manager,
-            IRefCountable dataRoot,
-            GamePrebakedFontHandle[] relevantHandles,
-            IEnumerable<GameFontStyle> gameFontStyles)
+        public HandleSubstance
+        (
+            HandleManager              manager,
+            IRefCountable              dataRoot,
+            GamePrebakedFontHandle[]   relevantHandles,
+            IEnumerable<GameFontStyle> gameFontStyles
+        )
         {
             // We do not call dataRoot.AddRef; this object is dependant on lifetime of dataRoot.
 
-            this.handleManager = manager;
-            this.DataRoot = dataRoot;
+            this.handleManager   = manager;
+            this.DataRoot        = dataRoot;
             this.RelevantHandles = relevantHandles;
-            this.gameFontStyles = new(gameFontStyles);
+            this.gameFontStyles  = new(gameFontStyles);
         }
 
         /// <summary>
@@ -245,11 +245,13 @@ internal class GamePrebakedFontHandle : FontHandle
         /// <param name="style">The game font style.</param>
         /// <param name="glyphRanges">The intended glyph ranges.</param>
         /// <returns><paramref name="font"/> if it is not empty; otherwise a new font.</returns>
-        public ImFontPtr AttachGameGlyphs(
+        public ImFontPtr AttachGameGlyphs
+        (
             IFontAtlasBuildToolkitPreBuild toolkitPreBuild,
-            ImFontPtr font,
-            GameFontStyle style,
-            ushort[]? glyphRanges = null)
+            ImFontPtr                      font,
+            GameFontStyle                  style,
+            ushort[]?                      glyphRanges = null
+        )
         {
             if (font.IsNull)
                 font = this.CreateTemplateFont(toolkitPreBuild, style.SizePx);
@@ -269,11 +271,13 @@ internal class GamePrebakedFontHandle : FontHandle
             {
                 if (!this.fonts.TryGetValue(style, out var plan))
                 {
-                    plan = new(
+                    plan = new
+                    (
                         style,
                         toolkitPreBuild.Scale,
                         this.handleManager.GameFontTextureProvider,
-                        this.CreateTemplateFont(toolkitPreBuild, style.SizePx));
+                        this.CreateTemplateFont(toolkitPreBuild, style.SizePx)
+                    );
                     this.fonts[style] = plan;
                 }
 
@@ -289,13 +293,15 @@ internal class GamePrebakedFontHandle : FontHandle
 
         /// <inheritdoc/>
         public ImFontPtr GetFontPtr(IFontHandle handle) =>
-            handle is GamePrebakedFontHandle ggfh
-                ? this.fonts.GetValueOrDefault(ggfh.FontStyle)?.FullRangeFont ?? default
-                : default;
+            handle is GamePrebakedFontHandle ggfh ?
+                this.fonts.GetValueOrDefault(ggfh.FontStyle)?.FullRangeFont ?? default :
+                default;
 
         /// <inheritdoc/>
         public Exception? GetBuildException(IFontHandle handle) =>
-            handle is GamePrebakedFontHandle ggfh ? this.buildExceptions.GetValueOrDefault(ggfh.FontStyle) : default;
+            handle is GamePrebakedFontHandle ggfh ?
+                this.buildExceptions.GetValueOrDefault(ggfh.FontStyle) :
+                default;
 
         /// <inheritdoc/>
         public void OnPreBuild(IFontAtlasBuildToolkitPreBuild toolkitPreBuild)
@@ -327,27 +333,33 @@ internal class GamePrebakedFontHandle : FontHandle
                     {
                         case FontScaleMode.Default:
                         default:
-                            plan = new(
+                            plan = new
+                            (
                                 style,
                                 toolkitPreBuild.Scale,
                                 this.handleManager.GameFontTextureProvider,
-                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx));
+                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx)
+                            );
                             break;
 
                         case FontScaleMode.SkipHandling:
-                            plan = new(
+                            plan = new
+                            (
                                 style,
                                 1f,
                                 this.handleManager.GameFontTextureProvider,
-                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx));
+                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx)
+                            );
                             break;
 
                         case FontScaleMode.UndoGlobalScale:
-                            plan = new(
+                            plan = new
+                            (
                                 style.Scale(1 / toolkitPreBuild.Scale),
                                 toolkitPreBuild.Scale,
                                 this.handleManager.GameFontTextureProvider,
-                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx));
+                                this.CreateTemplateFont(toolkitPreBuild, style.SizePx)
+                            );
                             break;
                     }
 
@@ -367,18 +379,20 @@ internal class GamePrebakedFontHandle : FontHandle
         public unsafe void OnPostBuild(IFontAtlasBuildToolkitPostBuild toolkitPostBuild)
         {
             var allTextureIndices = new Dictionary<string, int[]>();
-            var allTexFiles = new Dictionary<string, TexFile[]>();
-            using var rentReturn = Disposable.Create(
-                () =>
+            var allTexFiles       = new Dictionary<string, TexFile[]>();
+            using var rentReturn = Disposable.Create
+            (() =>
                 {
                     foreach (var x in allTextureIndices.Values)
                         ArrayPool<int>.Shared.Return(x);
                     foreach (var x in allTexFiles.Values)
                         ArrayPool<TexFile>.Shared.Return(x);
-                });
+                }
+            );
 
             var pixels8Array = new byte*[toolkitPostBuild.NewImAtlas.Textures.Size];
-            var widths = new int[toolkitPostBuild.NewImAtlas.Textures.Size];
+            var widths       = new int[toolkitPostBuild.NewImAtlas.Textures.Size];
+
             for (var i = 0; i < pixels8Array.Length; i++)
             {
                 var width = 0;
@@ -399,7 +413,7 @@ internal class GamePrebakedFontHandle : FontHandle
                 catch (Exception e)
                 {
                     this.buildExceptions[style] = e;
-                    this.fonts[style] = default;
+                    this.fonts[style]           = default;
                 }
             }
         }
@@ -412,13 +426,15 @@ internal class GamePrebakedFontHandle : FontHandle
         /// <returns>The font.</returns>
         private ImFontPtr CreateTemplateFont(IFontAtlasBuildToolkitPreBuild toolkitPreBuild, float sizePx)
         {
-            var font = toolkitPreBuild.AddDalamudAssetFont(
-                DalamudAsset.NotoSansCjkMedium,
+            var font = toolkitPreBuild.AddDalamudAssetFont
+            (
+                DalamudAsset.NotoSansCjkRegular,
                 new()
                 {
                     GlyphRanges = [' ', ' ', '\0'],
-                    SizePx = sizePx,
-                });
+                    SizePx      = sizePx,
+                }
+            );
             this.templatedFonts.Add(font);
             return font;
         }
@@ -428,51 +444,55 @@ internal class GamePrebakedFontHandle : FontHandle
             if (!this.templatedFonts.Contains(font))
                 return;
 
-            var fas = style.Scale(atlasScale).FamilyAndSize;
-            using var handle = this.handleManager.GameFontTextureProvider.CreateFdtFileView(fas, out var fdt);
-            ref var fdtFontHeader = ref fdt.FontHeader;
-            var fontPtr = font.Handle;
+            var       fas           = style.Scale(atlasScale).FamilyAndSize;
+            using var handle        = this.handleManager.GameFontTextureProvider.CreateFdtFileView(fas, out var fdt);
+            ref var   fdtFontHeader = ref fdt.FontHeader;
+            var       fontPtr       = font.Handle;
 
             var scale = style.SizePt / fdtFontHeader.Size;
-            fontPtr->Ascent = fdtFontHeader.Ascent * scale;
-            fontPtr->Descent = fdtFontHeader.Descent * scale;
+            fontPtr->Ascent       = fdtFontHeader.Ascent  * scale;
+            fontPtr->Descent      = fdtFontHeader.Descent * scale;
             fontPtr->EllipsisChar = '…';
         }
     }
 
-    [SuppressMessage(
+    [SuppressMessage
+    (
         "StyleCop.CSharp.MaintainabilityRules",
         "SA1401:Fields should be private",
-        Justification = "Internal")]
+        Justification = "Internal"
+    )]
     private sealed class FontDrawPlan : IDisposable
     {
-        public readonly GameFontStyle Style;
-        public readonly GameFontStyle BaseStyle;
-        public readonly GameFontFamilyAndSizeAttribute BaseAttr;
-        public readonly int TexCount;
-        public readonly Dictionary<ImFontPtr, BitArray> Ranges = [];
-        public readonly List<(int RectId, int FdtGlyphIndex)> Rects = [];
-        public readonly ushort[] RectLookup = new ushort[0x10000];
-        public readonly FdtFileView Fdt;
-        public readonly ImFontPtr FullRangeFont;
+        public readonly GameFontStyle                         Style;
+        public readonly GameFontStyle                         BaseStyle;
+        public readonly GameFontFamilyAndSizeAttribute        BaseAttr;
+        public readonly int                                   TexCount;
+        public readonly Dictionary<ImFontPtr, BitArray>       Ranges     = [];
+        public readonly List<(int RectId, int FdtGlyphIndex)> Rects      = [];
+        public readonly ushort[]                              RectLookup = new ushort[0x10000];
+        public readonly FdtFileView                           Fdt;
+        public readonly ImFontPtr                             FullRangeFont;
 
-        private readonly IDisposable fdtHandle;
+        private readonly IDisposable              fdtHandle;
         private readonly IGameFontTextureProvider gftp;
 
-        public FontDrawPlan(
-            GameFontStyle style,
-            float scale,
+        public FontDrawPlan
+        (
+            GameFontStyle            style,
+            float                    scale,
             IGameFontTextureProvider gameFontTextureProvider,
-            ImFontPtr fullRangeFont)
+            ImFontPtr                fullRangeFont
+        )
         {
-            this.Style = style;
+            this.Style     = style;
             this.BaseStyle = style.Scale(scale);
-            this.BaseAttr = this.BaseStyle.FamilyAndSize.GetAttribute<GameFontFamilyAndSizeAttribute>()!;
-            this.gftp = gameFontTextureProvider;
-            this.TexCount = this.gftp.GetFontTextureCount(this.BaseAttr.TexPathFormat);
+            this.BaseAttr  = this.BaseStyle.FamilyAndSize.GetAttribute<GameFontFamilyAndSizeAttribute>()!;
+            this.gftp      = gameFontTextureProvider;
+            this.TexCount  = this.gftp.GetFontTextureCount(this.BaseAttr.TexPathFormat);
             this.fdtHandle = this.gftp.CreateFdtFileView(this.BaseStyle.FamilyAndSize, out this.Fdt);
             this.RectLookup.AsSpan().Fill(ushort.MaxValue);
-            this.FullRangeFont = fullRangeFont;
+            this.FullRangeFont         = fullRangeFont;
             this.Ranges[fullRangeFont] = new(0x10000);
         }
 
@@ -503,7 +523,7 @@ internal class GamePrebakedFontHandle : FontHandle
                 if (glyphRanges[i] == 0)
                     break;
                 var from = (int)glyphRanges[i];
-                var to = (int)glyphRanges[i + 1];
+                var to   = (int)glyphRanges[i + 1];
                 for (var j = from; j <= to; j++)
                     rangeBitArray[j] = true;
             }
@@ -513,6 +533,7 @@ internal class GamePrebakedFontHandle : FontHandle
         {
             var glyphs = this.Fdt.Glyphs;
             var ranges = this.Ranges[this.FullRangeFont];
+
             foreach (var (font, extraRange) in this.Ranges)
             {
                 if (font.Handle != this.FullRangeFont.Handle)
@@ -524,7 +545,7 @@ internal class GamePrebakedFontHandle : FontHandle
                 for (var fdtGlyphIndex = 0; fdtGlyphIndex < glyphs.Length; fdtGlyphIndex++)
                 {
                     ref var glyph = ref glyphs[fdtGlyphIndex];
-                    var cint = glyph.CharInt;
+                    var     cint  = glyph.CharInt;
                     if (cint > char.MaxValue)
                         continue;
                     if (!ranges[cint] || this.RectLookup[cint] != ushort.MaxValue)
@@ -532,16 +553,20 @@ internal class GamePrebakedFontHandle : FontHandle
 
                     var widthAdjustment = this.BaseStyle.CalculateBaseWidthAdjustment(this.Fdt.FontHeader, glyph);
                     this.RectLookup[cint] = (ushort)this.Rects.Count;
-                    this.Rects.Add(
+                    this.Rects.Add
+                    (
                         (
-                            atlas.AddCustomRectFontGlyph(
+                            atlas.AddCustomRectFontGlyph
+                            (
                                 this.FullRangeFont,
                                 (char)cint,
                                 glyph.BoundingWidth + widthAdjustment,
                                 glyph.BoundingHeight,
                                 glyph.AdvanceWidth,
-                                new(this.BaseAttr.HorizontalOffset, glyph.CurrentOffsetY)),
-                            fdtGlyphIndex));
+                                new(this.BaseAttr.HorizontalOffset, glyph.CurrentOffsetY)
+                            ),
+                            fdtGlyphIndex)
+                    );
                 }
             }
             else
@@ -549,7 +574,7 @@ internal class GamePrebakedFontHandle : FontHandle
                 for (var fdtGlyphIndex = 0; fdtGlyphIndex < glyphs.Length; fdtGlyphIndex++)
                 {
                     ref var glyph = ref glyphs[fdtGlyphIndex];
-                    var cint = glyph.CharInt;
+                    var     cint  = glyph.CharInt;
                     if (cint > char.MaxValue)
                         continue;
                     if (!ranges[cint] || this.RectLookup[cint] != ushort.MaxValue)
@@ -563,27 +588,29 @@ internal class GamePrebakedFontHandle : FontHandle
 
         public unsafe void PostProcessFullRangeFont(float atlasScale)
         {
-            var round = 1 / atlasScale;
-            var pfrf = this.FullRangeFont.Handle;
-            ref var frf = ref *pfrf;
+            var     round = 1 / atlasScale;
+            var     pfrf  = this.FullRangeFont.Handle;
+            ref var frf   = ref *pfrf;
 
             frf.FontSize = MathF.Round(frf.FontSize / round) * round;
-            frf.Ascent = MathF.Round(frf.Ascent / round) * round;
-            frf.Descent = MathF.Round(frf.Descent / round) * round;
+            frf.Ascent   = MathF.Round(frf.Ascent   / round) * round;
+            frf.Descent  = MathF.Round(frf.Descent  / round) * round;
 
             var scale = this.Style.SizePt / this.Fdt.FontHeader.Size;
+
             foreach (ref var g in this.FullRangeFont.GlyphsWrapped().DataSpan)
             {
                 var w = (g.X1 - g.X0) * scale;
                 var h = (g.Y1 - g.Y0) * scale;
-                g.X0 = MathF.Round((g.X0 * scale) / round) * round;
-                g.Y0 = MathF.Round((g.Y0 * scale) / round) * round;
-                g.X1 = g.X0 + w;
-                g.Y1 = g.Y0 + h;
+                g.X0       = MathF.Round((g.X0 * scale) / round) * round;
+                g.Y0       = MathF.Round((g.Y0 * scale) / round) * round;
+                g.X1       = g.X0 + w;
+                g.Y1       = g.Y0 + h;
                 g.AdvanceX = MathF.Round((g.AdvanceX * scale) / round) * round;
             }
 
             var fullRange = this.Ranges[this.FullRangeFont];
+
             foreach (ref var k in this.Fdt.PairAdjustments)
             {
                 var (leftInt, rightInt) = (k.LeftInt, k.RightInt);
@@ -591,10 +618,12 @@ internal class GamePrebakedFontHandle : FontHandle
                     continue;
                 if (!fullRange[leftInt] || !fullRange[rightInt])
                     continue;
-                pfrf->AddKerningPair(
+                pfrf->AddKerningPair
+                (
                     (ushort)leftInt,
                     (ushort)rightInt,
-                    MathF.Round((k.RightOffset * scale) / round) * round);
+                    MathF.Round((k.RightOffset * scale) / round) * round
+                );
             }
 
             pfrf->FallbackGlyph = null;
@@ -605,11 +634,13 @@ internal class GamePrebakedFontHandle : FontHandle
                 var glyph = pfrf->FindGlyphNoFallback(fallbackCharCandidate);
                 if ((nint)glyph == IntPtr.Zero)
                     continue;
-                frf.FallbackChar = fallbackCharCandidate;
+                frf.FallbackChar  = fallbackCharCandidate;
                 frf.FallbackGlyph = glyph;
                 frf.FallbackHotData =
-                    (ImFontGlyphHotData*)frf.IndexedHotData.Address<ImGuiHelpers.ImFontGlyphHotDataReal>(
-                        fallbackCharCandidate);
+                    (ImFontGlyphHotData*)frf.IndexedHotData.Address<ImGuiHelpers.ImFontGlyphHotDataReal>
+                    (
+                        fallbackCharCandidate
+                    );
                 break;
             }
         }
@@ -624,10 +655,13 @@ internal class GamePrebakedFontHandle : FontHandle
                     continue;
 
                 var fontScaleMode = toolkitPostBuild.GetFontScaleMode(font);
-                var round = fontScaleMode == FontScaleMode.SkipHandling ? 1 : 1 / toolkitPostBuild.Scale;
+                var round = fontScaleMode == FontScaleMode.SkipHandling ?
+                                1 :
+                                1 / toolkitPostBuild.Scale;
 
                 var lookup = font.IndexLookupWrapped();
                 var glyphs = font.GlyphsWrapped();
+
                 foreach (ref var sourceGlyph in this.FullRangeFont.GlyphsWrapped().DataSpan)
                 {
                     if (!rangeBits[sourceGlyph.Codepoint])
@@ -645,19 +679,20 @@ internal class GamePrebakedFontHandle : FontHandle
 
                     ref var g = ref glyphs[glyphIndex];
                     g = sourceGlyph;
+
                     if (fontScaleMode == FontScaleMode.SkipHandling)
                     {
-                        g.XY *= scale;
+                        g.XY       *= scale;
                         g.AdvanceX *= scale;
                     }
                     else
                     {
                         var w = (g.X1 - g.X0) * scale;
                         var h = (g.Y1 - g.Y0) * scale;
-                        g.X0 = MathF.Round((g.X0 * scale) / round) * round;
-                        g.Y0 = MathF.Round((g.Y0 * scale) / round) * round;
-                        g.X1 = g.X0 + w;
-                        g.Y1 = g.Y0 + h;
+                        g.X0       = MathF.Round((g.X0 * scale) / round) * round;
+                        g.Y0       = MathF.Round((g.Y0 * scale) / round) * round;
+                        g.X1       = g.X0 + w;
+                        g.Y1       = g.Y0 + h;
                         g.AdvanceX = MathF.Round((g.AdvanceX * scale) / round) * round;
                     }
                 }
@@ -669,16 +704,19 @@ internal class GamePrebakedFontHandle : FontHandle
                         continue;
                     if (!rangeBits[leftInt] || !rangeBits[rightInt])
                         continue;
+
                     if (fontScaleMode == FontScaleMode.SkipHandling)
                     {
                         font.AddKerningPair((ushort)leftInt, (ushort)rightInt, k.RightOffset * scale);
                     }
                     else
                     {
-                        font.AddKerningPair(
+                        font.AddKerningPair
+                        (
                             (ushort)leftInt,
                             (ushort)rightInt,
-                            MathF.Round((k.RightOffset * scale) / round) * round);
+                            MathF.Round((k.RightOffset * scale) / round) * round
+                        );
                     }
                 }
 
@@ -692,66 +730,78 @@ internal class GamePrebakedFontHandle : FontHandle
                         continue;
 
                     ref var frf = ref *font.Handle;
-                    frf.FallbackChar = fallbackCharCandidate;
+                    frf.FallbackChar  = fallbackCharCandidate;
                     frf.FallbackGlyph = glyph;
                     frf.FallbackHotData =
-                        (ImFontGlyphHotData*)frf.IndexedHotData.Address<ImGuiHelpers.ImFontGlyphHotDataReal>(
-                            fallbackCharCandidate);
+                        (ImFontGlyphHotData*)frf.IndexedHotData.Address<ImGuiHelpers.ImFontGlyphHotDataReal>
+                        (
+                            fallbackCharCandidate
+                        );
                     break;
                 }
             }
         }
 
-        public unsafe void SetFullRangeFontGlyphs(
+        public unsafe void SetFullRangeFontGlyphs
+        (
             IFontAtlasBuildToolkitPostBuild toolkitPostBuild,
-            Dictionary<string, TexFile[]> allTexFiles,
-            Dictionary<string, int[]> allTextureIndices,
-            byte*[] pixels8Array,
-            int[] widths)
+            Dictionary<string, TexFile[]>   allTexFiles,
+            Dictionary<string, int[]>       allTextureIndices,
+            byte*[]                         pixels8Array,
+            int[]                           widths
+        )
         {
-            var glyphs = this.FullRangeFont.GlyphsWrapped();
+            var glyphs  = this.FullRangeFont.GlyphsWrapped();
             var lookups = this.FullRangeFont.IndexLookupWrapped();
 
             ref var fdtFontHeader = ref this.Fdt.FontHeader;
-            var fdtGlyphs = this.Fdt.Glyphs;
-            var fdtTexSize = new Vector4(
+            var     fdtGlyphs     = this.Fdt.Glyphs;
+            var fdtTexSize = new Vector4
+            (
                 this.Fdt.FontHeader.TextureWidth,
                 this.Fdt.FontHeader.TextureHeight,
                 this.Fdt.FontHeader.TextureWidth,
-                this.Fdt.FontHeader.TextureHeight);
+                this.Fdt.FontHeader.TextureHeight
+            );
 
             if (!allTexFiles.TryGetValue(this.BaseAttr.TexPathFormat, out var texFiles))
             {
-                allTexFiles.Add(
+                allTexFiles.Add
+                (
                     this.BaseAttr.TexPathFormat,
-                    texFiles = ArrayPool<TexFile>.Shared.Rent(this.TexCount));
+                    texFiles = ArrayPool<TexFile>.Shared.Rent(this.TexCount)
+                );
             }
 
             if (!allTextureIndices.TryGetValue(this.BaseAttr.TexPathFormat, out var textureIndices))
             {
-                allTextureIndices.Add(
+                allTextureIndices.Add
+                (
                     this.BaseAttr.TexPathFormat,
-                    textureIndices = ArrayPool<int>.Shared.Rent(this.TexCount));
+                    textureIndices = ArrayPool<int>.Shared.Rent(this.TexCount)
+                );
                 textureIndices.AsSpan(0, this.TexCount).Fill(-1);
             }
 
-            var pixelWidth = Math.Max(1, (int)MathF.Ceiling(this.BaseStyle.Weight + 1));
+            var pixelWidth    = Math.Max(1, (int)MathF.Ceiling(this.BaseStyle.Weight + 1));
             var pixelStrength = stackalloc byte[pixelWidth];
             for (var i = 0; i < pixelWidth; i++)
                 pixelStrength[i] = (byte)(255 * Math.Min(1f, (this.BaseStyle.Weight + 1) - i));
 
             var minGlyphY = 0;
             var maxGlyphY = 0;
+
             foreach (ref var g in fdtGlyphs)
             {
                 minGlyphY = Math.Min(g.CurrentOffsetY, minGlyphY);
                 maxGlyphY = Math.Max(g.BoundingHeight + g.CurrentOffsetY, maxGlyphY);
             }
 
-            var horzShift = stackalloc int[maxGlyphY - minGlyphY];
+            var horzShift = stackalloc int[maxGlyphY  - minGlyphY];
             var horzBlend = stackalloc byte[maxGlyphY - minGlyphY];
             horzShift -= minGlyphY;
             horzBlend -= minGlyphY;
+
             if (this.BaseStyle.BaseSkewStrength != 0)
             {
                 for (var i = minGlyphY; i < maxGlyphY; i++)
@@ -760,67 +810,71 @@ internal class GamePrebakedFontHandle : FontHandle
                     {
                         > 0 => fdtFontHeader.LineHeight - i,
                         < 0 => -i,
-                        _ => throw new InvalidOperationException(),
+                        _   => throw new InvalidOperationException(),
                     };
-                    blend *= this.BaseStyle.BaseSkewStrength / fdtFontHeader.LineHeight;
-                    horzShift[i] = (int)MathF.Floor(blend);
-                    horzBlend[i] = (byte)(255 * (blend - horzShift[i]));
+                    blend        *= this.BaseStyle.BaseSkewStrength / fdtFontHeader.LineHeight;
+                    horzShift[i] =  (int)MathF.Floor(blend);
+                    horzBlend[i] =  (byte)(255 * (blend - horzShift[i]));
                 }
             }
 
             foreach (var (rectId, fdtGlyphIndex) in this.Rects)
             {
                 ref var fdtGlyph = ref fdtGlyphs[fdtGlyphIndex];
+
                 if (rectId == -1)
                 {
                     ref var textureIndex = ref textureIndices[fdtGlyph.TextureIndex];
+
                     if (textureIndex == -1)
                     {
-                        textureIndex = toolkitPostBuild.StoreTexture(
+                        textureIndex = toolkitPostBuild.StoreTexture
+                        (
                             this.gftp.NewFontTextureRef(this.BaseAttr.TexPathFormat, fdtGlyph.TextureIndex),
-                            true);
+                            true
+                        );
                     }
 
                     var glyph = new ImGuiHelpers.ImFontGlyphReal
                     {
-                        AdvanceX = fdtGlyph.AdvanceWidth,
-                        Codepoint = fdtGlyph.Char,
-                        Colored = false,
+                        AdvanceX     = fdtGlyph.AdvanceWidth,
+                        Codepoint    = fdtGlyph.Char,
+                        Colored      = false,
                         TextureIndex = textureIndex,
-                        Visible = true,
-                        X0 = this.BaseAttr.HorizontalOffset,
-                        Y0 = fdtGlyph.CurrentOffsetY,
-                        U0 = fdtGlyph.TextureOffsetX,
-                        V0 = fdtGlyph.TextureOffsetY,
-                        U1 = fdtGlyph.BoundingWidth,
-                        V1 = fdtGlyph.BoundingHeight,
+                        Visible      = true,
+                        X0           = this.BaseAttr.HorizontalOffset,
+                        Y0           = fdtGlyph.CurrentOffsetY,
+                        U0           = fdtGlyph.TextureOffsetX,
+                        V0           = fdtGlyph.TextureOffsetY,
+                        U1           = fdtGlyph.BoundingWidth,
+                        V1           = fdtGlyph.BoundingHeight,
                     };
 
-                    glyph.XY1 = glyph.XY0 + glyph.UV1;
+                    glyph.XY1 =  glyph.XY0 + glyph.UV1;
                     glyph.UV1 += glyph.UV0;
-                    glyph.UV /= fdtTexSize;
+                    glyph.UV  /= fdtTexSize;
 
                     glyphs.Add(glyph);
                 }
                 else
                 {
                     ref var rc = ref *(ImGuiHelpers.ImFontAtlasCustomRectReal*)toolkitPostBuild.NewImAtlas
-                                         .GetCustomRectByIndex(rectId);
+                                                                                               .GetCustomRectByIndex(rectId);
                     var widthAdjustment = this.BaseStyle.CalculateBaseWidthAdjustment(fdtFontHeader, fdtGlyph);
 
                     // Glyph is scaled at this point; undo that.
                     ref var glyph = ref glyphs[lookups[rc.GlyphId]];
-                    glyph.X0 = this.BaseAttr.HorizontalOffset;
-                    glyph.Y0 = fdtGlyph.CurrentOffsetY;
-                    glyph.X1 = glyph.X0 + fdtGlyph.BoundingWidth + widthAdjustment;
-                    glyph.Y1 = glyph.Y0 + fdtGlyph.BoundingHeight;
+                    glyph.X0       = this.BaseAttr.HorizontalOffset;
+                    glyph.Y0       = fdtGlyph.CurrentOffsetY;
+                    glyph.X1       = glyph.X0 + fdtGlyph.BoundingWidth + widthAdjustment;
+                    glyph.Y1       = glyph.Y0 + fdtGlyph.BoundingHeight;
                     glyph.AdvanceX = fdtGlyph.AdvanceWidth;
 
                     var pixels8 = pixels8Array[rc.TextureIndex];
-                    var width = widths[rc.TextureIndex];
+                    var width   = widths[rc.TextureIndex];
                     texFiles[fdtGlyph.TextureFileIndex] ??=
                         this.gftp.GetTexFile(this.BaseAttr.TexPathFormat, fdtGlyph.TextureFileIndex);
-                    var sourceBuffer = texFiles[fdtGlyph.TextureFileIndex].ImageData;
+                    var sourceBuffer      = texFiles[fdtGlyph.TextureFileIndex].ImageData;
                     var sourceBufferDelta = fdtGlyph.TextureChannelByteIndex;
 
                     for (var y = 0; y < fdtGlyph.BoundingHeight; y++)
@@ -836,11 +890,13 @@ internal class GamePrebakedFontHandle : FontHandle
                             pixels8[targetOffset + x] = 0;
 
                         targetOffset += horzShift[fdtGlyph.CurrentOffsetY + y];
+
                         if (blend1 == 0)
                         {
                             for (var x = 0; x < fdtGlyph.BoundingWidth; x++, sourcePixelIndex += 4, targetOffset++)
                             {
                                 var n = sourceBuffer[sourcePixelIndex + 4];
+
                                 for (var boldOffset = 0; boldOffset < pixelWidth; boldOffset++)
                                 {
                                     ref var p = ref pixels8[targetOffset + boldOffset];
@@ -851,10 +907,13 @@ internal class GamePrebakedFontHandle : FontHandle
                         else
                         {
                             var blend2 = 255 - blend1;
+
                             for (var x = 0; x < fdtGlyph.BoundingWidth; x++, sourcePixelIndex += 4, targetOffset++)
                             {
                                 var a1 = sourceBuffer[sourcePixelIndex];
-                                var a2 = x == fdtGlyph.BoundingWidth - 1 ? 0 : sourceBuffer[sourcePixelIndex + 4];
+                                var a2 = x == fdtGlyph.BoundingWidth - 1 ?
+                                             0 :
+                                             sourceBuffer[sourcePixelIndex + 4];
                                 var n = (a1 * blend1) + (a2 * blend2);
 
                                 for (var boldOffset = 0; boldOffset < pixelWidth; boldOffset++)

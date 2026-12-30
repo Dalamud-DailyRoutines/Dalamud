@@ -72,7 +72,7 @@ internal partial class InterfaceManager : IInternalDisposableService
     /// <summary>
     ///     The default font size, in points.
     /// </summary>
-    public const float DefaultFontSizePt = 12.0f;
+    public const float DefaultFontSizePt = 16.0f;
 
     /// <summary>
     ///     The default font size, in pixels.

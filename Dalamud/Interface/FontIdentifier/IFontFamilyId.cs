@@ -1,10 +1,7 @@
 using System.Collections.Generic;
-
 using Dalamud.Interface.GameFonts;
 using Dalamud.Utility;
-
 using Newtonsoft.Json;
-
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
@@ -36,12 +33,12 @@ public interface IFontFamilyId : IObjectWithLocalizableName
     /// </summary>
     /// <returns>The list of fonts.</returns>
     static List<IFontFamilyId> ListDalamudFonts() =>
-        [
-            new DalamudAssetFontAndFamilyId(DalamudAsset.NotoSansCjkMedium),
-            new DalamudAssetFontAndFamilyId(DalamudAsset.NotoSansCjkRegular),
-            new DalamudAssetFontAndFamilyId(DalamudAsset.InconsolataRegular),
-            new DalamudAssetFontAndFamilyId(DalamudAsset.FontAwesomeFreeSolid),
-        ];
+    [
+        new DalamudAssetFontAndFamilyId(DalamudAsset.HarmonyOSSansSCRegular),
+        new DalamudAssetFontAndFamilyId(DalamudAsset.NotoSansCjkRegular),
+        new DalamudAssetFontAndFamilyId(DalamudAsset.InconsolataRegular),
+        new DalamudAssetFontAndFamilyId(DalamudAsset.FontAwesomeFreeSolid)
+    ];
 
     /// <summary>
     /// Gets the list of Game-provided fonts.
@@ -54,7 +51,7 @@ public interface IFontFamilyId : IObjectWithLocalizableName
         new GameFontAndFamilyId(GameFontFamily.JupiterNumeric),
         new GameFontAndFamilyId(GameFontFamily.Meidinger),
         new GameFontAndFamilyId(GameFontFamily.MiedingerMid),
-        new GameFontAndFamilyId(GameFontFamily.TrumpGothic),
+        new GameFontAndFamilyId(GameFontFamily.TrumpGothic)
     ];
 
     /// <summary>
@@ -65,22 +62,27 @@ public interface IFontFamilyId : IObjectWithLocalizableName
     static unsafe List<IFontFamilyId> ListSystemFonts(bool refresh)
     {
         using var dwf = default(ComPtr<IDWriteFactory>);
+
         fixed (Guid* piid = &IID.IID_IDWriteFactory)
         {
-            DirectX.DWriteCreateFactory(
+            DirectX.DWriteCreateFactory
+            (
                 DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED,
                 piid,
-                (IUnknown**)dwf.GetAddressOf()).ThrowOnError();
+                (IUnknown**)dwf.GetAddressOf()
+            ).ThrowOnError();
         }
 
         using var sfc = default(ComPtr<IDWriteFontCollection>);
         dwf.Get()->GetSystemFontCollection(sfc.GetAddressOf(), refresh).ThrowOnError();
 
-        var count = (int)sfc.Get()->GetFontFamilyCount();
+        var count  = (int)sfc.Get()->GetFontFamilyCount();
         var result = new List<IFontFamilyId>(count);
+
         for (var i = 0; i < count; i++)
         {
             using var ff = default(ComPtr<IDWriteFontFamily>);
+
             if (sfc.Get()->GetFontFamily((uint)i, ff.GetAddressOf()).FAILED)
             {
                 // Ignore errors, if any

@@ -36,9 +36,9 @@ public interface IFontSpec
     /// The index corresponds to the font face order in the TTC:
     /// <list type="bullet">
     ///   <item><description>0 = Japanese</description></item>
-    ///   <item><description>1 = Traditional Chinese</description></item>
+    ///   <item><description>1 = Korean</description></item>
     ///   <item><description>2 = Simplified Chinese</description></item>
-    ///   <item><description>3 = Korean</description></item>
+    ///   <item><description>3 = Traditional Chinese</description></item>
     /// </list>
     /// 
     /// This value is ignored for all other <see cref="DalamudAsset"/> entries.
