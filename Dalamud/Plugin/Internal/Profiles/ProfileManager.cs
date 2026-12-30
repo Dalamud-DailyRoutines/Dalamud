@@ -1384,7 +1384,6 @@ internal sealed class ProfileManager : IServiceType
 
                 if (!isCharacterBound)
                 {
-                    // 与同时迁移出的方案共用 GUID，供旧合集指令识别两者来自同一合集
                     var migratedFolder = new PluginFolderData
                     {
                         GUID = modelV1.Guid == Guid.Empty ?
