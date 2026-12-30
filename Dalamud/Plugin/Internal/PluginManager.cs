@@ -769,61 +769,56 @@ internal class PluginManager : IInternalDisposableService
         // Sort for load order - unloaded definitions have default priority of 0
         pluginDefs.Sort(PluginDef.Sorter);
 
-        var isDevModeEnabled = this.configuration.DevMode == true;
-
-        if (isDevModeEnabled)
+        foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
         {
-            foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
+            if (!loadLocation.IsEnabled)
+                continue;
+
+            var fileInfo = new FileInfo(loadLocation.Path);
+
+            if (!fileInfo.Exists)
             {
-                if (!loadLocation.IsEnabled)
-                    continue;
-
-                var fileInfo = new FileInfo(loadLocation.Path);
-
-                if (!fileInfo.Exists)
-                {
-                    Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
-                    continue;
-                }
-
-                try
-                {
-                    // Manifests are now required for devPlugins
-                    var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
-
-                    if (!manifestFile.Exists)
-                    {
-                        Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
-                        continue;
-                    }
-
-                    var manifest = LocalPluginManifest.Load(manifestFile);
-
-                    if (manifest == null)
-                    {
-                        Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
-                        continue;
-                    }
-
-                    if (manifest != null && manifest.InternalName.IsNullOrEmpty())
-                    {
-                        Log.Error("InternalName for dll at {Path} was null", manifestFile.FullName);
-                        continue;
-                    }
-
-                    devPluginDefs.Add(new PluginDef(fileInfo, manifest, loadLocation));
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Could not load manifest for dev at {Directory}", fileInfo.FullName);
-                }
+                Log.Verbose("Dev plugin path {Path} does not exist", loadLocation.Path);
+                continue;
             }
 
-            devPluginDefs.Sort(PluginDef.Sorter);
+            try
+            {
+                // Manifests are now required for devPlugins
+                var manifestFile = LocalPluginManifest.GetManifestFile(fileInfo);
 
-            // Dev plugins should load first.
-            pluginDefs.InsertRange(0, devPluginDefs);
+                if (!manifestFile.Exists)
+                {
+                    Log.Error("DLL at {DllPath} has no manifest, this is no longer valid", fileInfo.FullName);
+                    continue;
+                }
+
+                var manifest = LocalPluginManifest.Load(manifestFile);
+
+                if (manifest == null)
+                {
+                    Log.Error("Could not deserialize manifest for DLL at {DllPath}", fileInfo.FullName);
+                    continue;
+                }
+
+                if (manifest != null && manifest.InternalName.IsNullOrEmpty())
+                {
+                    Log.Error("InternalName for dll at {Path} was null", manifestFile.FullName);
+                    continue;
+                }
+
+                devPluginDefs.Add(new PluginDef(fileInfo, manifest, loadLocation));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Could not load manifest for dev at {Directory}", fileInfo.FullName);
+            }
         }
+
+        devPluginDefs.Sort(PluginDef.Sorter);
+
+        // Dev plugins should load first.
+        pluginDefs.InsertRange(0, devPluginDefs);
 
         async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef, CancellationToken token)
         {

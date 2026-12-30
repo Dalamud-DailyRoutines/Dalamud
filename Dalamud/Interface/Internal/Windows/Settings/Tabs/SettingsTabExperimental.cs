@@ -15,7 +15,7 @@ namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
 )]
 internal sealed class SettingsTabExperimental : SettingsTab
 {
-    public override string Title => Loc.Localize("DalamudSettingsExperimental", "Experimental");
+    public override string Title => "其他";
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Experimental;
 
