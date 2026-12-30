@@ -88,7 +88,12 @@ internal sealed class PluginCategoryManager
         /// <summary>
         /// 插件设置。
         /// </summary>
-        Settings = 21
+        Settings = 21,
+
+        /// <summary>
+        /// 插件方案管理。
+        /// </summary>
+        Profiles = 22
     }
 
     /// <summary>
@@ -105,6 +110,7 @@ internal sealed class PluginCategoryManager
         new(CategoryKind.DisabledPlugins, "已禁用"),
         new(CategoryKind.IncompatiblePlugins, "不兼容"),
         new(CategoryKind.FavoritePlugins, "收藏"),
+        new(CategoryKind.Profiles, "插件方案"),
         new(CategoryKind.Repositories, "插件仓库"),
         new(CategoryKind.Settings, "插件设置")
     ];
@@ -137,6 +143,7 @@ internal sealed class PluginCategoryManager
         (
             GroupKind.Management,
             "管理",
+            CategoryKind.Profiles,
             CategoryKind.Repositories,
             CategoryKind.PluginChangelogs,
             CategoryKind.Settings

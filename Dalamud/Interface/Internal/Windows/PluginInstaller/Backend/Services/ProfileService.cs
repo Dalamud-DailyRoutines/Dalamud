@@ -80,6 +80,21 @@ internal sealed class ProfileService : IDisposable
             }
         }
 
+        var            pm           = this.runtime.GetPluginManager();
+        HashSet<Guid>? installedIDs = null;
+
+        if (pm != null)
+        {
+            installedIDs = this.runtime.WithCatalog
+            (
+                pm,
+                currentCatalog => currentCatalog.Installed
+                                                .Select(p => p.EffectiveWorkingPluginId)
+                                                .Where(id => id != Guid.Empty)
+                                                .ToHashSet()
+            );
+        }
+
         var activeProfile = prof.ActiveProfile;
         var boundForChar  = prof.GetBoundProfileGUID(currentCID);
         var profileList   = prof.Profiles;
@@ -89,6 +104,10 @@ internal sealed class ProfileService : IDisposable
         foreach (var profile in profileList)
         {
             nameByGUID[profile.GUID] = profile.Name;
+            var enabledIDs = profile.GetEnabledPluginIDs();
+            var enabledCount = installedIDs == null ?
+                                   enabledIDs.Count :
+                                   enabledIDs.Count(installedIDs.Contains);
             items.Add
             (
                 new ProfileItem
@@ -97,7 +116,7 @@ internal sealed class ProfileService : IDisposable
                     profile.Name,
                     profile.IsDefault,
                     profile.GUID == activeProfile.GUID,
-                    profile.GetEnabledPluginIDs().Count,
+                    enabledCount,
                     boundForChar.HasValue && boundForChar.Value == profile.GUID
                 )
             );

@@ -45,10 +45,6 @@ internal sealed class ProfileAndFolderModalsView
     private          IReadOnlyList<MissingFolderPlugin> missingPlugins         = [];
     private readonly Dictionary<string, string>         missingSelectedSources = new(StringComparer.OrdinalIgnoreCase);
 
-    // 管理方案弹窗状态
-    private bool manageProfilesOpen;
-    private bool openManageProfilesNextFrame;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileAndFolderModalsView"/> class.
     /// </summary>
@@ -111,15 +107,6 @@ internal sealed class ProfileAndFolderModalsView
     }
 
     /// <summary>
-    /// 打开紧凑的方案管理弹窗。
-    /// </summary>
-    public void ShowManageProfiles()
-    {
-        this.manageProfilesOpen          = true;
-        this.openManageProfilesNextFrame = true;
-    }
-
-    /// <summary>
     /// 绘制所有激活中的弹窗。
     /// </summary>
     public void Draw()
@@ -127,7 +114,6 @@ internal sealed class ProfileAndFolderModalsView
         this.DrawTextPromptModal();
         this.DrawImportShareCodeModal();
         this.DrawFolderMissingModal();
-        this.DrawManageProfilesModal();
     }
 
     private static void InitDefaultSelections(IReadOnlyList<MissingFolderPlugin> items, Dictionary<string, string> selections)
@@ -401,190 +387,6 @@ internal sealed class ProfileAndFolderModalsView
         }
     }
 
-    private void DrawManageProfilesModal()
-    {
-        if (!this.manageProfilesOpen && !this.openManageProfilesNextFrame)
-            return;
-
-        if (this.openManageProfilesNextFrame)
-        {
-            ImGui.SetWindowFocus(this.ownerWindowName);
-            ImGui.OpenPopup(MANAGE_PROFILES_MODAL_TITLE);
-            this.openManageProfilesNextFrame = false;
-            this.manageProfilesOpen          = true;
-        }
-
-        var scale = InstallerTheme.Scale;
-        ImGui.SetNextWindowSize(new Vector2(440f * scale, 0f), ImGuiCond.Always);
-
-        if (ImGui.BeginPopupModal(MANAGE_PROFILES_MODAL_TITLE, ref this.manageProfilesOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
-        {
-            var overview = this.profiles.GetProfileOverview();
-            var width    = ImGui.GetContentRegionAvail().X;
-
-            // 方案列表
-            foreach (var profile in overview.Profiles)
-            {
-                using var id = ImRaii.PushId(profile.GUID.ToString("N"));
-                this.DrawProfileRow(profile, overview.IsBusy, width);
-            }
-
-            ImGuiHelpers.ScaledDummy(6f);
-            if (InstallerWidgets.Button("##new_profile", "新建空白方案"))
-                this.ShowTextPrompt("新建方案", string.Empty, "创建", name => this.Report(this.profiles.CreateProfile(name, null, true)));
-
-            ImGui.SameLine(0f, 6f * scale);
-            if (InstallerWidgets.Button("##copy_profile", "复制当前方案"))
-                this.ShowTextPrompt
-                    ("复制方案", $"{overview.ActiveProfileName} 副本", "创建", name => this.Report(this.profiles.CreateProfile(name, overview.ActiveProfileGUID, true)));
-
-            // 角色绑定区（有登录角色或已有绑定时展示）
-            if (overview.CurrentCharacterContentID != 0 || overview.Bindings.Count > 0)
-            {
-                ImGuiHelpers.ScaledDummy(8f);
-                ImGui.Separator();
-                ImGuiHelpers.ScaledDummy(4f);
-                ImGui.TextColored(InstallerTheme.TextMuted, "角色自动切换");
-                ImGuiHelpers.ScaledDummy(2f);
-
-                if (overview.CurrentCharacterContentID != 0)
-                    this.DrawCurrentCharacterBinder(overview, width);
-
-                foreach (var binding in overview.Bindings)
-                {
-                    if (binding.ContentID == overview.CurrentCharacterContentID)
-                        continue;
-
-                    using var bid = ImRaii.PushId($"bind_{binding.ContentID}");
-                    this.DrawCharacterBindingRow(binding, overview.Profiles, width);
-                }
-            }
-
-            ImGuiHelpers.ScaledDummy(8f);
-            var closeW = InstallerWidgets.GetButtonWidth("关闭");
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0f, width - closeW));
-
-            if (InstallerWidgets.Button("##close_profiles", "关闭"))
-            {
-                this.manageProfilesOpen = false;
-                ImGui.CloseCurrentPopup();
-            }
-
-            ImGui.EndPopup();
-        }
-    }
-
-    private void DrawProfileRow(ProfileItem profile, bool isBusy, float width)
-    {
-        var scale   = InstallerTheme.Scale;
-        var btnSize = InstallerWidgets.IconButtonSize;
-        var rightBtns = profile.IsDefault ?
-                            1 :
-                            3;
-        var actionsW = (btnSize * rightBtns) + ((rightBtns - 1) * 4f * scale);
-        var labelW   = MathF.Max(80f * scale, width - actionsW - (8f * scale));
-
-        var display = $"{profile.Name}（{profile.EnabledPluginCount}）";
-
-        using (ImRaii.Disabled(isBusy))
-        {
-            if (ImGui.Selectable(display, profile.IsActive, ImGuiSelectableFlags.DontClosePopups, new Vector2(labelW, InstallerTheme.ControlHeight)))
-                this.Report(this.profiles.SwitchProfile(profile.GUID));
-        }
-
-        ImGui.SameLine(0f, 8f * scale);
-
-        if (InstallerWidgets.IconButton("##clone", FontAwesomeIcon.Copy, "复制方案", InstallerTheme.TextMuted))
-            this.ShowTextPrompt("复制方案", $"{profile.Name} 副本", "创建", name => this.Report(this.profiles.CreateProfile(name, profile.GUID)));
-
-        if (!profile.IsDefault)
-        {
-            ImGui.SameLine(0f, 4f * scale);
-            if (InstallerWidgets.IconButton("##rename", FontAwesomeIcon.Pen, "重命名", InstallerTheme.TextMuted))
-                this.ShowTextPrompt("重命名方案", profile.Name, "保存", name => this.Report(this.profiles.RenameProfile(profile.GUID, name)));
-
-            ImGui.SameLine(0f, 4f * scale);
-            if (InstallerWidgets.IconButton("##delete", FontAwesomeIcon.TrashAlt, "删除方案", InstallerTheme.Error, !isBusy))
-                this.Report(this.profiles.DeleteProfile(profile.GUID));
-        }
-    }
-
-    private void DrawCurrentCharacterBinder(ProfileOverview overview, float width)
-    {
-        var scale = InstallerTheme.Scale;
-        var label = FormatCharacterLabel(overview.CurrentCharacterContentID, overview.CurrentCharacterName, overview.CurrentCharacterServerName);
-
-        var bound = overview.Bindings.FirstOrDefault(b => b.ContentID == overview.CurrentCharacterContentID);
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted(label);
-
-        var comboW = 160f * scale;
-        ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX() + (8f * scale), width - comboW));
-        ImGui.SetNextItemWidth(comboW);
-        using var padding = InstallerWidgets.PushInputStyle();
-        using var colors  = InstallerWidgets.PushInputColors();
-        using var combo   = ImRaii.Combo("##cur_char_bind", bound?.ProfileName ?? "不自动切换");
-        if (!combo)
-            return;
-
-        if (ImGui.Selectable("不自动切换", bound == null))
-            this.Report(this.profiles.UnbindCharacter(overview.CurrentCharacterContentID));
-
-        foreach (var profile in overview.Profiles)
-        {
-            if (ImGui.Selectable(profile.Name, bound?.ProfileGUID == profile.GUID))
-            {
-                this.Report
-                (
-                    this.profiles.BindCharacter
-                    (
-                        overview.CurrentCharacterContentID,
-                        overview.CurrentCharacterName       ?? string.Empty,
-                        overview.CurrentCharacterServerName ?? string.Empty,
-                        profile.GUID
-                    )
-                );
-            }
-        }
-    }
-
-    private void DrawCharacterBindingRow(CharacterProfileBindingItem binding, IReadOnlyList<ProfileItem> profileList, float width)
-    {
-        var scale = InstallerTheme.Scale;
-        var label = FormatCharacterLabel(binding.ContentID, binding.DisplayName, binding.ServerName);
-
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(InstallerTheme.TextSecondary, label);
-
-        var comboW = 160f * scale;
-        ImGui.SameLine(MathF.Max(ImGui.GetCursorPosX() + (8f * scale), width - comboW));
-        ImGui.SetNextItemWidth(comboW);
-        using var padding = InstallerWidgets.PushInputStyle();
-        using var colors  = InstallerWidgets.PushInputColors();
-        using var combo   = ImRaii.Combo("##bind", binding.ProfileName);
-        if (!combo)
-            return;
-
-        if (ImGui.Selectable("不自动切换"))
-            this.Report(this.profiles.UnbindCharacter(binding.ContentID));
-
-        foreach (var profile in profileList)
-        {
-            if (ImGui.Selectable(profile.Name, binding.ProfileGUID == profile.GUID))
-                this.Report(this.profiles.BindCharacter(binding.ContentID, binding.DisplayName, binding.ServerName, profile.GUID));
-        }
-    }
-
-    private static string FormatCharacterLabel(ulong contentID, string? name, string? server)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return $"角色 {contentID}";
-
-        return string.IsNullOrWhiteSpace(server) ?
-                   name :
-                   $"{name}@{server}";
-    }
-
     private void RefreshImportPreview()
     {
         this.importPreview = null;
@@ -607,24 +409,11 @@ internal sealed class ProfileAndFolderModalsView
         InitDefaultSelections(result.Value.MissingPlugins, this.importSelectedSources);
     }
 
-    private void Report(CommandResult result)
-    {
-        if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-            this.showError(result.ErrorMessage);
-    }
-
-    private void Report<T>(CommandResult<T> result)
-    {
-        if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
-            this.showError(result.ErrorMessage);
-    }
-
     #region 常量
 
-    private const string TEXT_PROMPT_MODAL_ID        = "###InstallerTextPrompt";
-    private const string IMPORT_MODAL_TITLE          = "导入分享码###InstallerImportShareCode";
-    private const string MISSING_MODAL_TITLE         = "安装缺失插件###InstallerFolderMissingPlugins";
-    private const string MANAGE_PROFILES_MODAL_TITLE = "管理方案###InstallerManageProfiles";
+    private const string TEXT_PROMPT_MODAL_ID = "###InstallerTextPrompt";
+    private const string IMPORT_MODAL_TITLE   = "导入分享码###InstallerImportShareCode";
+    private const string MISSING_MODAL_TITLE  = "安装缺失插件###InstallerFolderMissingPlugins";
 
     #endregion
 }

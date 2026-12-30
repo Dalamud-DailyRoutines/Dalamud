@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
@@ -13,7 +12,6 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Internal;
-using Dalamud.Plugin.Internal.Profiles;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
 
@@ -35,6 +33,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly PluginDetailPane           detailPane;
     private readonly OperationBarView           operationBarView;
     private readonly RepoManagerView            repoManagerView;
+    private readonly ProfileManagerView         profileManagerView;
     private readonly PluginSettingsView         settingsView;
     private readonly FileDialogManager          fileDialogManager = new();
     private readonly DateTime                   timeLoaded;
@@ -132,7 +131,16 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             modalsView,
             profileModals
         );
-        sidebarView = new SidebarView(backend.Catalog, this.configuration, Navigate);
+        sidebarView = new SidebarView
+        (
+            backend.Catalog,
+            backend.Profiles,
+            this.configuration,
+            Navigate,
+            pluginActions.Report,
+            OpenToProfiles,
+            OpenToCreateProfile
+        );
         listView = new PluginListView
         (
             backend.Catalog,
@@ -155,8 +163,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             this.configuration,
             pluginActions
         );
-        operationBarView = new OperationBarView(backend.Operations);
-        repoManagerView  = new RepoManagerView(backend.Repos);
+        operationBarView   = new OperationBarView(backend.Operations);
+        repoManagerView    = new RepoManagerView(backend.Repos);
+        profileManagerView = new ProfileManagerView(backend.Profiles, this.configuration, profileModals, modalsView.ShowError);
         settingsView = new PluginSettingsView
         (
             backend.AutoUpdate,
@@ -195,6 +204,15 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     {
         IsOpen = true;
         SetOpenPage(kind);
+    }
+
+    /// <summary>
+    ///     打开安装器并切换到插件方案管理视图。
+    /// </summary>
+    public void OpenToProfiles()
+    {
+        IsOpen = true;
+        Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Profiles);
     }
 
     /// <summary>
@@ -266,6 +284,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         backend.Operations.ResetRecentUpdateResults();
         repoManagerView.Reset();
+        profileManagerView.Reset();
         settingsView.Reset();
         backend.Changelogs.CheckDalamudUpdateAsync();
     }
@@ -879,6 +898,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     {
         switch (currentCategoryKind)
         {
+            case PluginCategoryManager.CategoryKind.Profiles:
+                profileManagerView.Draw();
+                return;
+
             case PluginCategoryManager.CategoryKind.Repositories:
                 repoManagerView.Draw();
                 return;
@@ -1005,9 +1028,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     break;
                 }
             }
-
-            if (currentGroupKind == PluginCategoryManager.GroupKind.Installed && backend.IsReady)
-                DrawProfileSwitcherButton(Place);
         }
 
         var title = sidebarView.GetTitle(currentGroupKind, currentCategoryKind) ?? string.Empty;
@@ -1176,147 +1196,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             profileModals.ShowImportShareCode();
     }
 
-    private void DrawProfileSwitcherButton(Action<float> place)
+    private void OpenToCreateProfile()
     {
-        const string PROFILE_POPUP_ID = "##profile_switcher_popup";
-        var (activeProfileGUID, activeProfileName, profiles, bindings, currentCharacterContentID, currentCharacterName, currentCharacterServerName, isBusy) =
-            backend.Profiles.GetProfileOverview();
-        var hasCustom    = profiles.Count    > 1;
-        var isNonDefault = activeProfileGUID != ProfileManager.DefaultProfileGUID;
-
-        if (!hasCustom)
-        {
-            place(InstallerWidgets.IconButtonSize);
-            if (InstallerWidgets.IconButton("##profile_switcher", FontAwesomeIcon.Suitcase, "插件方案", filled: true))
-                ImGui.OpenPopup(PROFILE_POPUP_ID);
-        }
-        else
-        {
-            var width = InstallerWidgets.GetButtonWidth(activeProfileName, FontAwesomeIcon.Suitcase);
-            place(width);
-            if (InstallerWidgets.Button
-                (
-                    "##profile_switcher",
-                    activeProfileName,
-                    isNonDefault ?
-                        ButtonKind.Primary :
-                        ButtonKind.Secondary,
-                    FontAwesomeIcon.Suitcase,
-                    !isBusy,
-                    "切换插件方案",
-                    width
-                ))
-                ImGui.OpenPopup(PROFILE_POPUP_ID);
-        }
-
-        var scale    = InstallerTheme.Scale;
-        var popupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
-        ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
-
-        using (InstallerWidgets.PushMenuStyle())
-        using (var popup = ImRaii.Popup(PROFILE_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            if (!popup)
-                return;
-
-            foreach (var profile in profiles)
-            {
-                using var id = ImRaii.PushId(profile.GUID.ToString("N"));
-                var label = profile.IsBoundToCurrentCharacter ?
-                                $"{profile.Name}（当前角色）" :
-                                profile.Name;
-                if (ImGui.MenuItem(label, profile.IsActive, !isBusy))
-                    pluginActions.Report(backend.Profiles.SwitchProfile(profile.GUID));
-            }
-
-            ImGui.Separator();
-
-            if (ImGui.MenuItem("新建空白方案……"))
-            {
-                profileModals.ShowTextPrompt
-                (
-                    "新建方案",
-                    string.Empty,
-                    "创建",
-                    name =>
-                    {
-                        var res = backend.Profiles.CreateProfile(name, null, true);
-                        if (!res.Success && !string.IsNullOrEmpty(res.ErrorMessage))
-                            modalsView.ShowError(res.ErrorMessage);
-                    }
-                );
-            }
-
-            if (ImGui.MenuItem("复制当前方案……"))
-            {
-                var sourceGUID = activeProfileGUID;
-                profileModals.ShowTextPrompt
-                (
-                    "复制方案",
-                    $"{activeProfileName} 副本",
-                    "创建",
-                    name =>
-                    {
-                        var res = backend.Profiles.CreateProfile(name, sourceGUID, true);
-                        if (!res.Success && !string.IsNullOrEmpty(res.ErrorMessage))
-                            modalsView.ShowError(res.ErrorMessage);
-                    }
-                );
-            }
-
-            if (ImGui.MenuItem("将已启用插件保存为文件夹……"))
-            {
-                profileModals.ShowTextPrompt
-                (
-                    "保存为文件夹",
-                    activeProfileName,
-                    "创建",
-                    name =>
-                    {
-                        var res = backend.Profiles.CreateFolderFromActiveProfile(name);
-
-                        if (res.Success)
-                        {
-                            configuration.PluginListGroupMode = PluginGroupMode.ByFolder;
-                            configuration.QueueSave();
-                        }
-                        else if (!string.IsNullOrEmpty(res.ErrorMessage))
-                            modalsView.ShowError(res.ErrorMessage);
-                    }
-                );
-            }
-
-            if (currentCharacterContentID != 0)
-            {
-                ImGui.Separator();
-                var currentBound = bindings.FirstOrDefault(b => b.ContentID == currentCharacterContentID);
-                var isBoundHere  = currentBound?.ProfileGUID == activeProfileGUID;
-
-                if (ImGui.MenuItem("绑定到当前角色", isBoundHere))
-                {
-                    if (isBoundHere)
-                        pluginActions.Report(backend.Profiles.UnbindCharacter(currentCharacterContentID));
-                    else
-                    {
-                        pluginActions.Report
-                        (
-                            backend.Profiles.BindCharacter
-                            (
-                                currentCharacterContentID,
-                                currentCharacterName       ?? string.Empty,
-                                currentCharacterServerName ?? string.Empty,
-                                activeProfileGUID
-                            )
-                        );
-                    }
-                }
-            }
-
-            ImGui.Separator();
-
-            if (ImGui.MenuItem("管理方案……"))
-                profileModals.ShowManageProfiles();
-        }
+        IsOpen = true;
+        profileManagerView.OpenCreate();
+        Navigate(PluginCategoryManager.GroupKind.Management, PluginCategoryManager.CategoryKind.Profiles);
     }
 
     private static float GetSortSelectorWidth()

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
@@ -7,6 +8,7 @@ using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Dalamud.Plugin.Internal.Profiles;
 using CategoryKind = Dalamud.Interface.Internal.PluginCategoryManager.CategoryKind;
 using GroupKind = Dalamud.Interface.Internal.PluginCategoryManager.GroupKind;
 
@@ -23,8 +25,12 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 internal sealed class SidebarView
 {
     private readonly CatalogQueryService                            catalog;
+    private readonly ProfileService                                 profiles;
     private readonly DalamudConfiguration                           configuration;
     private readonly Action<GroupKind, CategoryKind>                onSelect;
+    private readonly Action<CommandResult>                          onProfileResult;
+    private readonly Action                                         onOpenProfileManager;
+    private readonly Action                                         onOpenCreateProfile;
     private readonly List<(GroupKind Group, CategoryKind Category)> collapsedItems = [];
 
     private readonly InstallerTransition expansion       = new(0.18f);
@@ -39,18 +45,30 @@ internal sealed class SidebarView
     /// Initializes a new instance of the <see cref="SidebarView"/> class.
     /// </summary>
     /// <param name="catalog">插件目录查询服务。</param>
+    /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="onSelect">选择页面时的回调。</param>
+    /// <param name="onProfileResult">方案操作结果回调。</param>
+    /// <param name="onOpenProfileManager">打开方案管理页回调。</param>
+    /// <param name="onOpenCreateProfile">打开方案管理页并新建方案回调。</param>
     public SidebarView
     (
         CatalogQueryService             catalog,
+        ProfileService                  profiles,
         DalamudConfiguration            configuration,
-        Action<GroupKind, CategoryKind> onSelect
+        Action<GroupKind, CategoryKind> onSelect,
+        Action<CommandResult>           onProfileResult,
+        Action                          onOpenProfileManager,
+        Action                          onOpenCreateProfile
     )
     {
-        this.catalog       = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        this.configuration = configuration;
-        this.onSelect      = onSelect;
+        this.catalog              = catalog  ?? throw new ArgumentNullException(nameof(catalog));
+        this.profiles             = profiles ?? throw new ArgumentNullException(nameof(profiles));
+        this.configuration        = configuration;
+        this.onSelect             = onSelect;
+        this.onProfileResult      = onProfileResult      ?? throw new ArgumentNullException(nameof(onProfileResult));
+        this.onOpenProfileManager = onOpenProfileManager ?? throw new ArgumentNullException(nameof(onOpenProfileManager));
+        this.onOpenCreateProfile  = onOpenCreateProfile  ?? throw new ArgumentNullException(nameof(onOpenCreateProfile));
     }
 
     /// <summary>
@@ -177,6 +195,7 @@ internal sealed class SidebarView
         (_, CategoryKind.DisabledPlugins)       => FontAwesomeIcon.Ban,
         (_, CategoryKind.FavoritePlugins)       => FontAwesomeIcon.Star,
         (_, CategoryKind.IncompatiblePlugins)   => FontAwesomeIcon.ExclamationTriangle,
+        (_, CategoryKind.Profiles)              => FontAwesomeIcon.Suitcase,
         (_, CategoryKind.Repositories)          => FontAwesomeIcon.Database,
         (_, CategoryKind.PluginChangelogs)      => FontAwesomeIcon.History,
         (_, CategoryKind.Settings)              => FontAwesomeIcon.SlidersH,
@@ -376,13 +395,18 @@ internal sealed class SidebarView
     }
 
     /// <summary>
-    /// 绘制固定在底部的布局密度切换与设置入口。
+    /// 绘制固定在底部的方案切换卡、布局密度切换与设置入口。
     /// </summary>
     /// <param name="amount">展开程度，0 为图标条。</param>
-    /// <returns>是否离开了安装器，浮层应随之关闭。</returns>
+    /// <returns>是否离开了安装器或触发了页面跳转，浮层应随之关闭。</returns>
     private bool DrawFooter(float amount)
     {
-        ImGui.SetCursorPosY(ImGui.GetWindowHeight() - (InstallerTheme.ControlHeight * 2f) - (ITEM_GAP * InstallerTheme.Scale));
+        var scale        = InstallerTheme.Scale;
+        var dividerH     = PROFILE_DIVIDER_HEIGHT * scale;
+        var footerHeight = (InstallerTheme.ControlHeight * 3f) + (ITEM_GAP * 2f * scale) + dividerH;
+        ImGui.SetCursorPosY(ImGui.GetWindowHeight()            - footerHeight);
+
+        var dismissed = this.DrawProfileSwitcherCard(amount);
 
         var isCompactLayout = this.configuration.PluginInstallerCompact;
 
@@ -403,10 +427,343 @@ internal sealed class SidebarView
         }
 
         if (!InstallerWidgets.NavItem("##settings", FontAwesomeIcon.Cog, SETTINGS_LABEL, null, false, expansion: amount))
-            return false;
+            return dismissed;
 
         Service<DalamudInterface>.Get().OpenSettings();
         return true;
+    }
+
+    private bool DrawProfileSwitcherCard(float amount)
+    {
+        var scale    = InstallerTheme.Scale;
+        var drawList = ImGui.GetWindowDrawList();
+        var start    = ImGui.GetCursorScreenPos();
+        var width    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var lineY    = MathF.Round(start.Y + (4f * scale));
+        drawList.AddRectFilled
+        (
+            new Vector2(start.X         + (6f * scale), lineY),
+            new Vector2(start.X + width - (6f * scale), lineY + 1f),
+            InstallerTheme.U32(InstallerTheme.Divider)
+        );
+        ImGui.Dummy(new Vector2(1f, PROFILE_DIVIDER_HEIGHT * scale));
+
+        var overview     = this.profiles.GetProfileOverview();
+        var isNonDefault = overview.ActiveProfileGUID != ProfileManager.DefaultProfileGUID;
+        var activeItem   = overview.Profiles.FirstOrDefault(p => p.IsActive);
+        var isBoundHere  = activeItem?.IsBoundToCurrentCharacter == true;
+
+        var size    = new Vector2(width, InstallerTheme.ControlHeight);
+        var min     = ImGui.GetCursorScreenPos();
+        var max     = min + size;
+        var clicked = ImGui.InvisibleButton("##sidebar_profile_card", size);
+        var hovered = ImGui.IsItemHovered();
+        var held    = ImGui.IsItemActive();
+
+        Vector4 bgColor;
+        if (held)
+            bgColor = InstallerTheme.Pressed;
+        else if (hovered)
+            bgColor = isNonDefault ?
+                          InstallerTheme.Selected :
+                          InstallerTheme.Hover;
+        else
+            bgColor = isNonDefault ?
+                          InstallerTheme.Selected :
+                          InstallerTheme.Control;
+
+        drawList.AddRectFilled(min, max, InstallerTheme.U32(bgColor), InstallerTheme.Rounding);
+
+        if (isNonDefault)
+        {
+            drawList.AddRect
+            (
+                min,
+                max,
+                InstallerTheme.U32
+                (
+                    InstallerTheme.AccentText with
+                    {
+                        W = 0.45f
+                    }
+                ),
+                InstallerTheme.Rounding,
+                ImDrawFlags.None,
+                1f
+            );
+        }
+
+        var centerY = min.Y   + (size.Y                    * 0.5f);
+        var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+        var iconX   = min.X   + InstallerWidgets.GetNavIconCenter(amount);
+        var iconColor = isNonDefault ?
+                            InstallerTheme.AccentText :
+                            InstallerTheme.TextSecondary;
+        InstallerWidgets.DrawIcon
+        (
+            drawList,
+            overview.IsBusy ?
+                FontAwesomeIcon.Sync :
+                FontAwesomeIcon.Suitcase,
+            new Vector2(iconX, centerY),
+            iconColor,
+            float.Lerp(0.92f, 0.84f, amount)
+        );
+
+        // 收起态用主题强调色小圆点提示当前角色已绑定
+        if (amount < 1f && isBoundHere)
+        {
+            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, 12f * scale);
+            drawList.AddCircleFilled
+            (
+                new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)),
+                3f * scale,
+                InstallerTheme.U32
+                (
+                    InstallerTheme.AccentText with
+                    {
+                        W = InstallerTheme.AccentText.W * (1f - amount)
+                    }
+                ),
+                16
+            );
+        }
+
+        if (amount <= 0f)
+        {
+            var tooltip = overview.IsBusy ?
+                              $"{overview.ActiveProfileName}（切换中）" :
+                              overview.ActiveProfileName;
+            InstallerWidgets.Tooltip(tooltip);
+        }
+        else
+        {
+            using var alpha          = InstallerWidgets.PushAlpha(amount);
+            var       chevronCenterX = max.X - (13f * InstallerTheme.GlyphScale);
+            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.ChevronUp, new Vector2(chevronCenterX, centerY), InstallerTheme.TextMuted, 0.65f);
+            var right = chevronCenterX - (10f * InstallerTheme.GlyphScale);
+
+            if (isBoundHere)
+            {
+                var userCenterX = right - (5f * InstallerTheme.GlyphScale);
+                InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userCenterX, centerY), InstallerTheme.AccentText, 0.72f);
+                right = userCenterX - (10f * InstallerTheme.GlyphScale);
+            }
+
+            var textX  = min.X + (36f * InstallerTheme.GlyphScale);
+            var fitted = InstallerText.Fit(overview.ActiveProfileName, MathF.Max(16f * scale, right - textX));
+
+            if (fitted.Text != null)
+            {
+                drawList.AddText
+                (
+                    new Vector2(textX, textY),
+                    InstallerTheme.U32
+                    (
+                        overview.IsBusy ?
+                            InstallerTheme.TextMuted :
+                            InstallerTheme.Text
+                    ),
+                    fitted.Text
+                );
+            }
+
+            if (fitted.IsTruncated || overview.IsBusy)
+            {
+                InstallerWidgets.Tooltip
+                (
+                    overview.IsBusy ?
+                        $"{overview.ActiveProfileName}（切换中）" :
+                        overview.ActiveProfileName
+                );
+            }
+        }
+
+        if (clicked)
+            ImGui.OpenPopup(PROFILE_POPUP_ID);
+
+        return this.DrawProfilePopover(overview, max);
+    }
+
+    private bool DrawProfilePopover(ProfileOverview overview, Vector2 anchorMax)
+    {
+        var scale = InstallerTheme.Scale;
+        var width = 236f * scale;
+        ImGui.SetNextWindowPos
+        (
+            anchorMax with
+            {
+                X = anchorMax.X + (8f * scale)
+            },
+            ImGuiCond.Appearing,
+            new Vector2(0f, 1f)
+        );
+        ImGui.SetNextWindowSize(new Vector2(width, 0f));
+
+        using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, ImGuiHelpers.ScaledVector2(6f, 6f));
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing,   new Vector2(0f, 2f * scale));
+        using var popup   = ImRaii.Popup(PROFILE_POPUP_ID);
+        if (!popup)
+            return false;
+
+        var dismissed = false;
+        var listWidth = ImGui.GetContentRegionAvail().X;
+        var rowH      = InstallerTheme.ControlHeight;
+        var rowStep   = rowH + (2f * scale);
+
+        if (overview.Profiles.Count > MAX_VISIBLE_POPOVER_PROFILES)
+        {
+            using var scroll = ImRaii.Child("##profile_popover_scroll"u8, new Vector2(listWidth, rowStep * MAX_VISIBLE_POPOVER_PROFILES), false);
+            if (scroll)
+                dismissed |= this.DrawProfilePopoverItems(overview);
+        }
+        else
+        {
+            dismissed |= this.DrawProfilePopoverItems(overview);
+        }
+
+        // 底部分隔线与极简操作
+        var drawList = ImGui.GetWindowDrawList();
+        var sepStart = ImGui.GetCursorScreenPos();
+        var sepY     = MathF.Round(sepStart.Y + (4f * scale));
+        drawList.AddRectFilled
+        (
+            new Vector2(sepStart.X             + (4f * scale), sepY),
+            new Vector2(sepStart.X + listWidth - (4f * scale), sepY + 1f),
+            InstallerTheme.U32(InstallerTheme.Divider)
+        );
+        ImGui.Dummy(new Vector2(1f, 9f * scale));
+
+        if (DrawPopoverAction("##popover_new_profile", FontAwesomeIcon.Plus, "新建方案", !overview.IsBusy))
+        {
+            ImGui.CloseCurrentPopup();
+            this.onOpenCreateProfile();
+            dismissed = true;
+        }
+
+        if (DrawPopoverAction("##popover_manage_profiles", FontAwesomeIcon.SlidersH, "管理方案", true))
+        {
+            ImGui.CloseCurrentPopup();
+            this.onOpenProfileManager();
+            dismissed = true;
+        }
+
+        return dismissed;
+    }
+
+    private bool DrawProfilePopoverItems(ProfileOverview overview)
+    {
+        var scale     = InstallerTheme.Scale;
+        var drawList  = ImGui.GetWindowDrawList();
+        var rowWidth  = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var rowHeight = InstallerTheme.ControlHeight;
+        var dismissed = false;
+
+        foreach (var profile in overview.Profiles)
+        {
+            using var id  = ImRaii.PushId(profile.GUID.ToString("N"));
+            var       min = ImGui.GetCursorScreenPos();
+            var       max = min + new Vector2(rowWidth, rowHeight);
+            bool      clicked;
+
+            using (ImRaii.Disabled(overview.IsBusy))
+                clicked = ImGui.InvisibleButton("##item", new Vector2(rowWidth, rowHeight));
+
+            var hovered = ImGui.IsItemHovered();
+
+            if (profile.IsActive)
+                drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.Selected), InstallerTheme.Rounding);
+            else if (hovered && !overview.IsBusy)
+                drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+
+            var centerY = min.Y   + (rowHeight                 * 0.5f);
+            var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+
+            if (profile.IsActive)
+            {
+                InstallerWidgets.DrawIcon
+                (
+                    drawList,
+                    FontAwesomeIcon.Check,
+                    new Vector2(min.X + (14f * InstallerTheme.GlyphScale), centerY),
+                    InstallerTheme.AccentText,
+                    0.75f
+                );
+            }
+
+            var right     = max.X - (10f * scale);
+            var countText = profile.EnabledPluginCount.ToString();
+            var countW    = ImGui.CalcTextSize(countText).X;
+            right -= countW;
+            drawList.AddText(new Vector2(right, textY), InstallerTheme.U32(InstallerTheme.TextMuted), countText);
+            right -= 8f * scale;
+
+            if (profile.IsBoundToCurrentCharacter)
+            {
+                var userX = right - (5f * InstallerTheme.GlyphScale);
+                InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userX, centerY), InstallerTheme.AccentText, 0.72f);
+                right = userX - (10f * InstallerTheme.GlyphScale);
+            }
+
+            var textX  = min.X + (28f * InstallerTheme.GlyphScale);
+            var fitted = InstallerText.Fit(profile.Name, MathF.Max(20f * scale, right - textX));
+
+            if (fitted.Text != null)
+            {
+                drawList.AddText
+                (
+                    new Vector2(textX, textY),
+                    InstallerTheme.U32
+                    (
+                        profile.IsActive ?
+                            InstallerTheme.Text :
+                            InstallerTheme.TextSecondary
+                    ),
+                    fitted.Text
+                );
+            }
+
+            if (fitted.IsTruncated)
+                InstallerWidgets.Tooltip(profile.Name);
+
+            if (clicked && !overview.IsBusy)
+            {
+                ImGui.CloseCurrentPopup();
+                if (!profile.IsActive)
+                    this.onProfileResult(this.profiles.SwitchProfile(profile.GUID));
+                dismissed = true;
+            }
+        }
+
+        return dismissed;
+    }
+
+    private static bool DrawPopoverAction(string id, FontAwesomeIcon icon, string label, bool enabled)
+    {
+        var  drawList = ImGui.GetWindowDrawList();
+        var  size     = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), InstallerTheme.ControlHeight);
+        var  min      = ImGui.GetCursorScreenPos();
+        var  max      = min + size;
+        bool clicked;
+
+        using (ImRaii.Disabled(!enabled))
+            clicked = ImGui.InvisibleButton(id, size);
+
+        if (enabled && ImGui.IsItemHovered())
+            drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+
+        var centerY = min.Y   + (size.Y                    * 0.5f);
+        var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+        InstallerWidgets.DrawIcon
+        (
+            drawList,
+            icon,
+            new Vector2(min.X + (14f * InstallerTheme.GlyphScale), centerY),
+            InstallerTheme.TextMuted,
+            0.78f
+        );
+        drawList.AddText(new Vector2(min.X + (28f * InstallerTheme.GlyphScale), textY), InstallerTheme.U32(InstallerTheme.TextSecondary), label);
+        return clicked && enabled;
     }
 
     private bool DrawItems(in SidebarContext context, float amount)
@@ -464,8 +821,8 @@ internal sealed class SidebarView
                             ) +
                             (ITEM_GAP * InstallerTheme.Scale);
 
-        // 顶部的展开按钮、“全部插件”与底部的布局切换、设置始终保留
-        var available = context.ItemsHeight - (itemHeight * 4f) - (FOOTER_GAP * InstallerTheme.Scale);
+        // 顶部的展开按钮、“全部插件”与底部的方案切换卡、布局切换、设置始终保留
+        var available = context.ItemsHeight - (itemHeight * 5f) - ((FOOTER_GAP + PROFILE_DIVIDER_HEIGHT) * InstallerTheme.Scale);
         var required = this.MeasureGroup(in context, MyPluginItems,   itemHeight, sectionHeight) +
                        this.MeasureGroup(in context, ManagementItems, itemHeight, sectionHeight);
 
@@ -487,9 +844,9 @@ internal sealed class SidebarView
 
             var group = category switch
             {
-                CategoryKind.Hidden                                    => GroupKind.Available,
-                CategoryKind.PluginChangelogs or CategoryKind.Settings => GroupKind.Management,
-                _                                                      => GroupKind.Installed
+                CategoryKind.Hidden                                                             => GroupKind.Available,
+                CategoryKind.Profiles or CategoryKind.PluginChangelogs or CategoryKind.Settings => GroupKind.Management,
+                _                                                                               => GroupKind.Installed
             };
             if (!this.IsVisible(in context, group, category))
                 continue;
@@ -691,14 +1048,17 @@ internal sealed class SidebarView
     /// </summary>
     public const float COLLAPSED_WIDTH = 44f;
 
-    private const float  MIN_EXPANDED_WIDTH = 164f;
-    private const string FLYOUT_POPUP_ID    = "##sidebar_flyout";
-    private const string MORE_POPUP_ID      = "##sidebar_more";
-    private const string SHIELD_POPUP_ID    = "##sidebar_shield";
-    private const string SETTINGS_LABEL     = "Dalamud 设置";
-    private const float  ITEM_GAP           = 2f;
-    private const float  FOOTER_GAP         = 6f;
-    private const float  INSET              = 6f;
+    private const float  MIN_EXPANDED_WIDTH           = 164f;
+    private const string FLYOUT_POPUP_ID              = "##sidebar_flyout";
+    private const string MORE_POPUP_ID                = "##sidebar_more";
+    private const string PROFILE_POPUP_ID             = "##sidebar_profile_popover";
+    private const string SHIELD_POPUP_ID              = "##sidebar_shield";
+    private const string SETTINGS_LABEL               = "Dalamud 设置";
+    private const float  ITEM_GAP                     = 2f;
+    private const float  FOOTER_GAP                   = 6f;
+    private const float  PROFILE_DIVIDER_HEIGHT       = 9f;
+    private const float  INSET                        = 6f;
+    private const int    MAX_VISIBLE_POPOVER_PROFILES = 7;
 
     // 浮层关闭后仍短暂拦截点击，防止双击的第二下点开下方的插件
     private const double SHIELD_SECONDS = 0.3;
@@ -721,6 +1081,7 @@ internal sealed class SidebarView
 
     private static readonly (GroupKind Group, CategoryKind Category)[] ManagementItems =
     [
+        (GroupKind.Management, CategoryKind.Profiles),
         (GroupKind.Management, CategoryKind.Repositories),
         (GroupKind.Management, CategoryKind.PluginChangelogs),
         (GroupKind.Management, CategoryKind.Settings)
@@ -735,7 +1096,8 @@ internal sealed class SidebarView
         CategoryKind.EnabledPlugins,
         CategoryKind.PluginChangelogs,
         CategoryKind.FavoritePlugins,
-        CategoryKind.Settings
+        CategoryKind.Settings,
+        CategoryKind.Profiles
     ];
 
     #endregion
