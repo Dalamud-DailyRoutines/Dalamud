@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Globalization;
 using Dalamud.Plugin.Internal;
 
@@ -123,67 +122,6 @@ internal static class PluginInstallerFormatting
         return newlineIndex < 0 ?
                    text :
                    line.ToString();
-    }
-
-    /// <summary>
-    /// 将插件基础信息格式化为适合剪贴板复制的多行中文文本。
-    /// </summary>
-    /// <param name="displayName">插件显示名称。</param>
-    /// <param name="internalName">插件内部名称。</param>
-    /// <param name="versionText">当前版本文本。</param>
-    /// <param name="availableUpdateVersion">可用更新版本文本（无更新时为空）。</param>
-    /// <param name="channelLabel">渠道显示名称。</param>
-    /// <param name="sourceDisplay">来源显示名称。</param>
-    /// <param name="sourceURLOrPath">来源仓库地址或本地路径（可选）。</param>
-    /// <param name="apiLevel">Dalamud API 等级（非正数时不输出该行）。</param>
-    /// <returns>以换行符分隔的插件信息文本。</returns>
-    public static string FormatPluginCopyInfo
-    (
-        string  displayName,
-        string  internalName,
-        string  versionText,
-        string? availableUpdateVersion,
-        string  channelLabel,
-        string  sourceDisplay,
-        string? sourceURLOrPath,
-        int     apiLevel
-    )
-    {
-        var versionValue = FormatVersionWithPrefix(versionText);
-        if (!string.IsNullOrWhiteSpace(availableUpdateVersion))
-            versionValue = $"{versionValue}（可更新至 {FormatVersionWithPrefix(availableUpdateVersion)}）";
-
-        var lines = new List<string>(6)
-        {
-            $"名称：{displayName}",
-            $"内部名：{internalName}",
-            $"版本：{versionValue}",
-            $"渠道：{channelLabel}"
-        };
-
-        if (apiLevel > 0)
-            lines.Add($"API 等级：{apiLevel}");
-
-        var trimmedSourceDisplay   = sourceDisplay?.Trim() ?? string.Empty;
-        var trimmedSourceURLOrPath = sourceURLOrPath?.Trim();
-        var sourceLine = !string.IsNullOrWhiteSpace(trimmedSourceURLOrPath) &&
-                         !string.Equals(trimmedSourceURLOrPath, trimmedSourceDisplay, StringComparison.OrdinalIgnoreCase) ?
-                             $"来源：{trimmedSourceDisplay} ({trimmedSourceURLOrPath})" :
-                             $"来源：{trimmedSourceDisplay}";
-        lines.Add(sourceLine);
-
-        return string.Join('\n', lines);
-    }
-
-    private static string FormatVersionWithPrefix(string? version)
-    {
-        if (string.IsNullOrWhiteSpace(version))
-            return "未知";
-
-        var trimmed = version.Trim();
-        return trimmed.StartsWith('v') || trimmed.StartsWith('V') ?
-                   trimmed :
-                   $"v{trimmed}";
     }
 
     private static string FormatDownloadingProgressText(DownloadProgress? download)

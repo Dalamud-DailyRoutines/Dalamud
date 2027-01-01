@@ -45,6 +45,17 @@ internal sealed class ProfileAndFolderModalsView
     private          IReadOnlyList<MissingFolderPlugin> missingPlugins         = [];
     private readonly Dictionary<string, string>         missingSelectedSources = new(StringComparer.OrdinalIgnoreCase);
 
+    // 文件夹排序弹窗状态
+    private bool folderOrderModalOpen;
+    private bool openFolderOrderModalNextFrame;
+    private Guid draggingFolderGUID;
+
+    // 删除文件夹二次确认弹窗状态
+    private bool   deleteFolderModalOpen;
+    private bool   openDeleteFolderModalNextFrame;
+    private Guid   deleteFolderGUID;
+    private string deleteFolderName = string.Empty;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileAndFolderModalsView"/> class.
     /// </summary>
@@ -107,6 +118,29 @@ internal sealed class ProfileAndFolderModalsView
     }
 
     /// <summary>
+    /// 打开调整文件夹顺序的模态弹窗。
+    /// </summary>
+    public void ShowFolderOrderModal()
+    {
+        this.draggingFolderGUID            = Guid.Empty;
+        this.folderOrderModalOpen          = true;
+        this.openFolderOrderModalNextFrame = true;
+    }
+
+    /// <summary>
+    /// 打开删除文件夹的二次确认模态弹窗。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="folderName">文件夹名称。</param>
+    public void ShowDeleteFolderConfirm(Guid folderGUID, string folderName)
+    {
+        this.deleteFolderGUID               = folderGUID;
+        this.deleteFolderName               = folderName ?? string.Empty;
+        this.deleteFolderModalOpen          = true;
+        this.openDeleteFolderModalNextFrame = true;
+    }
+
+    /// <summary>
     /// 绘制所有激活中的弹窗。
     /// </summary>
     public void Draw()
@@ -114,6 +148,8 @@ internal sealed class ProfileAndFolderModalsView
         this.DrawTextPromptModal();
         this.DrawImportShareCodeModal();
         this.DrawFolderMissingModal();
+        this.DrawFolderOrderModal();
+        this.DrawDeleteFolderConfirmModal();
     }
 
     private static void InitDefaultSelections(IReadOnlyList<MissingFolderPlugin> items, Dictionary<string, string> selections)
@@ -387,6 +423,243 @@ internal sealed class ProfileAndFolderModalsView
         }
     }
 
+    private void DrawFolderOrderModal()
+    {
+        if (!this.folderOrderModalOpen && !this.openFolderOrderModalNextFrame)
+            return;
+
+        if (this.openFolderOrderModalNextFrame)
+        {
+            ImGui.SetWindowFocus(this.ownerWindowName);
+            ImGui.OpenPopup(FOLDER_ORDER_MODAL_TITLE);
+            this.openFolderOrderModalNextFrame = false;
+            this.folderOrderModalOpen          = true;
+        }
+
+        if (ImGui.BeginPopupModal(FOLDER_ORDER_MODAL_TITLE, ref this.folderOrderModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
+        {
+            var scale   = InstallerTheme.Scale;
+            var width   = 360f * scale;
+            var folders = this.profiles.GetFolders();
+
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                this.draggingFolderGUID = Guid.Empty;
+
+            if (folders.Count == 0)
+            {
+                ImGui.Dummy(new Vector2(width, 1f));
+                ImGui.TextColored(InstallerTheme.TextSecondary, "尚未创建文件夹");
+                ImGuiHelpers.ScaledDummy(4f);
+            }
+            else
+            {
+                var rowHeight   = InstallerTheme.ByDensity(36f, 32f) * scale;
+                var rowGap      = 2f                                 * scale;
+                var padY        = ImGui.GetStyle().WindowPadding.Y;
+                var contentH    = (folders.Count * rowHeight) + (Math.Max(0, folders.Count - 1) * rowGap);
+                var fullH       = contentH                    + (padY                           * 2f) + (2f * scale);
+                var maxListH    = 300f * scale;
+                var needsScroll = fullH > maxListH;
+                var listH = needsScroll ?
+                                maxListH :
+                                fullH;
+                var childFlags = needsScroll ?
+                                     ImGuiWindowFlags.None :
+                                     ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+
+                using var child = ImRaii.Child("##folder_order_list"u8, new Vector2(width, listH), true, childFlags);
+
+                if (child)
+                {
+                    using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, rowGap));
+                    var       drawList = ImGui.GetWindowDrawList();
+                    var       btnSize  = InstallerWidgets.IconButtonSize;
+                    var       btnGap   = 2f * scale;
+                    var       mouseY   = ImGui.GetMousePos().Y;
+
+                    for (var i = 0; i < folders.Count; i++)
+                    {
+                        var       folder = folders[i];
+                        using var rowID  = ImRaii.PushId(folder.GUID.ToString("N"));
+
+                        var rowMin     = ImGui.GetCursorScreenPos();
+                        var rowW       = ImGui.GetContentRegionAvail().X;
+                        var rowMax     = new Vector2(rowMin.X + rowW, rowMin.Y + rowHeight);
+                        var centerY    = (rowMin.Y + rowMax.Y) * 0.5f;
+                        var isDragging = this.draggingFolderGUID == folder.GUID;
+
+                        var downX     = rowMax.X - btnSize - (4f * scale);
+                        var upX       = downX    - btnSize - btnGap;
+                        var dragAreaW = MathF.Max(1f, upX - rowMin.X - (6f * scale));
+                        var isMouseIn = ImGui.IsMouseHoveringRect(rowMin, rowMax);
+
+                        if (isDragging || isMouseIn)
+                        {
+                            drawList.AddRectFilled
+                            (
+                                rowMin,
+                                rowMax,
+                                InstallerTheme.U32
+                                (
+                                    isDragging ?
+                                        InstallerTheme.Selected :
+                                        InstallerTheme.RowHover
+                                ),
+                                InstallerTheme.Rounding
+                            );
+                        }
+
+                        ImGui.SetCursorScreenPos(rowMin);
+                        ImGui.InvisibleButton("##drag", new Vector2(dragAreaW, rowHeight));
+                        var dragHovered = ImGui.IsItemHovered();
+                        var dragActive  = ImGui.IsItemActive();
+
+                        if (dragActive)
+                            this.draggingFolderGUID = folder.GUID;
+
+                        if (dragHovered || isDragging)
+                            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
+
+                        var x = rowMin.X + (8f * scale);
+                        InstallerWidgets.DrawIcon
+                        (
+                            drawList,
+                            FontAwesomeIcon.GripVertical,
+                            new Vector2(x + (5f * InstallerTheme.GlyphScale), centerY),
+                            isDragging || dragHovered ?
+                                InstallerTheme.Text :
+                                InstallerTheme.TextMuted,
+                            0.72f
+                        );
+                        x += 18f * InstallerTheme.GlyphScale;
+
+                        InstallerWidgets.DrawIcon
+                        (
+                            drawList,
+                            FontAwesomeIcon.Folder,
+                            new Vector2(x + (6f * InstallerTheme.GlyphScale), centerY),
+                            InstallerTheme.AccentText,
+                            0.76f
+                        );
+                        x += 20f * InstallerTheme.GlyphScale;
+
+                        var countText = $"{folder.InstalledCount + folder.MissingCount}";
+                        var countW    = ImGui.CalcTextSize(countText).X;
+                        var textY     = centerY - (ImGui.GetTextLineHeight() * 0.5f);
+                        var nameMaxW  = MathF.Max(20f * scale, upX - x - countW - (14f * scale));
+                        var fitted    = InstallerText.Fit(folder.Name, nameMaxW);
+
+                        drawList.AddText(new Vector2(x, textY), InstallerTheme.U32(InstallerTheme.Text), fitted.Text ?? string.Empty);
+                        drawList.AddText
+                        (
+                            new Vector2(x + fitted.Width + (8f * scale), textY),
+                            InstallerTheme.U32(InstallerTheme.TextMuted),
+                            countText
+                        );
+
+                        var ctrlY = centerY - (btnSize * 0.5f);
+                        ImGui.SetCursorScreenPos(new Vector2(upX, ctrlY));
+
+                        if (InstallerWidgets.IconButton("##move_up", FontAwesomeIcon.ArrowUp, "上移", enabled: i > 0))
+                        {
+                            var result = this.profiles.MoveFolder(folder.GUID, i - 1);
+                            if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
+                                this.showError(result.ErrorMessage);
+                        }
+
+                        ImGui.SetCursorScreenPos(new Vector2(downX, ctrlY));
+
+                        if (InstallerWidgets.IconButton("##move_down", FontAwesomeIcon.ArrowDown, "下移", enabled: i < folders.Count - 1))
+                        {
+                            var result = this.profiles.MoveFolder(folder.GUID, i + 1);
+                            if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
+                                this.showError(result.ErrorMessage);
+                        }
+
+                        if (this.draggingFolderGUID == folder.GUID && ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                        {
+                            if (mouseY < rowMin.Y && i > 0)
+                                this.profiles.MoveFolder(folder.GUID, i - 1);
+                            else if (mouseY > rowMax.Y && i < folders.Count - 1)
+                                this.profiles.MoveFolder(folder.GUID, i + 1);
+                        }
+
+                        ImGui.SetCursorScreenPos(rowMin);
+                        ImGui.Dummy(new Vector2(rowW, rowHeight));
+                    }
+                }
+            }
+
+            ImGuiHelpers.ScaledDummy(6f);
+            var doneW = InstallerWidgets.GetButtonWidth("完成");
+            var curX  = ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - doneW);
+            ImGui.SetCursorPosX(curX);
+
+            if (InstallerWidgets.Button("##folder_order_done", "完成", ButtonKind.Primary))
+            {
+                this.draggingFolderGUID   = Guid.Empty;
+                this.folderOrderModalOpen = false;
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.EndPopup();
+        }
+        else if (!this.folderOrderModalOpen)
+        {
+            this.draggingFolderGUID = Guid.Empty;
+        }
+    }
+
+    private void DrawDeleteFolderConfirmModal()
+    {
+        if (this.deleteFolderGUID == Guid.Empty)
+            return;
+
+        if (this.openDeleteFolderModalNextFrame)
+        {
+            ImGui.SetWindowFocus(this.ownerWindowName);
+            ImGui.OpenPopup(DELETE_FOLDER_MODAL_TITLE);
+            this.openDeleteFolderModalNextFrame = false;
+            this.deleteFolderModalOpen          = true;
+        }
+
+        if (ImGui.BeginPopupModal(DELETE_FOLDER_MODAL_TITLE, ref this.deleteFolderModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
+        {
+            var width = 360f * InstallerTheme.Scale;
+            ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+            ImGui.TextUnformatted($"确定要删除文件夹“{this.deleteFolderName}”吗？");
+            ImGuiHelpers.ScaledDummy(2f);
+            ImGui.TextColored(InstallerTheme.TextSecondary, "此操作仅删除文件夹分组，不会卸载或禁用其中的插件。");
+            ImGui.PopTextWrapPos();
+            ImGui.Dummy(new Vector2(width, 1f));
+
+            if (InstallerWidgets.ModalFooter("删除", ButtonKind.Danger, out var cancelled))
+            {
+                var targetGUID = this.deleteFolderGUID;
+                this.deleteFolderGUID = Guid.Empty;
+                this.deleteFolderName = string.Empty;
+                ImGui.CloseCurrentPopup();
+
+                var result = this.profiles.DeleteFolder(targetGUID);
+                if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
+                    this.showError(result.ErrorMessage);
+            }
+            else if (cancelled)
+            {
+                this.deleteFolderGUID = Guid.Empty;
+                this.deleteFolderName = string.Empty;
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.EndPopup();
+        }
+        else if (!this.deleteFolderModalOpen)
+        {
+            this.deleteFolderGUID = Guid.Empty;
+            this.deleteFolderName = string.Empty;
+        }
+    }
+
     private void RefreshImportPreview()
     {
         this.importPreview = null;
@@ -411,9 +684,11 @@ internal sealed class ProfileAndFolderModalsView
 
     #region 常量
 
-    private const string TEXT_PROMPT_MODAL_ID = "###InstallerTextPrompt";
-    private const string IMPORT_MODAL_TITLE   = "导入分享码###InstallerImportShareCode";
-    private const string MISSING_MODAL_TITLE  = "安装缺失插件###InstallerFolderMissingPlugins";
+    private const string TEXT_PROMPT_MODAL_ID      = "###InstallerTextPrompt";
+    private const string IMPORT_MODAL_TITLE        = "导入分享码###InstallerImportShareCode";
+    private const string MISSING_MODAL_TITLE       = "安装缺失插件###InstallerFolderMissingPlugins";
+    private const string FOLDER_ORDER_MODAL_TITLE  = "调整文件夹顺序###InstallerFolderOrderModal";
+    private const string DELETE_FOLDER_MODAL_TITLE = "删除文件夹###InstallerDeleteFolderConfirm";
 
     #endregion
 }

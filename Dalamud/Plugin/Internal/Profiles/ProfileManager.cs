@@ -800,6 +800,43 @@ internal sealed class ProfileManager : IServiceType
     }
 
     /// <summary>
+    /// 调整自定义文件夹在列表中的位置。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="targetIndex">目标下标（会自动钳制到有效范围）。</param>
+    /// <returns>是否实际发生了顺序变化。</returns>
+    public bool MoveFolder(Guid folderGUID, int targetIndex)
+    {
+        using (this.dataLock.EnterScope())
+        {
+            var currentIndex = this.folders.FindIndex(x => x.GUID == folderGUID);
+            if (currentIndex < 0)
+                return false;
+
+            var clampedIndex = Math.Clamp(targetIndex, 0, this.folders.Count - 1);
+            if (clampedIndex == currentIndex)
+                return false;
+
+            var folder = this.folders[currentIndex];
+            this.folders.RemoveAt(currentIndex);
+            this.folders.Insert(clampedIndex, folder);
+
+            var modelIndex = this.config.PluginFolders.FindIndex(x => x.GUID == folderGUID);
+
+            if (modelIndex >= 0)
+            {
+                var model = this.config.PluginFolders[modelIndex];
+                this.config.PluginFolders.RemoveAt(modelIndex);
+                this.config.PluginFolders.Insert(Math.Clamp(clampedIndex, 0, this.config.PluginFolders.Count), model);
+            }
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return true;
+    }
+
+    /// <summary>
     /// 从 DP2 或旧版 DP1 分享码导入并创建一个新文件夹。
     /// </summary>
     /// <param name="shareCode">分享码字符串。</param>
@@ -1182,6 +1219,12 @@ internal sealed class ProfileManager : IServiceType
             changed = true;
         }
 
+        if (this.config.FavoritePluginInternalName != null)
+        {
+            this.MigrateLegacyFavoritesLocked();
+            changed = true;
+        }
+
         var defaultModel = this.config.PluginProfiles.FirstOrDefault(x => x.GUID == DefaultProfileGUID);
 
         if (defaultModel == null)
@@ -1397,6 +1440,45 @@ internal sealed class ProfileManager : IServiceType
             this.config.PluginFolders.Count,
             this.config.CharacterProfileBindings.Count
         );
+    }
+
+    private void MigrateLegacyFavoritesLocked()
+    {
+        var seen    = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var entries = new List<PluginFolderEntry>();
+
+        foreach (var rawName in this.config.FavoritePluginInternalName!)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+                continue;
+
+            var name = rawName.Trim();
+            if (!seen.Add(name))
+                continue;
+
+            entries.Add
+            (
+                new PluginFolderEntry
+                {
+                    WorkingPluginID = Guid.Empty,
+                    InternalName    = name
+                }
+            );
+        }
+
+        if (entries.Count > 0)
+        {
+            var migratedFolder = new PluginFolderData
+            {
+                GUID    = Guid.NewGuid(),
+                Name    = "收藏",
+                Plugins = entries
+            };
+            this.config.PluginFolders.Insert(0, migratedFolder);
+            Log.Information("Migrated {Count} legacy favorite plugin(s) into folder '{Name}'", entries.Count, migratedFolder.Name);
+        }
+
+        this.config.FavoritePluginInternalName = null;
     }
 
     /// <summary>

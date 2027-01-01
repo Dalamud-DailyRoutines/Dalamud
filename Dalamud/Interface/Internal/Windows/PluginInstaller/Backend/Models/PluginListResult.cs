@@ -19,7 +19,6 @@ internal sealed record PluginListResult
     int                                                           EnabledCount,
     int                                                           DisabledCount,
     int                                                           IncompatibleCount,
-    int                                                           FavoriteCount,
     int                                                           DevCount,
     int                                                           ReadyUpdatableCount       = 0,
     int                                                           CrossViewSearchMatchCount = 0,

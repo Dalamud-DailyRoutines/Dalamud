@@ -239,8 +239,6 @@ internal sealed class PluginListView
                 new EmptyStateInfo(FontAwesomeIcon.BoxOpen, "尚未安装插件", null),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.UpdateablePlugins) =>
                 new EmptyStateInfo(FontAwesomeIcon.CheckCircle, "所有插件均为最新版本", null),
-            (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.FavoritePlugins) =>
-                new EmptyStateInfo(FontAwesomeIcon.Star, "尚未收藏插件", "右键点击已安装的插件即可收藏。"),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.EnabledPlugins) =>
                 new EmptyStateInfo(FontAwesomeIcon.PowerOff, "没有启用的插件", null),
             (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DisabledPlugins) =>
@@ -661,33 +659,12 @@ internal sealed class PluginListView
         if (badgeWidth > maxWidth * 0.5f)
             badgeWidth = 0f;
 
-        var glyphWidth = (row.IsPinned ?
-                              16f * InstallerTheme.GlyphScale :
-                              0f) +
-                         (row.IsFavorite ?
-                              18f * InstallerTheme.GlyphScale :
-                              0f);
-        var name = InstallerText.Fit(row.DisplayName, maxWidth - badgeWidth - glyphWidth);
+        var name = InstallerText.Fit(row.DisplayName, maxWidth - badgeWidth);
         var nameColor = row.IsInstalled && !row.IsWantedByProfile ?
                             InstallerTheme.TextSecondary :
                             InstallerTheme.Text;
         drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(nameColor), name.Text ?? string.Empty);
         var x = left + name.Width + (8f * scale);
-
-        var glyphY = line1Y + (lineHeight * 0.5f);
-
-        if (row.IsFavorite)
-        {
-            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.Star, new Vector2(x + (6f * InstallerTheme.GlyphScale), glyphY), InstallerTheme.Warning, 0.72f);
-            x += 18f * InstallerTheme.GlyphScale;
-        }
-
-        if (row.IsPinned)
-        {
-            InstallerWidgets.DrawIcon
-                (drawList, FontAwesomeIcon.Thumbtack, new Vector2(x + (4f * InstallerTheme.GlyphScale), glyphY), InstallerTheme.TextMuted, 0.72f);
-            x += 16f * InstallerTheme.GlyphScale;
-        }
 
         if (badge.Label != null && badgeWidth > 0f)
         {
@@ -806,8 +783,6 @@ internal sealed class PluginListView
             return ("仅测试版", InstallerTheme.Warning);
         if (row.IsTesting)
             return ("测试版", InstallerTheme.Warning);
-        if (row is { IsNew: true, IsInstalled: false })
-            return ("新", InstallerTheme.AccentText);
         if (row.HasTestingAvailable && this.configuration.DoPluginTest)
             return ("有测试版", InstallerTheme.TextSecondary);
 
@@ -1089,10 +1064,13 @@ internal sealed class PluginListView
                     );
                 }
 
+                if (ImGui.MenuItem("调整顺序……", false, this.profiles.GetFolders().Count > 1))
+                    this.profileModals.ShowFolderOrderModal();
+
                 using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error))
                 {
-                    if (ImGui.MenuItem("删除文件夹"))
-                        this.actions.Report(this.profiles.DeleteFolder(folderGUID));
+                    if (ImGui.MenuItem("删除文件夹……"))
+                        this.profileModals.ShowDeleteFolderConfirm(folderGUID, group.DisplayName);
                 }
 
                 ImGui.Separator();

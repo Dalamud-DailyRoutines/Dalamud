@@ -554,6 +554,27 @@ internal sealed class ProfileService : IDisposable
     }
 
     /// <summary>
+    /// 调整自定义文件夹顺序。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="targetIndex">目标位置下标。</param>
+    /// <returns>命令结果。</returns>
+    public CommandResult MoveFolder(Guid folderGUID, int targetIndex)
+    {
+        var prof = this.runtime.GetProfileManager();
+        if (prof == null)
+            return CommandResult.Fail("方案服务尚未就绪。");
+
+        if (prof.FindFolder(folderGUID) == null)
+            return CommandResult.Fail("未找到目标文件夹。");
+
+        if (prof.MoveFolder(folderGUID, targetIndex))
+            this.runtime.InvalidateListAndDetail(InstallerStateChangeKind.Profiles | InstallerStateChangeKind.Catalog);
+
+        return CommandResult.Ok();
+    }
+
+    /// <summary>
     /// 将插件加入或移出指定自定义文件夹。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>

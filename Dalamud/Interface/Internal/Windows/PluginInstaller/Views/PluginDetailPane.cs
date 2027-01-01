@@ -19,13 +19,14 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginDetailPane
 {
-    private readonly CatalogQueryService     catalog;
-    private readonly PluginOperationService  operations;
-    private readonly PluginPreferenceService preferences;
-    private readonly PluginHostService       host;
-    private readonly PluginImageCache        imageCache;
-    private readonly DalamudConfiguration    configuration;
-    private readonly PluginActions           actions;
+    private readonly CatalogQueryService         catalog;
+    private readonly PluginOperationService      operations;
+    private readonly PluginPreferenceService     preferences;
+    private readonly AutoUpdatePreferenceService autoUpdate;
+    private readonly PluginHostService           host;
+    private readonly PluginImageCache            imageCache;
+    private readonly DalamudConfiguration        configuration;
+    private readonly PluginActions               actions;
 
     private string?   lastPluginKey;
     private bool      resetScrollPending;
@@ -38,24 +39,27 @@ internal sealed class PluginDetailPane
     /// <param name="catalog">插件目录查询服务。</param>
     /// <param name="operations">插件操作服务。</param>
     /// <param name="preferences">插件偏好服务。</param>
+    /// <param name="autoUpdate">自动更新偏好服务。</param>
     /// <param name="host">宿主交互服务。</param>
     /// <param name="imageCache">插件图标与截图缓存。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="actions">插件操作。</param>
     public PluginDetailPane
     (
-        CatalogQueryService     catalog,
-        PluginOperationService  operations,
-        PluginPreferenceService preferences,
-        PluginHostService       host,
-        PluginImageCache        imageCache,
-        DalamudConfiguration    configuration,
-        PluginActions           actions
+        CatalogQueryService         catalog,
+        PluginOperationService      operations,
+        PluginPreferenceService     preferences,
+        AutoUpdatePreferenceService autoUpdate,
+        PluginHostService           host,
+        PluginImageCache            imageCache,
+        DalamudConfiguration        configuration,
+        PluginActions               actions
     )
     {
         this.catalog       = catalog     ?? throw new ArgumentNullException(nameof(catalog));
         this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
         this.preferences   = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        this.autoUpdate    = autoUpdate  ?? throw new ArgumentNullException(nameof(autoUpdate));
         this.host          = host        ?? throw new ArgumentNullException(nameof(host));
         this.imageCache    = imageCache;
         this.configuration = configuration;
@@ -107,12 +111,12 @@ internal sealed class PluginDetailPane
             lastPluginKey           = selectedPluginKey;
             resetScrollPending      = true;
             activeScreenshotPopupID = null;
-
-            if (detail.Summary.IsNew)
-                preferences.SetSeen(selectedPluginKey);
         }
 
         if (detail.Commands.Count == 0 && activeTab == DetailTab.Commands)
+            activeTab = DetailTab.Overview;
+
+        if (!detail.Summary.IsInstalled && activeTab == DetailTab.Settings)
             activeTab = DetailTab.Overview;
 
         using var detailId = ImRaii.PushId(selectedPluginKey);
@@ -153,6 +157,9 @@ internal sealed class PluginDetailPane
             case DetailTab.Commands:
                 DrawCommands(detail);
                 break;
+            case DetailTab.Settings:
+                DrawSettings(detail);
+                break;
             case DetailTab.Information:
                 DrawInformation(detail);
                 break;
@@ -183,6 +190,8 @@ internal sealed class PluginDetailPane
         DrawTab(DetailTab.Overview, "概览", null);
         if (detail.Commands.Count > 0)
             DrawTab(DetailTab.Commands, "指令", detail.Commands.Count.ToString());
+        if (detail.Summary.IsInstalled)
+            DrawTab(DetailTab.Settings, "设置", null);
         DrawTab(DetailTab.Information, "信息", null);
 
         ImGui.SetCursorScreenPos(start);
@@ -289,12 +298,6 @@ internal sealed class PluginDetailPane
             hasContent = true;
         }
 
-        if (row.IsDev)
-        {
-            DrawDevSection(detail);
-            hasContent = true;
-        }
-
         if ((detail.ImageURLs.Count > 0 || !string.IsNullOrWhiteSpace(row.Dip17Channel) || configuration.DevMode == true) &&
             DrawScreenshots(detail))
         {
@@ -389,6 +392,209 @@ internal sealed class PluginDetailPane
         ImGuiHelpers.ScaledDummy(10f);
     }
 
+    private void DrawSettings(PluginDetail detail)
+    {
+        var row = detail.Summary;
+
+        if (!row.IsDev)
+        {
+            InstallerWidgets.SectionTitle("更新与频道");
+
+            if (row.WorkingPluginID != Guid.Empty)
+            {
+                ImGui.TextColored(InstallerTheme.TextSecondary, "自动更新");
+                ImGuiHelpers.ScaledDummy(2f);
+
+                var policyIndex = row.AutoUpdateOverride switch
+                {
+                    AutoUpdatePreference.OptKind.AlwaysUpdate => 1,
+                    AutoUpdatePreference.OptKind.NeverUpdate  => 2,
+                    _                                         => 0
+                };
+
+                if (InstallerWidgets.SegmentedControl("##plugin_auto_update", policyIndex, AutoUpdateLabels, out var nextPolicy, ImGui.GetContentRegionAvail().X))
+                {
+                    AutoUpdatePreference.OptKind? nextKind = nextPolicy switch
+                    {
+                        1 => AutoUpdatePreference.OptKind.AlwaysUpdate,
+                        2 => AutoUpdatePreference.OptKind.NeverUpdate,
+                        _ => null
+                    };
+                    autoUpdate.SetPluginPreference(row.WorkingPluginID, nextKind);
+                }
+
+                ImGuiHelpers.ScaledDummy(6f);
+            }
+
+            string testingTooltip;
+            if (row.IsTestingExclusive)
+                testingTooltip = "该插件仅提供测试版。";
+            else if (!configuration.DoPluginTest)
+                testingTooltip = "需先在“插件设置”中开启“接收插件测试版”。";
+            else
+                testingTooltip = "优先获取该插件的测试版本。";
+
+            var canToggleTesting = configuration.DoPluginTest && !row.IsTestingExclusive;
+            if (InstallerWidgets.ToggleRow("##plugin_testing_opt_in", "接收测试版", detail.TestingOptIn, canToggleTesting, testingTooltip))
+                actions.SetTestingOptIn(row, !detail.TestingOptIn);
+
+            ImGuiHelpers.ScaledDummy(10f);
+        }
+        else
+        {
+            DrawDevSection(detail);
+        }
+
+        InstallerWidgets.SectionTitle("文件与目录");
+        ImGuiHelpers.ScaledDummy(2f);
+
+        var items = new List<DirectoryActionItem>(3);
+
+        if (configuration.DevMode == true)
+            items.Add
+                (new("open_plugin_dir", "插件文件夹", FontAwesomeIcon.FolderOpen, true, null, () => host.OpenFolder(row.PluginKey, PluginFolderKind.PluginDirectory)));
+
+        items.Add
+        (
+            new("open_config_file", "配置文件", FontAwesomeIcon.FileAlt, detail.HasConfigFile, "未生成", () => host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigFile))
+        );
+        items.Add
+        (
+            new
+            (
+                "open_config_dir",
+                "配置文件夹",
+                FontAwesomeIcon.FolderOpen,
+                detail.HasConfigDir,
+                "未创建",
+                () => host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigDirectory)
+            )
+        );
+
+        DrawDirectoryActionList(items);
+        ImGuiHelpers.ScaledDummy(10f);
+    }
+
+    private static void DrawDirectoryActionList(IReadOnlyList<DirectoryActionItem> items)
+    {
+        if (items.Count == 0)
+            return;
+
+        var scale     = InstallerTheme.Scale;
+        var start     = ImGui.GetCursorScreenPos();
+        var availW    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var rowHeight = InstallerTheme.ByDensity(34f, 30f) * scale;
+        var totalH    = items.Count                        * rowHeight;
+        var rounding  = InstallerTheme.Rounding;
+        var drawList  = ImGui.GetWindowDrawList();
+
+        drawList.AddRectFilled(start, start + new Vector2(availW, totalH), InstallerTheme.U32(InstallerTheme.Control), rounding);
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var rowMin = start with
+            {
+                Y = start.Y + (i * rowHeight)
+            };
+            var rowMax = rowMin + new Vector2(availW, rowHeight);
+
+            if (i > 0)
+            {
+                drawList.AddLine
+                (
+                    rowMin with
+                    {
+                        X = rowMin.X + (10f * scale)
+                    },
+                    rowMin with
+                    {
+                        X = rowMax.X - (10f * scale)
+                    },
+                    InstallerTheme.U32(InstallerTheme.Divider),
+                    1f
+                );
+            }
+
+            ImGui.SetCursorScreenPos(rowMin);
+            var clicked = ImGui.InvisibleButton($"##{item.ID}", new Vector2(availW, rowHeight));
+            var hovered = item.Enabled && ImGui.IsItemHovered();
+            var held    = item.Enabled && ImGui.IsItemActive();
+
+            if (hovered || held)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                ImDrawFlags flags;
+                if (items.Count == 1)
+                    flags = ImDrawFlags.RoundCornersAll;
+                else if (i == 0)
+                    flags = ImDrawFlags.RoundCornersTop;
+                else if (i == items.Count - 1)
+                    flags = ImDrawFlags.RoundCornersBottom;
+                else
+                    flags = ImDrawFlags.RoundCornersNone;
+
+                drawList.AddRectFilled
+                (
+                    rowMin,
+                    rowMax,
+                    InstallerTheme.U32
+                    (
+                        held ?
+                            InstallerTheme.Pressed :
+                            InstallerTheme.Hover
+                    ),
+                    rounding,
+                    flags
+                );
+            }
+
+            if (clicked && item.Enabled)
+                item.OnClick();
+
+            var     centerY = (rowMin.Y + rowMax.Y) * 0.5f;
+            var     iconX   = rowMin.X + (16f * scale);
+            Vector4 iconColor;
+            if (!item.Enabled)
+                iconColor = InstallerTheme.TextMuted;
+            else if (hovered)
+                iconColor = InstallerTheme.Text;
+            else
+                iconColor = InstallerTheme.TextSecondary;
+            InstallerWidgets.DrawIcon(drawList, item.Icon, new Vector2(iconX, centerY), iconColor, 0.78f);
+
+            var textX = rowMin.X + (30f                       * scale);
+            var textY = centerY  - (ImGui.GetTextLineHeight() * 0.5f);
+            var textColor = item.Enabled ?
+                                InstallerTheme.Text :
+                                InstallerTheme.TextMuted;
+            drawList.AddText(new Vector2(textX, textY), InstallerTheme.U32(textColor), item.Label);
+
+            if (item.Enabled)
+            {
+                var openIconX = rowMax.X - (16f * scale);
+                InstallerWidgets.DrawIcon
+                (
+                    drawList,
+                    FontAwesomeIcon.ArrowUpRightFromSquare,
+                    new Vector2(openIconX, centerY),
+                    hovered ?
+                        InstallerTheme.Text :
+                        InstallerTheme.TextMuted,
+                    0.72f
+                );
+            }
+            else if (!string.IsNullOrEmpty(item.DisabledStatus))
+            {
+                var statusW = ImGui.CalcTextSize(item.DisabledStatus).X;
+                drawList.AddText(new Vector2(rowMax.X - statusW - (10f * scale), textY), InstallerTheme.U32(InstallerTheme.TextMuted), item.DisabledStatus);
+            }
+        }
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(availW, totalH));
+    }
+
     private static void DrawInformation(PluginDetail detail)
     {
         var row = detail.Summary;
@@ -397,14 +603,6 @@ internal sealed class PluginDetailPane
                           null :
                           $"（{detail.ChannelLabel}）";
         InstallerWidgets.KeyValue("版本", $"{row.VersionText}{channel}");
-
-        if (row is { IsInstalled: true, IsDev: false, AutoUpdateOverride: { } autoUpdateOverride })
-        {
-            var policyText = autoUpdateOverride == AutoUpdatePreference.OptKind.AlwaysUpdate ?
-                                 "总是更新" :
-                                 "从不更新";
-            InstallerWidgets.KeyValue("自动更新", policyText);
-        }
 
         if (row.IsDev)
         {
@@ -466,7 +664,7 @@ internal sealed class PluginDetailPane
             MathF.Min(InstallerTheme.Rounding * 1.5f, iconSize * 0.25f)
         );
 
-        // 右上角：收藏、更多、关闭
+        // 右上角：更多、关闭
         var buttonSize = InstallerWidgets.IconButtonSize;
         var buttonGap  = 2f * scale;
         var x          = start.X + width;
@@ -503,31 +701,6 @@ internal sealed class PluginDetailPane
         {
             if (menu)
                 actions.DrawMenuItems(row, isBusy, detail);
-        }
-
-        if (row.IsInstalled)
-        {
-            x -= buttonSize + buttonGap;
-            ImGui.SetCursorScreenPos
-            (
-                start with
-                {
-                    X = x
-                }
-            );
-
-            if (InstallerWidgets.IconButton
-                (
-                    "##detail_favorite",
-                    FontAwesomeIcon.Star,
-                    row.IsFavorite ?
-                        "取消收藏" :
-                        "收藏",
-                    row.IsFavorite ?
-                        InstallerTheme.Warning :
-                        InstallerTheme.TextMuted
-                ))
-                preferences.SetFavorite(row.PluginKey, !row.IsFavorite);
         }
 
         var textX = start.X + iconSize + (12f * scale);
@@ -987,16 +1160,34 @@ internal sealed class PluginDetailPane
         return true;
     }
 
+    private readonly record struct DirectoryActionItem
+    (
+        string          ID,
+        string          Label,
+        FontAwesomeIcon Icon,
+        bool            Enabled,
+        string?         DisabledStatus,
+        Action          OnClick
+    );
+
     private enum DetailTab
     {
         Overview,
         Commands,
+        Settings,
         Information
     }
 
     #region 常量
 
     private const string MENU_POPUP_ID = "##detail_menu";
+
+    private static readonly string[] AutoUpdateLabels =
+    [
+        "跟随全局",
+        "总是更新",
+        "从不更新"
+    ];
 
     #endregion
 }

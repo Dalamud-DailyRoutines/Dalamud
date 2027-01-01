@@ -76,11 +76,6 @@ internal sealed class PluginCategoryManager
         IncompatiblePlugins = 18,
 
         /// <summary>
-        /// 收藏插件。
-        /// </summary>
-        FavoritePlugins = 19,
-
-        /// <summary>
         /// 插件仓库管理。
         /// </summary>
         Repositories = 20,
@@ -109,7 +104,6 @@ internal sealed class PluginCategoryManager
         new(CategoryKind.EnabledPlugins, "已启用"),
         new(CategoryKind.DisabledPlugins, "已禁用"),
         new(CategoryKind.IncompatiblePlugins, "不兼容"),
-        new(CategoryKind.FavoritePlugins, "收藏"),
         new(CategoryKind.Profiles, "插件方案"),
         new(CategoryKind.Repositories, "插件仓库"),
         new(CategoryKind.Settings, "插件设置")
@@ -128,7 +122,6 @@ internal sealed class PluginCategoryManager
             CategoryKind.UpdateablePlugins,
             CategoryKind.EnabledPlugins,
             CategoryKind.DisabledPlugins,
-            CategoryKind.FavoritePlugins,
             CategoryKind.DevInstalled,
             CategoryKind.IncompatiblePlugins
         ),

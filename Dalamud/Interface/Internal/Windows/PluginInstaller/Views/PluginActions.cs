@@ -17,23 +17,19 @@ internal sealed class PluginActions
 {
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
-    private readonly PluginOperationService      operations;
-    private readonly CatalogQueryService         catalog;
-    private readonly PluginPreferenceService     preferences;
-    private readonly AutoUpdatePreferenceService autoUpdate;
-    private readonly PluginHostService           host;
-    private readonly ProfileService              profiles;
-    private readonly DalamudConfiguration        configuration;
-    private readonly InstallerModalsView         modalsView;
-    private readonly ProfileAndFolderModalsView  profileModals;
+    private readonly PluginOperationService     operations;
+    private readonly PluginPreferenceService    preferences;
+    private readonly PluginHostService          host;
+    private readonly ProfileService             profiles;
+    private readonly DalamudConfiguration       configuration;
+    private readonly InstallerModalsView        modalsView;
+    private readonly ProfileAndFolderModalsView profileModals;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginActions"/> class.
     /// </summary>
     /// <param name="operations">插件操作服务。</param>
-    /// <param name="catalog">插件目录查询服务。</param>
     /// <param name="preferences">插件偏好服务。</param>
-    /// <param name="autoUpdate">自动更新偏好服务。</param>
     /// <param name="host">宿主交互服务。</param>
     /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
@@ -41,21 +37,17 @@ internal sealed class PluginActions
     /// <param name="profileModals">方案与文件夹弹窗视图。</param>
     public PluginActions
     (
-        PluginOperationService      operations,
-        CatalogQueryService         catalog,
-        PluginPreferenceService     preferences,
-        AutoUpdatePreferenceService autoUpdate,
-        PluginHostService           host,
-        ProfileService              profiles,
-        DalamudConfiguration        configuration,
-        InstallerModalsView         modalsView,
-        ProfileAndFolderModalsView  profileModals
+        PluginOperationService     operations,
+        PluginPreferenceService    preferences,
+        PluginHostService          host,
+        ProfileService             profiles,
+        DalamudConfiguration       configuration,
+        InstallerModalsView        modalsView,
+        ProfileAndFolderModalsView profileModals
     )
     {
         this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
-        this.catalog       = catalog     ?? throw new ArgumentNullException(nameof(catalog));
         this.preferences   = preferences ?? throw new ArgumentNullException(nameof(preferences));
-        this.autoUpdate    = autoUpdate  ?? throw new ArgumentNullException(nameof(autoUpdate));
         this.host          = host        ?? throw new ArgumentNullException(nameof(host));
         this.profiles      = profiles    ?? throw new ArgumentNullException(nameof(profiles));
         this.configuration = configuration;
@@ -190,19 +182,11 @@ internal sealed class PluginActions
             this.DrawAvailableStateItems(row, isBusy);
 
         if (!string.IsNullOrEmpty(detail?.RepoHomeURL) && IsHttps(detail.RepoHomeURL) && ImGui.MenuItem("打开插件主页"))
-            OpenURL(detail.RepoHomeURL);
-
-        if (ImGui.MenuItem("复制插件信息"))
         {
-            var info = this.catalog.BuildPluginInfoText(row.PluginKey);
-            if (!string.IsNullOrEmpty(info))
-                InstallerClipboard.Copy(info, "插件信息");
+            OpenURL(detail.RepoHomeURL);
+            ImGui.Separator();
         }
 
-        if (detail == null && ImGui.MenuItem("全部标记为已查看"))
-            this.preferences.MarkAllSeen();
-
-        ImGui.Separator();
         this.DrawDataItems(row, isBusy, detail);
     }
 
@@ -221,7 +205,7 @@ internal sealed class PluginActions
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="optIn">是否接收。</param>
-    private void SetTestingOptIn(PluginRow row, bool optIn)
+    public void SetTestingOptIn(PluginRow row, bool optIn)
     {
         var result = this.preferences.SetTestingOptIn(row.PluginKey, optIn);
         if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
@@ -294,22 +278,6 @@ internal sealed class PluginActions
         if (row.CanStopAutoLoad && ImGui.MenuItem("不再自动加载", false, !isBusy))
             this.StopAutoLoad(row);
 
-        if (ImGui.MenuItem("收藏", row.IsFavorite))
-            this.preferences.SetFavorite(row.PluginKey, !row.IsFavorite);
-
-        if (ImGui.MenuItem("置顶", row.IsPinned))
-            this.preferences.SetPinned(row.PluginKey, !row.IsPinned);
-
-        if (this.configuration.DoPluginTest && !row.IsDev)
-        {
-            var optIn = detail?.TestingOptIn ?? row.IsTestingOptIn;
-            if (ImGui.MenuItem("接收测试版", optIn, !row.IsTestingExclusive))
-                this.SetTestingOptIn(row, !optIn);
-        }
-
-        if (!row.IsDev && row.WorkingPluginID != Guid.Empty)
-            this.DrawAutoUpdateMenu(row);
-
         this.DrawFolderMenu(row, detail);
 
         if (this.profiles.GetProfileOverview().Profiles.Count > 1)
@@ -340,21 +308,6 @@ internal sealed class PluginActions
 
     private void DrawDataItems(PluginRow row, bool isBusy, PluginDetail? detail)
     {
-        if (row.IsInstalled)
-        {
-            if (this.configuration.DevMode == true && ImGui.MenuItem("打开插件文件夹"))
-                this.host.OpenFolder(row.PluginKey, PluginFolderKind.PluginDirectory);
-
-            // 列表行不查询详情，无法预知配置是否存在，因此始终可点
-            if (ImGui.MenuItem("打开配置文件", false, detail?.HasConfigFile ?? true))
-                this.host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigFile);
-
-            if (ImGui.MenuItem("打开配置文件夹", false, detail?.HasConfigDir ?? true))
-                this.host.OpenFolder(row.PluginKey, PluginFolderKind.ConfigDirectory);
-
-            ImGui.Separator();
-        }
-
         if (ImGui.MenuItem
             (
                 row.IsInstalled ?
@@ -380,22 +333,6 @@ internal sealed class PluginActions
                 ))
                 this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
-    }
-
-    private void DrawAutoUpdateMenu(PluginRow row)
-    {
-        using var menu = ImRaii.Menu("自动更新");
-        if (!menu)
-            return;
-
-        if (ImGui.MenuItem("跟随全局", row.AutoUpdateOverride == null))
-            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, null);
-
-        if (ImGui.MenuItem("总是更新", row.AutoUpdateOverride == AutoUpdatePreference.OptKind.AlwaysUpdate))
-            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, AutoUpdatePreference.OptKind.AlwaysUpdate);
-
-        if (ImGui.MenuItem("从不更新", row.AutoUpdateOverride == AutoUpdatePreference.OptKind.NeverUpdate))
-            this.autoUpdate.SetPluginPreference(row.WorkingPluginID, AutoUpdatePreference.OptKind.NeverUpdate);
     }
 
     private void DrawFolderMenu(PluginRow row, PluginDetail? detail)

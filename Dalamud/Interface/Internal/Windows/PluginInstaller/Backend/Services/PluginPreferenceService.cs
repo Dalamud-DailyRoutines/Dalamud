@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Core;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Plugin.Internal.Types;
@@ -7,7 +6,7 @@ using Dalamud.Plugin.Internal.Types;
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 
 /// <summary>
-/// 插件用户偏好与标记状态服务（测试版订阅、置顶、收藏、隐藏、已查看、开发版插件选项）。
+/// 插件用户偏好与标记状态服务（测试版订阅、隐藏、开发版插件选项）。
 /// </summary>
 internal sealed class PluginPreferenceService
 {
@@ -109,42 +108,6 @@ internal sealed class PluginPreferenceService
     }
 
     /// <summary>
-    /// 设置插件置顶状态。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <param name="pinned">是否置顶。</param>
-    public void SetPinned(string pluginKey, bool pinned)
-    {
-        var internalName = this.runtime.ResolveInternalName(pluginKey);
-        if (string.IsNullOrEmpty(internalName))
-            return;
-
-        this.runtime.MutateConfiguration
-        (
-            config => UpdateStringList(config.PinnedPluginInternalName, internalName, pinned),
-            InstallerStateChangeKind.Preferences
-        );
-    }
-
-    /// <summary>
-    /// 设置插件收藏状态。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    /// <param name="favorite">是否收藏。</param>
-    public void SetFavorite(string pluginKey, bool favorite)
-    {
-        var internalName = this.runtime.ResolveInternalName(pluginKey);
-        if (string.IsNullOrEmpty(internalName))
-            return;
-
-        this.runtime.MutateConfiguration
-        (
-            config => UpdateStringList(config.FavoritePluginInternalName, internalName, favorite),
-            InstallerStateChangeKind.Preferences
-        );
-    }
-
-    /// <summary>
     /// 设置插件隐藏状态。
     /// </summary>
     /// <param name="pluginKey">插件键。</param>
@@ -158,54 +121,6 @@ internal sealed class PluginPreferenceService
         this.runtime.MutateConfiguration
         (
             config => UpdateStringList(config.HiddenPluginInternalName, internalName, hidden),
-            InstallerStateChangeKind.Preferences
-        );
-    }
-
-    /// <summary>
-    /// 将指定插件标记为已查看。
-    /// </summary>
-    /// <param name="pluginKey">插件键。</param>
-    public void SetSeen(string pluginKey)
-    {
-        var internalName = this.runtime.ResolveInternalName(pluginKey);
-        if (string.IsNullOrEmpty(internalName))
-            return;
-
-        this.runtime.MutateConfiguration
-        (
-            config => UpdateStringList(config.SeenPluginInternalName, internalName, true),
-            InstallerStateChangeKind.Preferences
-        );
-    }
-
-    /// <summary>
-    /// 将所有可用插件标记为已查看。
-    /// </summary>
-    public void MarkAllSeen()
-    {
-        var pm = this.runtime.GetPluginManager();
-        var (currentCatalog, _) = this.runtime.GetCatalogAndChangelogManager(pm);
-        var names = currentCatalog.Available.Select(x => x.InternalName).ToList();
-
-        this.runtime.MutateConfiguration
-        (
-            config =>
-            {
-                var existing = config.SeenPluginInternalName.ToHashSet(StringComparer.Ordinal);
-                var changed  = false;
-
-                foreach (var name in names)
-                {
-                    if (existing.Add(name))
-                    {
-                        config.SeenPluginInternalName.Add(name);
-                        changed = true;
-                    }
-                }
-
-                return changed;
-            },
             InstallerStateChangeKind.Preferences
         );
     }

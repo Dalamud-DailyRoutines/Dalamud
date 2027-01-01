@@ -8,25 +8,20 @@ public enum PluginSortKind
     /// <summary>
     /// 按名称排序。
     /// </summary>
-    Alphabetical,
+    Alphabetical = 0,
 
     /// <summary>
     /// 按下载次数排序。
     /// </summary>
-    DownloadCount,
+    DownloadCount = 1,
 
     /// <summary>
     /// 按最近更新时间排序。
     /// </summary>
-    LastUpdate,
-
-    /// <summary>
-    /// 新插件优先。
-    /// </summary>
-    NewOrNot,
+    LastUpdate = 2,
 
     /// <summary>
     /// 按启用状态排序。
     /// </summary>
-    EnabledDisabled
+    EnabledDisabled = 4
 }

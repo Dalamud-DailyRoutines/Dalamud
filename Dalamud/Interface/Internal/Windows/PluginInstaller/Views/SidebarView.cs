@@ -107,7 +107,6 @@ internal sealed class SidebarView
         (GroupKind.Installed, CategoryKind.EnabledPlugins)      => result.EnabledCount,
         (GroupKind.Installed, CategoryKind.DisabledPlugins)     => result.DisabledCount,
         (GroupKind.Installed, CategoryKind.IncompatiblePlugins) => result.IncompatibleCount,
-        (GroupKind.Installed, CategoryKind.FavoritePlugins)     => result.FavoriteCount,
         (GroupKind.Installed, CategoryKind.DevInstalled)        => result.DevCount,
         _                                                       => null
     };
@@ -193,7 +192,6 @@ internal sealed class SidebarView
         (_, CategoryKind.UpdateablePlugins)     => FontAwesomeIcon.ArrowCircleUp,
         (_, CategoryKind.EnabledPlugins)        => FontAwesomeIcon.CheckCircle,
         (_, CategoryKind.DisabledPlugins)       => FontAwesomeIcon.Ban,
-        (_, CategoryKind.FavoritePlugins)       => FontAwesomeIcon.Star,
         (_, CategoryKind.IncompatiblePlugins)   => FontAwesomeIcon.ExclamationTriangle,
         (_, CategoryKind.Profiles)              => FontAwesomeIcon.Suitcase,
         (_, CategoryKind.Repositories)          => FontAwesomeIcon.Database,
@@ -1074,7 +1072,6 @@ internal sealed class SidebarView
         (GroupKind.Installed, CategoryKind.UpdateablePlugins),
         (GroupKind.Installed, CategoryKind.EnabledPlugins),
         (GroupKind.Installed, CategoryKind.DisabledPlugins),
-        (GroupKind.Installed, CategoryKind.FavoritePlugins),
         (GroupKind.Installed, CategoryKind.DevInstalled),
         (GroupKind.Installed, CategoryKind.IncompatiblePlugins)
     ];
@@ -1095,7 +1092,6 @@ internal sealed class SidebarView
         CategoryKind.DisabledPlugins,
         CategoryKind.EnabledPlugins,
         CategoryKind.PluginChangelogs,
-        CategoryKind.FavoritePlugins,
         CategoryKind.Settings,
         CategoryKind.Profiles
     ];

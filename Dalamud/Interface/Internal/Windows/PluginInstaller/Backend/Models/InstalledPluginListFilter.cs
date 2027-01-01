@@ -10,6 +10,5 @@ internal enum InstalledPluginListFilter
     Dev,
     Enabled,
     Disabled,
-    Incompatible,
-    Favorite
+    Incompatible
 }

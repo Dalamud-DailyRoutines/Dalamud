@@ -96,6 +96,12 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         this.imageCache    = imageCache;
         this.configuration = configuration;
 
+        if (Array.FindIndex(SortOptions, option => option.Kind == this.configuration.PluginListSortKind) < 0)
+        {
+            this.configuration.PluginListSortKind = PluginSortKind.Alphabetical;
+            this.configuration.QueueSave();
+        }
+
         baseWidth = configuration.PluginInstallerBaseWidth >= MIN_BASE_WIDTH ?
                         configuration.PluginInstallerBaseWidth :
                         DEFAULT_BASE_WIDTH;
@@ -121,9 +127,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         pluginActions = new PluginActions
         (
             backend.Operations,
-            backend.Catalog,
             backend.Preferences,
-            backend.AutoUpdate,
             backend.Host,
             backend.Profiles,
             this.configuration,
@@ -157,6 +161,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             backend.Catalog,
             backend.Operations,
             backend.Preferences,
+            backend.AutoUpdate,
             backend.Host,
             this.imageCache,
             this.configuration,
@@ -1191,6 +1196,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             );
         }
 
+        var folderCount = backend.Profiles.GetFolders().Count;
+        if (folderCount > 0 && ImGui.MenuItem("调整文件夹顺序……", false, folderCount > 1))
+            profileModals.ShowFolderOrderModal();
+
         if (ImGui.MenuItem("导入分享码……"))
             profileModals.ShowImportShareCode();
     }
@@ -1212,8 +1221,11 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
     private void DrawPluginSortSelector(float width)
     {
-        var sortKind = configuration.PluginListSortKind;
-        var current  = Array.Find(SortOptions, option => option.Kind == sortKind).Label;
+        var sortKind  = configuration.PluginListSortKind;
+        var sortIndex = Array.FindIndex(SortOptions, option => option.Kind == sortKind);
+        var current = sortIndex >= 0 ?
+                          SortOptions[sortIndex].Label :
+                          SortOptions[0].Label;
         ImGui.SetNextItemWidth(width);
         using var padding = InstallerWidgets.PushInputStyle();
         using var colors  = InstallerWidgets.PushInputColors();
@@ -1426,7 +1438,6 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         ("名称", PluginSortKind.Alphabetical),
         ("下载次数", PluginSortKind.DownloadCount),
         ("最近更新", PluginSortKind.LastUpdate),
-        ("新插件优先", PluginSortKind.NewOrNot),
         ("启用状态", PluginSortKind.EnabledDisabled)
     ];
 

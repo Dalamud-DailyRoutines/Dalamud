@@ -134,12 +134,9 @@ internal sealed class PluginCatalogQuery
             lastResult                       != null)
             return lastResult;
 
-        var repoNames     = new RepoDisplayNames(config);
-        var repos         = BuildRepoStatuses(catalog, pm, config, repoNames);
-        var hiddenNames   = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var pinnedNames   = config.PinnedPluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var favoriteNames = config.FavoritePluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var seenNames     = config.SeenPluginInternalName.ToHashSet(StringComparer.Ordinal);
+        var repoNames   = new RepoDisplayNames(config);
+        var repos       = BuildRepoStatuses(catalog, pm, config, repoNames);
+        var hiddenNames = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
 
         searchEngine.SetQuery(query.SearchText);
 
@@ -150,7 +147,7 @@ internal sealed class PluginCatalogQuery
         {
             case PluginCategoryManager.GroupKind.Available:
             {
-                var proxies = GatherAvailableProxies(catalog, pm, query, hiddenNames, pinnedNames, seenNames);
+                var proxies = GatherAvailableProxies(catalog, pm, query, hiddenNames);
 
                 foreach (var proxy in proxies)
                 {
@@ -166,13 +163,10 @@ internal sealed class PluginCatalogQuery
                                 recentUpdateResults,
                                 proxy.LocalPlugin,
                                 proxy.RemoteManifest,
-                                favoriteNames,
-                                pinnedNames,
                                 hiddenNames,
-                                seenNames,
                                 repoNames
                             ) :
-                            BuildRemoteRow(catalog, pm, proxy.RemoteManifest!, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames)
+                            BuildRemoteRow(catalog, pm, proxy.RemoteManifest!, hiddenNames, repoNames)
                     );
                 }
 
@@ -181,14 +175,13 @@ internal sealed class PluginCatalogQuery
             case PluginCategoryManager.GroupKind.Installed:
             {
                 var filter  = MapCategoryToInstalledFilter(query.Category);
-                var entries = GatherInstalledEntries(catalog, pm, prof, filter, query, favoriteNames, pinnedNames, seenNames);
+                var entries = GatherInstalledEntries(catalog, pm, prof, filter, query);
 
                 foreach (var (plugin, remote) in entries)
                 {
                     rows.Add
                     (
-                        BuildInstalledRow
-                            (catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames)
+                        BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, hiddenNames, repoNames)
                     );
                 }
 
@@ -225,7 +218,7 @@ internal sealed class PluginCatalogQuery
             }
         }
 
-        var counts                  = ComputeCounts(catalog, pm, prof, favoriteNames, hiddenNames, includeDisabledInBatchUpdate);
+        var counts                  = ComputeCounts(catalog, pm, prof, hiddenNames, includeDisabledInBatchUpdate);
         var availableCategoryCounts = ComputeAvailableCategoryCounts(catalog, pm, hiddenNames, query.ShowUnsupported, query.ShowTesting);
         var result = new PluginListResult
         (
@@ -241,7 +234,6 @@ internal sealed class PluginCatalogQuery
             counts.Enabled,
             counts.Disabled,
             counts.Incompatible,
-            counts.Favorite,
             counts.Dev,
             counts.ReadyUpdatable,
             crossViewSearchMatchCount,
@@ -338,7 +330,6 @@ internal sealed class PluginCatalogQuery
         PluginCatalog   catalog,
         PluginManager   pm,
         ProfileManager? prof,
-        HashSet<string> favoriteNames,
         HashSet<string> hiddenNames,
         bool            includeDisabledInBatchUpdate
     )
@@ -351,7 +342,6 @@ internal sealed class PluginCatalogQuery
         var enabledCount        = 0;
         var disabledCount       = 0;
         var incompatibleCount   = 0;
-        var favoriteCount       = 0;
         var devCount            = 0;
 
         foreach (var plugin in catalog.Installed)
@@ -380,9 +370,6 @@ internal sealed class PluginCatalogQuery
                 enabledCount++;
             else
                 disabledCount++;
-
-            if (favoriteNames.Contains(plugin.InternalName))
-                favoriteCount++;
         }
 
         return new PluginCatalogCounts
@@ -392,7 +379,6 @@ internal sealed class PluginCatalogQuery
             enabledCount,
             disabledCount,
             incompatibleCount,
-            favoriteCount,
             devCount,
             hasDevPlugins,
             hasHiddenPlugins,
@@ -659,10 +645,7 @@ internal sealed class PluginCatalogQuery
         IReadOnlyDictionary<string, bool> recentUpdateResults,
         LocalPlugin                       plugin,
         RemotePluginManifest?             remote,
-        HashSet<string>                   favoriteNames,
-        HashSet<string>                   pinnedNames,
         HashSet<string>                   hiddenNames,
-        HashSet<string>                   seenNames,
         RepoDisplayNames                  repoNames
     )
     {
@@ -727,9 +710,6 @@ internal sealed class PluginCatalogQuery
             plugin.IsTesting,
             remote?.IsAvailableForTesting == true,
             ShouldRenderAsTestingExclusive(remote),
-            !seenNames.Contains(plugin.InternalName),
-            pinnedNames.Contains(plugin.InternalName),
-            favoriteNames.Contains(plugin.InternalName),
             hiddenNames.Contains(plugin.InternalName),
             plugin.IsOutdated,
             false,
@@ -790,10 +770,7 @@ internal sealed class PluginCatalogQuery
         PluginCatalog        catalog,
         PluginManager        pm,
         RemotePluginManifest manifest,
-        HashSet<string>      favoriteNames,
-        HashSet<string>      pinnedNames,
         HashSet<string>      hiddenNames,
-        HashSet<string>      seenNames,
         RepoDisplayNames     repoNames
     )
     {
@@ -842,9 +819,6 @@ internal sealed class PluginCatalogQuery
             useTesting,
             canUseTesting || manifest.IsAvailableForTesting,
             ShouldRenderAsTestingExclusive(manifest),
-            !seenNames.Contains(manifest.InternalName),
-            pinnedNames.Contains(manifest.InternalName),
-            favoriteNames.Contains(manifest.InternalName),
             hiddenNames.Contains(manifest.InternalName),
             isOutdated,
             isIncompatible,
@@ -958,16 +932,13 @@ internal sealed class PluginCatalogQuery
         PluginCategoryManager.CategoryKind.EnabledPlugins      => InstalledPluginListFilter.Enabled,
         PluginCategoryManager.CategoryKind.DisabledPlugins     => InstalledPluginListFilter.Disabled,
         PluginCategoryManager.CategoryKind.IncompatiblePlugins => InstalledPluginListFilter.Incompatible,
-        PluginCategoryManager.CategoryKind.FavoritePlugins     => InstalledPluginListFilter.Favorite,
         _                                                      => InstalledPluginListFilter.None
     };
 
     private static List<RemotePluginManifest> SortAvailableManifests
     (
-        PluginCatalog   catalog,
-        PluginSortKind  sortKind,
-        HashSet<string> pinnedNames,
-        HashSet<string> seenNames
+        PluginCatalog  catalog,
+        PluginSortKind sortKind
     )
     {
         var list = new List<RemotePluginManifest>(catalog.Available);
@@ -975,6 +946,7 @@ internal sealed class PluginCatalogQuery
         switch (sortKind)
         {
             case PluginSortKind.Alphabetical:
+            default:
                 list.Sort((p1, p2) => StringComparer.CurrentCulture.Compare(p1.Name, p2.Name));
                 break;
             case PluginSortKind.DownloadCount:
@@ -983,24 +955,19 @@ internal sealed class PluginCatalogQuery
             case PluginSortKind.LastUpdate:
                 list.Sort((p1, p2) => p2.LastUpdate.CompareTo(p1.LastUpdate));
                 break;
-            case PluginSortKind.NewOrNot:
-                list.Sort((p1, p2) => seenNames.Contains(p1.InternalName).CompareTo(seenNames.Contains(p2.InternalName)));
-                break;
             case PluginSortKind.EnabledDisabled:
                 var installedNames = catalog.Installed.Select(p => p.InternalName).ToHashSet(StringComparer.Ordinal);
                 list.Sort((p1, p2) => installedNames.Contains(p2.InternalName).CompareTo(installedNames.Contains(p1.InternalName)));
                 break;
         }
 
-        return [.. list.OrderByDescending(p => pinnedNames.Contains(p.InternalName))];
+        return list;
     }
 
     private static List<LocalPlugin> SortInstalledPlugins
     (
-        PluginCatalog   catalog,
-        PluginSortKind  sortKind,
-        HashSet<string> pinnedNames,
-        HashSet<string> seenNames
+        PluginCatalog  catalog,
+        PluginSortKind sortKind
     )
     {
         var list = new List<LocalPlugin>(catalog.Installed);
@@ -1008,6 +975,7 @@ internal sealed class PluginCatalogQuery
         switch (sortKind)
         {
             case PluginSortKind.Alphabetical:
+            default:
                 list.Sort((p1, p2) => StringComparer.CurrentCulture.Compare(p1.Manifest.Name, p2.Manifest.Name));
                 break;
             case PluginSortKind.DownloadCount:
@@ -1023,15 +991,12 @@ internal sealed class PluginCatalogQuery
                     }
                 );
                 break;
-            case PluginSortKind.NewOrNot:
-                list.Sort((p1, p2) => seenNames.Contains(p1.Manifest.InternalName).CompareTo(seenNames.Contains(p2.Manifest.InternalName)));
-                break;
             case PluginSortKind.EnabledDisabled:
                 list.Sort((p1, p2) => (p2.State == PluginState.Loaded).CompareTo(p1.State == PluginState.Loaded));
                 break;
         }
 
-        return [.. list.OrderByDescending(p => pinnedNames.Contains(p.Manifest.InternalName))];
+        return list;
     }
 
     private static Dictionary<PluginCategoryManager.CategoryKind, int> ComputeAvailableCategoryCounts
@@ -1092,14 +1057,12 @@ internal sealed class PluginCatalogQuery
         PluginCatalog      catalog,
         PluginManager      pm,
         in PluginListQuery query,
-        HashSet<string>    hiddenNames,
-        HashSet<string>    pinnedNames,
-        HashSet<string>    seenNames
+        HashSet<string>    hiddenNames
     )
     {
         var showHidden      = query.Category == PluginCategoryManager.CategoryKind.Hidden;
-        var sortedAvailable = SortAvailableManifests(catalog, query.SortKind, pinnedNames, seenNames);
-        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind, pinnedNames, seenNames);
+        var sortedAvailable = SortAvailableManifests(catalog, query.SortKind);
+        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind);
 
         var filteredAvailable = sortedAvailable.Where(m => !searchEngine.HasActiveSearch || searchEngine.IsMatch(m));
         var consumed          = new HashSet<LocalPlugin>();
@@ -1156,13 +1119,10 @@ internal sealed class PluginCatalogQuery
         PluginManager             pm,
         ProfileManager?           prof,
         InstalledPluginListFilter filter,
-        in PluginListQuery        query,
-        HashSet<string>           favoriteNames,
-        HashSet<string>           pinnedNames,
-        HashSet<string>           seenNames
+        in PluginListQuery        query
     )
     {
-        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind, pinnedNames, seenNames);
+        var sortedInstalled = SortInstalledPlugins(catalog, query.SortKind);
         var entries         = new List<(LocalPlugin Plugin, RemotePluginManifest? Remote)>();
 
         foreach (var plugin in sortedInstalled)
@@ -1192,7 +1152,6 @@ internal sealed class PluginCatalogQuery
                 InstalledPluginListFilter.Enabled      => isWanted,
                 InstalledPluginListFilter.Disabled     => !isWanted,
                 InstalledPluginListFilter.Incompatible => PluginCatalog.IsInstalledPluginUnsupported(plugin),
-                InstalledPluginListFilter.Favorite     => favoriteNames.Contains(plugin.InternalName),
                 _                                      => true
             };
 
@@ -1216,11 +1175,8 @@ internal sealed class PluginCatalogQuery
         IReadOnlyDictionary<string, bool> recentUpdateResults
     )
     {
-        var favoriteNames = config.FavoritePluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var pinnedNames   = config.PinnedPluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var hiddenNames   = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var seenNames     = config.SeenPluginInternalName.ToHashSet(StringComparer.Ordinal);
-        var repoNames     = new RepoDisplayNames(config);
+        var hiddenNames = config.HiddenPluginInternalName.ToHashSet(StringComparer.Ordinal);
+        var repoNames   = new RepoDisplayNames(config);
 
         if (catalog.InstalledByKey.TryGetValue(pluginKey, out var plugin))
         {
@@ -1228,8 +1184,7 @@ internal sealed class PluginCatalogQuery
             var update = plugin.IsDev ?
                              null :
                              catalog.UpdatesByPlugin.GetValueOrDefault(plugin);
-            var row = BuildInstalledRow
-                (catalog, pm, prof, config, recentUpdateResults, plugin, remote, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames);
+            var row = BuildInstalledRow(catalog, pm, prof, config, recentUpdateResults, plugin, remote, hiddenNames, repoNames);
 
             var imageUrls = (remote?.ImageUrls is { Count: > 0 } ?
                                  remote.ImageUrls :
@@ -1293,7 +1248,7 @@ internal sealed class PluginCatalogQuery
 
         if (catalog.AvailableByKey.TryGetValue(pluginKey, out var available))
         {
-            var row          = BuildRemoteRow(catalog, pm, available, favoriteNames, pinnedNames, hiddenNames, seenNames, repoNames);
+            var row          = BuildRemoteRow(catalog, pm, available, hiddenNames, repoNames);
             var testingOptIn = pm.HasTestingOptIn(available);
             var channelLabel = row.IsTesting ?
                                    "测试版" :

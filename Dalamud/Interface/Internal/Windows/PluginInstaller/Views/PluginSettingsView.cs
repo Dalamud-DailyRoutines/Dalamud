@@ -1,9 +1,7 @@
-using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.ImGuiFileDialog;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 using Dalamud.Interface.Utility;
@@ -24,7 +22,6 @@ internal sealed class PluginSettingsView
     private readonly FileDialogManager           fileDialogManager;
 
     private SettingsTab activeTab;
-    private string      rulePickerSearch = string.Empty;
 
     private string addDevPath   = string.Empty;
     private string addDevError  = string.Empty;
@@ -89,7 +86,6 @@ internal sealed class PluginSettingsView
         this.editingPath          = string.Empty;
         this.editingError         = string.Empty;
         this.openEditModalPending = false;
-        this.rulePickerSearch     = string.Empty;
     }
 
     /// <summary>
@@ -211,12 +207,6 @@ internal sealed class PluginSettingsView
         DrawDivider();
         ImGuiHelpers.ScaledDummy(10f);
 
-        this.DrawAutoUpdateRulesSection(snapshot.Rules, scale);
-
-        ImGuiHelpers.ScaledDummy(12f);
-        DrawDivider();
-        ImGuiHelpers.ScaledDummy(10f);
-
         DrawSectionTitle("测试版本");
         ImGuiHelpers.ScaledDummy(4f);
 
@@ -248,152 +238,6 @@ internal sealed class PluginSettingsView
         }
 
         ImGuiHelpers.ScaledDummy(8f);
-    }
-
-    private void DrawAutoUpdateRulesSection(IReadOnlyList<AutoUpdateRuleItem> rules, float scale)
-    {
-        var headerStart = ImGui.GetCursorScreenPos();
-        var availW      = ImGui.GetContentRegionAvail().X;
-        var addW        = InstallerWidgets.GetButtonWidth("添加规则", FontAwesomeIcon.Plus);
-
-        ImGui.SetCursorScreenPos
-        (
-            headerStart with
-            {
-                X = headerStart.X + availW - addW
-            }
-        );
-
-        if (InstallerWidgets.Button("##add_rule", "添加规则", icon: FontAwesomeIcon.Plus))
-        {
-            this.rulePickerSearch = string.Empty;
-            ImGui.OpenPopup(RULE_PICKER_POPUP_ID);
-        }
-
-        var popupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
-        ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
-        this.DrawRulePickerPopup(scale);
-
-        ImGui.SetCursorScreenPos(headerStart);
-        var title = rules.Count > 0 ?
-                        $"单独规则（{rules.Count}）" :
-                        "单独规则";
-        InstallerWidgets.InlineText(title, InstallerTheme.Text);
-
-        if (rules.Count == 0)
-            return;
-
-        ImGuiHelpers.ScaledDummy(4f);
-
-        var rowHeight = InstallerTheme.ByDensity(40f, 34f) * scale;
-        var segWidth  = 148f                               * scale;
-        var drawList  = ImGui.GetWindowDrawList();
-
-        for (var i = 0; i < rules.Count; i++)
-        {
-            var       rule  = rules[i];
-            using var rowID = ImRaii.PushId(rule.WorkingPluginID.ToString("N"));
-
-            var rowMin = ImGui.GetCursorScreenPos();
-            var rowW   = ImGui.GetContentRegionAvail().X;
-            var rowMax = new Vector2(rowMin.X + rowW, rowMin.Y + rowHeight);
-
-            if (i > 0)
-            {
-                drawList.AddLine
-                (
-                    new Vector2(rowMin.X, rowMin.Y),
-                    new Vector2(rowMax.X, rowMin.Y),
-                    InstallerTheme.U32(InstallerTheme.Divider),
-                    1f
-                );
-            }
-
-            var ctrlY    = rowMin.Y + ((rowHeight - InstallerTheme.ControlHeight) * 0.5f);
-            var removeX  = rowMax.X - InstallerWidgets.IconButtonSize;
-            var segX     = removeX  - segWidth - (6f * scale);
-            var textMaxW = MathF.Max(1f, segX - rowMin.X - (10f * scale));
-
-            var displayLabel = rule.IsInstalled ?
-                                   rule.DisplayName :
-                                   $"{rule.DisplayName}（未安装）";
-            var fitted = InstallerText.Fit(displayLabel, textMaxW);
-            var textY  = rowMin.Y + ((rowHeight - ImGui.GetTextLineHeight()) * 0.5f);
-            drawList.AddText
-            (
-                new Vector2(rowMin.X + (4f * scale), textY),
-                InstallerTheme.U32
-                (
-                    rule.IsInstalled ?
-                        InstallerTheme.Text :
-                        InstallerTheme.TextMuted
-                ),
-                fitted.Text ?? string.Empty
-            );
-
-            ImGui.SetCursorScreenPos(new Vector2(segX, ctrlY));
-            var optIndex = rule.Kind == AutoUpdatePreference.OptKind.AlwaysUpdate ?
-                               0 :
-                               1;
-
-            if (InstallerWidgets.SegmentedControl("##rule_kind", optIndex, RuleKindLabels, out var nextOpt, segWidth))
-            {
-                var nextKind = nextOpt == 0 ?
-                                   AutoUpdatePreference.OptKind.AlwaysUpdate :
-                                   AutoUpdatePreference.OptKind.NeverUpdate;
-                this.autoUpdate.SetPluginPreference(rule.WorkingPluginID, nextKind);
-            }
-
-            ImGui.SetCursorScreenPos(new Vector2(removeX, ctrlY));
-            if (InstallerWidgets.IconButton("##remove_rule", FontAwesomeIcon.Times, "移除规则", InstallerTheme.TextMuted))
-                this.autoUpdate.SetPluginPreference(rule.WorkingPluginID, null);
-
-            ImGui.SetCursorScreenPos(rowMin);
-            ImGui.Dummy(new Vector2(rowW, rowHeight));
-        }
-    }
-
-    private void DrawRulePickerPopup(float scale)
-    {
-        using var menuStyle = InstallerWidgets.PushMenuStyle();
-        using var popup     = ImRaii.Popup(RULE_PICKER_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize);
-        if (!popup)
-            return;
-
-        var width = 260f * scale;
-        InstallerWidgets.SearchBox("##rule_search", "搜索已安装插件", ref this.rulePickerSearch, width);
-        ImGuiHelpers.ScaledDummy(4f);
-
-        var candidates = this.autoUpdate.GetAddablePlugins();
-        var filter     = this.rulePickerSearch.Trim();
-        var listHeight = MathF.Min(240f * scale, MathF.Max(36f * scale, candidates.Count * (InstallerTheme.ControlHeight + (2f * scale))));
-
-        using var child = ImRaii.Child("##rule_candidates", new Vector2(width, listHeight), false);
-        if (!child)
-            return;
-
-        var anyShown = false;
-
-        foreach (var candidate in candidates)
-        {
-            if (filter.Length > 0 && !candidate.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            anyShown = true;
-            using var itemID = ImRaii.PushId(candidate.WorkingPluginID.ToString("N"));
-
-            if (ImGui.Selectable(candidate.DisplayName))
-            {
-                this.autoUpdate.SetPluginPreference(candidate.WorkingPluginID, AutoUpdatePreference.OptKind.NeverUpdate);
-                ImGui.CloseCurrentPopup();
-            }
-        }
-
-        if (!anyShown)
-        {
-            using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.TextMuted))
-                ImGui.TextUnformatted("无可用插件");
-        }
     }
 
     private void DrawLocalPluginsTab()
@@ -661,8 +505,7 @@ internal sealed class PluginSettingsView
 
     #region 常量
 
-    private const string RULE_PICKER_POPUP_ID = "##auto_update_rule_picker";
-    private const string EDIT_DEV_MODAL_ID    = "编辑本地插件路径###XlDevPluginEditModal";
+    private const string EDIT_DEV_MODAL_ID = "编辑本地插件路径###XlDevPluginEditModal";
 
     private static readonly string[] TabLabels =
     [
@@ -675,12 +518,6 @@ internal sealed class PluginSettingsView
         "不检查",
         "仅通知",
         "自动更新"
-    ];
-
-    private static readonly string[] RuleKindLabels =
-    [
-        "总是更新",
-        "从不更新"
     ];
 
     #endregion

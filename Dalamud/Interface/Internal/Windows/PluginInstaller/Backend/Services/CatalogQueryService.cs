@@ -84,8 +84,6 @@ internal sealed class CatalogQueryService
                 0,
                 0,
                 0,
-                0,
-                0,
                 0
             );
         }
@@ -137,84 +135,6 @@ internal sealed class CatalogQueryService
                 this.runtime.Configuration,
                 this.runtime.RecentUpdateResultsUnsafe
             )
-        );
-    }
-
-    /// <summary>
-    /// 构建指定插件的多行基础信息文本，用于列表或详情快捷复制（不修改详情单槽缓存）。
-    /// </summary>
-    /// <param name="pluginKey">插件唯一键。</param>
-    /// <returns>格式化后的插件信息文本，未找到时返回 <see langword="null"/>。</returns>
-    public string? BuildPluginInfoText(string pluginKey)
-    {
-        if (string.IsNullOrEmpty(pluginKey))
-            return null;
-
-        var pm = this.runtime.GetPluginManager();
-        if (pm == null)
-            return null;
-
-        return this.runtime.WithCatalog
-        (
-            pm,
-            currentCatalog =>
-            {
-                if (currentCatalog.InstalledByKey.TryGetValue(pluginKey, out var plugin))
-                {
-                    var update = plugin.IsDev ?
-                                     null :
-                                     currentCatalog.UpdatesByPlugin.GetValueOrDefault(plugin);
-                    var channelLabel = GetInstalledChannelLabel(plugin.IsDev, plugin.IsTesting);
-                    var sourceDisplay = plugin.IsDev ?
-                                            "本地插件" :
-                                            new RepoDisplayNames(this.runtime.Configuration).Resolve(plugin.Manifest.InstalledFromUrl);
-                    var sourceURLOrPath = plugin.IsDev ?
-                                              plugin.DllFile.FullName :
-                                              plugin.Manifest.InstalledFromUrl;
-
-                    return PluginInstallerFormatting.FormatPluginCopyInfo
-                    (
-                        plugin.Manifest.Name,
-                        plugin.InternalName,
-                        plugin.EffectiveVersion.ToString(),
-                        update?.EffectiveVersion.ToString(),
-                        channelLabel,
-                        sourceDisplay,
-                        sourceURLOrPath,
-                        plugin.Manifest.DalamudApiLevel
-                    );
-                }
-
-                if (currentCatalog.AvailableByKey.TryGetValue(pluginKey, out var manifest))
-                {
-                    var repoURL    = manifest.SourceRepo.PluginMasterUrl;
-                    var useTesting = PluginCapabilities.GetDefaultUseTesting(manifest, pm);
-                    var version = useTesting ?
-                                      manifest.TestingAssemblyVersion :
-                                      manifest.AssemblyVersion;
-                    var versionText = version?.ToString() ?? string.Empty;
-                    var channelLabel = useTesting ?
-                                           "测试版" :
-                                           "正式版";
-                    var apiLevel = useTesting && manifest.TestingDalamudApiLevel.HasValue ?
-                                       manifest.TestingDalamudApiLevel.Value :
-                                       manifest.DalamudApiLevel;
-
-                    return PluginInstallerFormatting.FormatPluginCopyInfo
-                    (
-                        manifest.Name,
-                        manifest.InternalName,
-                        versionText,
-                        null,
-                        channelLabel,
-                        new RepoDisplayNames(this.runtime.Configuration).Resolve(repoURL),
-                        repoURL,
-                        apiLevel
-                    );
-                }
-
-                return null;
-            }
         );
     }
 
@@ -277,14 +197,4 @@ internal sealed class CatalogQueryService
     /// </summary>
     public void InvalidateDetail() =>
         this.runtime.InvalidateDetail();
-
-    private static string GetInstalledChannelLabel(bool isDev, bool isTesting)
-    {
-        if (isDev)
-            return "本地插件";
-
-        return isTesting ?
-                   "测试版" :
-                   "正式版";
-    }
 }

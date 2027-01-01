@@ -1,11 +1,8 @@
-using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Core;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
-using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.AutoUpdate;
-using Dalamud.Plugin.Internal.Types;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
 
@@ -24,122 +21,24 @@ internal sealed class AutoUpdatePreferenceService
         this.runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 
     /// <summary>
-    /// 获取当前自动更新设置与单插件覆写规则快照。
+    /// 获取当前自动更新设置快照。
     /// </summary>
     /// <returns>不可变设置快照。</returns>
-    public AutoUpdateSettingsSnapshot GetSettings()
-    {
-        var pm = this.runtime.GetPluginManager();
-
-        return this.runtime.WithLock
+    public AutoUpdateSettingsSnapshot GetSettings() =>
+        this.runtime.WithLock
         (() =>
             {
                 var config = this.runtime.Configuration;
-                var byID   = new Dictionary<Guid, LocalPlugin>();
-
-                if (pm != null)
-                {
-                    var catalog = this.runtime.EnsureCatalogLocked(pm);
-
-                    foreach (var plugin in catalog.Installed)
-                    {
-                        var id = plugin.EffectiveWorkingPluginId;
-                        if (id != Guid.Empty)
-                            byID.TryAdd(id, plugin);
-                    }
-                }
-
-                var rules = new List<AutoUpdateRuleItem>(config.PluginAutoUpdatePreferences.Count);
-
-                foreach (var pref in config.PluginAutoUpdatePreferences)
-                {
-                    if (byID.TryGetValue(pref.WorkingPluginId, out var plugin))
-                    {
-                        rules.Add
-                        (
-                            new AutoUpdateRuleItem
-                            (
-                                pref.WorkingPluginId,
-                                PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId),
-                                plugin.Name,
-                                true,
-                                pref.Kind
-                            )
-                        );
-                    }
-                    else
-                    {
-                        rules.Add
-                        (
-                            new AutoUpdateRuleItem
-                            (
-                                pref.WorkingPluginId,
-                                null,
-                                pref.WorkingPluginId.ToString("D"),
-                                false,
-                                pref.Kind
-                            )
-                        );
-                    }
-                }
-
                 return new AutoUpdateSettingsSnapshot
                 (
                     config.AutoUpdateBehavior ?? AutoUpdateBehavior.None,
                     config.UpdateDisabledPlugins,
                     config.UpdateDisabledPluginsOnManualUpdate,
                     config.SendUpdateNotificationToChat,
-                    config.CheckPeriodicallyForUpdates,
-                    rules
+                    config.CheckPeriodicallyForUpdates
                 );
             }
         );
-    }
-
-    /// <summary>
-    /// 获取尚未设置单独更新规则的已安装非开发版插件列表。
-    /// </summary>
-    /// <returns>候选插件列表。</returns>
-    public IReadOnlyList<AutoUpdatePluginCandidate> GetAddablePlugins()
-    {
-        var pm = this.runtime.GetPluginManager();
-        if (pm == null)
-            return [];
-
-        return this.runtime.WithLock
-        (() =>
-            {
-                var existing = this.runtime.Configuration.PluginAutoUpdatePreferences
-                                   .Select(x => x.WorkingPluginId)
-                                   .ToHashSet();
-                var catalog    = this.runtime.EnsureCatalogLocked(pm);
-                var candidates = new List<AutoUpdatePluginCandidate>();
-
-                foreach (var plugin in catalog.Installed)
-                {
-                    if (plugin.IsDev)
-                        continue;
-
-                    var id = plugin.EffectiveWorkingPluginId;
-                    if (id == Guid.Empty || existing.Contains(id))
-                        continue;
-
-                    candidates.Add
-                    (
-                        new AutoUpdatePluginCandidate
-                        (
-                            id,
-                            PluginOperationKeys.GetInstalledPluginKey(plugin.EffectiveWorkingPluginId),
-                            plugin.Name
-                        )
-                    );
-                }
-
-                candidates.Sort((a, b) => string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase));
-                return candidates;
-            }
-        );
-    }
 
     /// <summary>
     /// 设置游戏启动时的自动更新行为。

@@ -204,14 +204,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public List<string> HiddenPluginInternalName { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets a list of favorite plugins.
+    /// Gets or sets 旧版收藏插件列表（仅用于首次单向迁移为自定义文件夹，迁移后置空）。
     /// </summary>
-    public List<string> FavoritePluginInternalName { get; set; } = [];
-
-    /// <summary>
-    /// Gets or sets a list of pinned plugins.
-    /// </summary>
-    public List<string> PinnedPluginInternalName { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [LegacyJsonProperty(NullValueHandling = LegacyNullValueHandling.Ignore)]
+    public List<string>? FavoritePluginInternalName { get; set; }
 
     /// <summary>
     /// Gets or sets a list of pinned plugin repository URLs.
@@ -222,11 +219,6 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a list of bottom-pinned plugin repository URLs.
     /// </summary>
     public List<string> BottomPinnedRepoUrls { get; set; } = [];
-
-    /// <summary>
-    /// Gets or sets a list of seen plugins.
-    /// </summary>
-    public List<string> SeenPluginInternalName { get; set; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether developer mode is enabled.
