@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Configuration.Internal;
-using Dalamud.Game.Text;
+using Dalamud.Game.Chat;
 using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;

@@ -8,6 +8,7 @@ using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
+using Dalamud.Utility.Internal;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
 using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;

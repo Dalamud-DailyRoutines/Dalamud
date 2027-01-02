@@ -35,3 +35,4 @@ Dalamud.Game.Gui.DetailKind = FFXIVClientStructs.FFXIV.Client.Enums.DetailKind
 Dalamud.Game.Tooltip.AlignmentType = FFXIVClientStructs.FFXIV.Component.GUI.AlignmentType
 Dalamud.Game.Tooltip.FontType = FFXIVClientStructs.FFXIV.Component.GUI.FontType
 Dalamud.Game.Tooltip.TextFlags = FFXIVClientStructs.FFXIV.Component.GUI.TextFlags
+Dalamud.Game.ClientState.GamePad.GamepadButtons = FFXIVClientStructs.FFXIV.Client.System.Input.GamepadButtonsFlags

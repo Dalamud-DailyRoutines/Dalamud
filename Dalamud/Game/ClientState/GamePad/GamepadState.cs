@@ -1,12 +1,10 @@
 using System.Numerics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Hooking;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
-
 using FFXIVClientStructs.FFXIV.Client.System.Input;
 
 namespace Dalamud.Game.ClientState.GamePad;
@@ -24,10 +22,10 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
     private static readonly ModuleLog Log = ModuleLog.Create<GamepadState>();
 
     private Hook<PadDevice.Delegates.Update> gamepadPollHook;
-    private int leftStickX;
-    private int leftStickY;
-    private int rightStickX;
-    private int rightStickY;
+    private int                              leftStickX;
+    private int                              leftStickY;
+    private int                              rightStickX;
+    private int                              rightStickY;
 
     [ServiceManager.ServiceConstructor]
     private GamepadState()
@@ -46,7 +44,7 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
     // and throws if our detour gets called before the other.
     public bool EnableGamepadNav
     {
-        get => field;
+        get;
         set
         {
             var gamepadEnabled = (ImGui.GetIO().BackendFlags & ImGuiBackendFlags.HasGamepad) > 0;
@@ -65,12 +63,10 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
     }
 
     /// <inheritdoc/>
-    public Vector2 LeftStick =>
-        new(this.leftStickX, this.leftStickY);
+    public Vector2 LeftStick => new(this.leftStickX, this.leftStickY);
 
     /// <inheritdoc/>
-    public Vector2 RightStick =>
-        new(this.rightStickX, this.rightStickY);
+    public Vector2 RightStick => new(this.rightStickX, this.rightStickY);
 
     /// <summary>
     /// Gets buttons pressed bitmask, set once when the button is pressed. See <see cref="GamepadButtons"/> for the mapping.
@@ -101,24 +97,21 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
     internal GamepadButtons ButtonsRepeat { get; private set; }
 
     /// <inheritdoc/>
-    public float Pressed(GamepadButtons button) => (this.ButtonsPressed & button) > 0 ? 1 : 0;
+    public bool Pressed(GamepadButtons button) => (this.ButtonsPressed & button) != 0;
 
     /// <inheritdoc/>
-    public float Repeat(GamepadButtons button) => (this.ButtonsRepeat & button) > 0 ? 1 : 0;
+    public bool Repeat(GamepadButtons button) => (this.ButtonsRepeat & button) != 0;
 
     /// <inheritdoc/>
-    public float Released(GamepadButtons button) => (this.ButtonsReleased & button) > 0 ? 1 : 0;
+    public bool Released(GamepadButtons button) => (this.ButtonsReleased & button) != 0;
 
     /// <inheritdoc/>
-    public float Raw(GamepadButtons button) => (this.ButtonsRaw & button) > 0 ? 1 : 0;
+    public bool Raw(GamepadButtons button) => (this.ButtonsRaw & button) != 0;
 
     /// <summary>
     /// Disposes this instance, alongside its hooks.
     /// </summary>
-    void IInternalDisposableService.DisposeService()
-    {
-        this.gamepadPollHook.Dispose();
-    }
+    void IInternalDisposableService.DisposeService() => this.gamepadPollHook.Dispose();
 
     private void PadDeviceUpdateDetour(PadDevice* gamepadInput)
     {
@@ -128,19 +121,19 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
         {
             this.GamepadInputAddress = (nint)gamepadInput;
 
-            this.leftStickX = gamepadInput->GamepadInputData.LeftStickX;
-            this.leftStickY = gamepadInput->GamepadInputData.LeftStickY;
-            this.rightStickX = gamepadInput->GamepadInputData.RightStickX;
-            this.rightStickY = gamepadInput->GamepadInputData.RightStickY;
-            this.ButtonsRaw = (GamepadButtons)gamepadInput->GamepadInputData.Buttons;
-            this.ButtonsPressed = (GamepadButtons)gamepadInput->GamepadInputData.ButtonsPressed;
+            this.leftStickX      = gamepadInput->GamepadInputData.LeftStickX;
+            this.leftStickY      = gamepadInput->GamepadInputData.LeftStickY;
+            this.rightStickX     = gamepadInput->GamepadInputData.RightStickX;
+            this.rightStickY     = gamepadInput->GamepadInputData.RightStickY;
+            this.ButtonsRaw      = (GamepadButtons)gamepadInput->GamepadInputData.Buttons;
+            this.ButtonsPressed  = (GamepadButtons)gamepadInput->GamepadInputData.ButtonsPressed;
             this.ButtonsReleased = (GamepadButtons)gamepadInput->GamepadInputData.ButtonsReleased;
-            this.ButtonsRepeat = (GamepadButtons)gamepadInput->GamepadInputData.ButtonsRepeat;
+            this.ButtonsRepeat   = (GamepadButtons)gamepadInput->GamepadInputData.ButtonsRepeat;
 
             if (this.EnableGamepadNav)
             {
-                gamepadInput->GamepadInputData.LeftStickX = 0;
-                gamepadInput->GamepadInputData.LeftStickY = 0;
+                gamepadInput->GamepadInputData.LeftStickX  = 0;
+                gamepadInput->GamepadInputData.LeftStickY  = 0;
                 gamepadInput->GamepadInputData.RightStickX = 0;
                 gamepadInput->GamepadInputData.RightStickY = 0;
 
@@ -159,16 +152,16 @@ internal unsafe class GamepadState : IInternalDisposableService, IGamepadState
                 // `ButtonPressed` while ImGuiConfigFlags.NavEnableGamepad is set.
                 // This is debatable.
                 // ImGui itself does not care either way as it uses the Raw values and does its own state handling.
-                const GamepadButtonsFlags deletionMask = ~GamepadButtonsFlags.L2
-                                                     & ~GamepadButtonsFlags.R2
-                                                     & ~GamepadButtonsFlags.DPadDown
-                                                     & ~GamepadButtonsFlags.DPadLeft
-                                                     & ~GamepadButtonsFlags.DPadUp
-                                                     & ~GamepadButtonsFlags.DPadRight;
-                gamepadInput->GamepadInputData.Buttons &= deletionMask;
-                gamepadInput->GamepadInputData.ButtonsPressed = 0;
-                gamepadInput->GamepadInputData.ButtonsReleased = 0;
-                gamepadInput->GamepadInputData.ButtonsRepeat = 0;
+                const GamepadButtonsFlags DELETION_MASK = ~GamepadButtonsFlags.L2       &
+                                                          ~GamepadButtonsFlags.R2       &
+                                                          ~GamepadButtonsFlags.DPadDown &
+                                                          ~GamepadButtonsFlags.DPadLeft &
+                                                          ~GamepadButtonsFlags.DPadUp   &
+                                                          ~GamepadButtonsFlags.DPadRight;
+                gamepadInput->GamepadInputData.Buttons         &= DELETION_MASK;
+                gamepadInput->GamepadInputData.ButtonsPressed  =  0;
+                gamepadInput->GamepadInputData.ButtonsReleased =  0;
+                gamepadInput->GamepadInputData.ButtonsRepeat   =  0;
             }
         }
         catch (Exception e)

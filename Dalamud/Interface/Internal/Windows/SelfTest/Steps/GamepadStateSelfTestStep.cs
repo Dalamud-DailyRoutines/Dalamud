@@ -1,10 +1,8 @@
 using System.Linq;
-
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin.SelfTest;
 using Dalamud.Utility;
-
 using Lumina.Text.Payloads;
 
 namespace Dalamud.Interface.Internal.Windows.SelfTest.Steps;
@@ -22,12 +20,7 @@ internal class GamepadStateSelfTestStep : ISelfTestStep
     {
         var gamepadState = Service<GamepadState>.Get();
 
-        var buttons = new (GamepadButtons Button, uint IconId)[]
-        {
-            (GamepadButtons.North, 11),
-            (GamepadButtons.East, 8),
-            (GamepadButtons.L1, 12),
-        };
+        var buttons = new (GamepadButtons Button, uint IconId)[] { (GamepadButtons.North, 11), (GamepadButtons.East, 8), (GamepadButtons.L1, 12) };
 
         using var rssb = new RentedSeStringBuilder();
 
@@ -41,20 +34,27 @@ internal class GamepadStateSelfTestStep : ISelfTestStep
                 .BeginMacro(MacroCode.Icon)
                 .AppendUIntExpression(iconId)
                 .EndMacro()
-                .PushColorRgba(gamepadState.Raw(button) == 1 ? 0x0000FF00u : 0x000000FF)
+                .PushColorRgba
+                (
+                    gamepadState.Raw(button) ?
+                        0x0000FF00u :
+                        0x000000FF
+                )
                 .Append(button.ToString())
                 .PopColor()
-                .Append(i < buttons.Length - 1 ? ", " : ".");
+                .Append
+                (
+                    i < buttons.Length - 1 ?
+                        ", " :
+                        "."
+                );
         }
 
         ImGuiHelpers.SeStringWrapped(rssb.Builder.ToReadOnlySeString());
 
-        if (buttons.All(tuple => gamepadState.Raw(tuple.Button) == 1))
-        {
-            return SelfTestStepResult.Pass;
-        }
-
-        return SelfTestStepResult.Waiting;
+        return buttons.All(tuple => gamepadState.Raw(tuple.Button)) ?
+                   SelfTestStepResult.Pass :
+                   SelfTestStepResult.Waiting;
     }
 
     /// <inheritdoc/>

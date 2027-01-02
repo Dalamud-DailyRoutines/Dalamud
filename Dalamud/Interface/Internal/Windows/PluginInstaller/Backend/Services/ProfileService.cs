@@ -12,6 +12,7 @@ using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
+using Dalamud.Utility.Internal;
 using PluginProfile = Dalamud.Plugin.Internal.Profiles.PluginProfile;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
