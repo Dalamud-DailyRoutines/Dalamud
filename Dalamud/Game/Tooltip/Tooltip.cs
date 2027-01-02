@@ -116,7 +116,7 @@ internal sealed class Tooltip : IInternalDisposableService
         if (unitManager is null)
             return;
 
-        var addon = unitManager->GetAddonByName(ITEM_DETAIL_ADDON_NAME);
+        var addon = unitManager->GetAddonByName("ItemDetail"u8);
         if (addon is null)
             return;
 

@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-
 using Dalamud.Data;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
@@ -9,11 +8,9 @@ using Dalamud.Game.Text.Evaluator;
 using Dalamud.Interface.Textures.Internal;
 using Dalamud.Internal.AddonToolkit;
 using Dalamud.Internal.AddonToolkit.Internal.Services;
-using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
-
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
@@ -46,11 +43,11 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     [ServiceManager.ServiceDependency]
     private readonly SeStringEvaluator seStringEvaluator = Service<SeStringEvaluator>.Get();
 
-    private readonly Dictionary<int, OverlayAddon>       overlayAddons = [];
-    private readonly AddonLifecycleEventListener         nameplateSetupListener;
-    private readonly AddonLifecycleEventListener         nameplateFinalizeListener;
-    private readonly AddonLifecyclePluginScoped          atkAddonLifecycle;
-    private readonly DalamudInternalGameInteropProvider  atkGameInterop;
+    private readonly Dictionary<int, OverlayAddon>      overlayAddons = [];
+    private readonly AddonLifecycleEventListener        nameplateSetupListener;
+    private readonly AddonLifecycleEventListener        nameplateFinalizeListener;
+    private readonly AddonLifecyclePluginScoped         atkAddonLifecycle;
+    private readonly DalamudInternalGameInteropProvider atkGameInterop;
 
     private bool isHudReady;
     private bool isDisposing;
@@ -112,7 +109,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         if (this.isHudReady || CheckNameplateReady())
         {
             this.isHudReady = true;
-            this.EnsureAddonOpened(addon);
+            EnsureAddonOpened(addon);
         }
     }
 
@@ -151,7 +148,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         foreach (var (_, addon) in this.overlayAddons)
         {
             if (addon.HasNodes)
-                this.EnsureAddonOpened(addon);
+                EnsureAddonOpened(addon);
         }
     }
 
@@ -166,7 +163,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         }
     }
 
-    private void EnsureAddonOpened(OverlayAddon addon)
+    private static void EnsureAddonOpened(OverlayAddon addon)
     {
         if (addon.IsOpen)
             return;
@@ -185,7 +182,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
             try
             {
                 addon.Close();
-                _ = addon.DisposeAsync();
+                _ = addon.DisposeAsync().AsTask();
             }
             catch (Exception e)
             {
@@ -202,7 +199,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         if (unitManager is null)
             return false;
 
-        var nameplate = unitManager->GetAddonByName(NAMEPLATE_ADDON_NAME);
+        var nameplate = unitManager->GetAddonByName("NamePlate"u8);
         return nameplate is not null && nameplate->IsReady;
     }
 
@@ -212,17 +209,17 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         IGameInteropProvider gameInterop
     )
     {
-        var services = new DalamudServices();
-        var type     = typeof(DalamudServices);
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var                services = new DalamudServices();
+        var                type     = typeof(DalamudServices);
+        const BindingFlags FLAGS    = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
-        type.GetProperty(nameof(DalamudServices.Framework),         flags)!.SetValue(services, this.frameworkService);
-        type.GetProperty(nameof(DalamudServices.AddonLifecycle),    flags)!.SetValue(services, addonLifecycle);
-        type.GetProperty(nameof(DalamudServices.GameInterop),       flags)!.SetValue(services, gameInterop);
-        type.GetProperty(nameof(DalamudServices.DataManager),       flags)!.SetValue(services, this.dataManager);
-        type.GetProperty(nameof(DalamudServices.TextureProvider),   flags)!.SetValue(services, this.textureManager);
-        type.GetProperty(nameof(DalamudServices.SeStringEvaluator), flags)!.SetValue(services, this.seStringEvaluator);
-        type.GetProperty(nameof(DalamudServices.Log),               flags)!.SetValue(services, new DalamudInternalPluginLog());
+        type.GetProperty(nameof(DalamudServices.Framework),         FLAGS)!.SetValue(services, this.frameworkService);
+        type.GetProperty(nameof(DalamudServices.AddonLifecycle),    FLAGS)!.SetValue(services, addonLifecycle);
+        type.GetProperty(nameof(DalamudServices.GameInterop),       FLAGS)!.SetValue(services, gameInterop);
+        type.GetProperty(nameof(DalamudServices.DataManager),       FLAGS)!.SetValue(services, this.dataManager);
+        type.GetProperty(nameof(DalamudServices.TextureProvider),   FLAGS)!.SetValue(services, this.textureManager);
+        type.GetProperty(nameof(DalamudServices.SeStringEvaluator), FLAGS)!.SetValue(services, this.seStringEvaluator);
+        type.GetProperty(nameof(DalamudServices.Log),               FLAGS)!.SetValue(services, new DalamudInternalPluginLog());
 
         return services;
     }

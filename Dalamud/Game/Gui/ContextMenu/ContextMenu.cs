@@ -3,7 +3,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Hooking;
@@ -12,12 +11,10 @@ using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
-
 using FFXIVClientStructs.FFXIV.Client.System.Memory;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-
 using InteropGenerator.Runtime;
 
 namespace Dalamud.Game.Gui.ContextMenu;
@@ -30,7 +27,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ContextMenu>();
 
-    private readonly Hook<AtkModuleVf22OpenAddonByAgentDelegate> atkModuleVf22OpenAddonByAgentHook;
+    private readonly Hook<AtkModuleVf22OpenAddonByAgentDelegate>     atkModuleVf22OpenAddonByAgentHook;
     private readonly Hook<AddonContextMenu.Delegates.OnMenuSelected> addonContextMenuOnMenuSelectedHook;
 
     private uint? addonContextSubNameId;
@@ -39,14 +36,17 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
     private ContextMenu()
     {
         var raptureAtkModuleVtable = (nint*)RaptureAtkModule.StaticVirtualTablePointer;
-        this.atkModuleVf22OpenAddonByAgentHook = Hook<AtkModuleVf22OpenAddonByAgentDelegate>.FromAddress(raptureAtkModuleVtable[22], this.AtkModuleVf22OpenAddonByAgentDetour);
-        this.addonContextMenuOnMenuSelectedHook = Hook<AddonContextMenu.Delegates.OnMenuSelected>.FromAddress((nint)AddonContextMenu.StaticVirtualTablePointer->OnMenuSelected, this.AddonContextMenuOnMenuSelectedDetour);
+        this.atkModuleVf22OpenAddonByAgentHook = Hook<AtkModuleVf22OpenAddonByAgentDelegate>.FromAddress
+            (raptureAtkModuleVtable[22], this.AtkModuleVf22OpenAddonByAgentDetour);
+        this.addonContextMenuOnMenuSelectedHook = Hook<AddonContextMenu.Delegates.OnMenuSelected>.FromAddress
+            ((nint)AddonContextMenu.StaticVirtualTablePointer->OnMenuSelected, this.AddonContextMenuOnMenuSelectedDetour);
 
         this.atkModuleVf22OpenAddonByAgentHook.Enable();
         this.addonContextMenuOnMenuSelectedHook.Enable();
     }
 
-    private delegate ushort AtkModuleVf22OpenAddonByAgentDelegate(AtkModule* module, CStringPointer addonName, int valueCount, AtkValue* values, AgentInterface* agent, nint a7, bool a8);
+    private delegate ushort AtkModuleVf22OpenAddonByAgentDelegate
+        (AtkModule* module, CStringPointer addonName, int valueCount, AtkValue* values, AgentInterface* agent, nint a7, bool a8);
 
     /// <inheritdoc/>
     public event IContextMenu.OnMenuOpenedDelegate? OnMenuOpened;
@@ -75,9 +75,9 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
     {
         get
         {
-            if (this.addonContextSubNameId is not uint id)
+            if (this.addonContextSubNameId is not { } id)
             {
-                id = checked((uint)RaptureAtkModule.Instance()->AddonNames.FindIndex(s => s.EqualToString("AddonContextSub")));
+                id                         = checked((uint)RaptureAtkModule.Instance()->AddonNames.FindIndex(s => s.EqualToString("AddonContextSub")));
                 this.addonContextSubNameId = id;
             }
 
@@ -95,8 +95,8 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         if (manager == null)
             return;
 
-        var menu = manager->GetAddonByName("ContextMenu");
-        var submenu = manager->GetAddonByName("AddonContextSub");
+        var menu    = manager->GetAddonByName("ContextMenu"u8);
+        var submenu = manager->GetAddonByName("AddonContextSub"u8);
         if (menu == null || submenu == null)
             return;
 
@@ -122,10 +122,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
     {
         using var scope = this.MenuItemsLock.EnterScope();
 
-        if (!this.MenuItems.TryGetValue(menuType, out var items))
-            return false;
-
-        return items.Remove(item);
+        return this.MenuItems.TryGetValue(menuType, out var items) && items.Remove(item);
     }
 
     /// <summary>
@@ -134,20 +131,20 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
     /// <param name="menuItem">The menu item to prefix.</param>
     /// <returns>The prefixed name.</returns>
     internal SeString GetPrefixedName(IMenuItem menuItem) =>
-        menuItem.Prefix is { } prefix
-            ? new SeStringBuilder()
-              .AddUiForeground($"{prefix.ToIconString()} ", menuItem.PrefixColor)
-              .Append(menuItem.Name)
-              .Build()
-            : menuItem.Name;
+        menuItem.Prefix is { } prefix ?
+            new SeStringBuilder()
+                .AddUiForeground($"{prefix.ToIconString()} ", menuItem.PrefixColor)
+                .Append(menuItem.Name)
+                .Build() :
+            menuItem.Name;
 
-    private AtkValue* ExpandContextMenuArray(Span<AtkValue> oldValues, int newSize)
+    private static AtkValue* ExpandContextMenuArray(Span<AtkValue> oldValues, int newSize)
     {
         // if the array has enough room, don't reallocate
         if (oldValues.Length >= newSize)
             return (AtkValue*)Unsafe.AsPointer(ref oldValues[0]);
 
-        var size = (AtkValue.StructSize * newSize) + 8;
+        var size     = (AtkValue.StructSize * newSize) + 8;
         var newArray = (nint)IMemorySpace.GetUISpace()->Malloc((ulong)size, 0);
         if (newArray == nint.Zero)
             throw new OutOfMemoryException();
@@ -162,10 +159,10 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         return (AtkValue*)(newArray + 8);
     }
 
-    private void FreeExpandedContextMenuArray(AtkValue* newValues, int newSize) =>
+    private static void FreeExpandedContextMenuArray(AtkValue* newValues, int newSize) =>
         IMemorySpace.Free((void*)((nint)newValues - 8), (ulong)((newSize * AtkValue.StructSize) + 8));
 
-    private AtkValue* CreateEmptySubmenuContextMenuArray(SeString name, int x, int y, out int valueCount)
+    private static AtkValue* CreateEmptySubmenuContextMenuArray(SeString name, int x, int y, out int valueCount)
     {
         // 0: UInt = ContextItemCount
         // 1: String = Name
@@ -177,7 +174,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         // 7: UInt = 1
 
         valueCount = 8;
-        var values = this.ExpandContextMenuArray([], valueCount);
+        var values = ExpandContextMenuArray([], valueCount);
         values[0].SetUInt(0);
         values[1].SetManagedString(name.EncodeWithNullTerminator());
         values[2].SetInt(x);
@@ -189,11 +186,12 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         return values;
     }
 
-    private void SetupGenericMenu(int headerCount, int sizeHeaderIdx, int returnHeaderIdx, int submenuHeaderIdx, IReadOnlyList<IMenuItem> items, ref int valueCount, ref AtkValue* values)
+    private void SetupGenericMenu
+        (int headerCount, int sizeHeaderIdx, int returnHeaderIdx, int submenuHeaderIdx, IReadOnlyList<IMenuItem> items, ref int valueCount, ref AtkValue* values)
     {
         var itemsWithIdx = items.Select((item, idx) => (item, idx)).OrderBy(i => i.item.Priority).ToArray();
-        var prefixItems = itemsWithIdx.Where(i => i.item.Priority < 0).ToArray();
-        var suffixItems = itemsWithIdx.Where(i => i.item.Priority >= 0).ToArray();
+        var prefixItems  = itemsWithIdx.Where(i => i.item.Priority < 0).ToArray();
+        var suffixItems  = itemsWithIdx.Where(i => i.item.Priority >= 0).ToArray();
 
         var nativeMenuSize = (int)values[sizeHeaderIdx].UInt;
         var prefixMenuSize = prefixItems.Length;
@@ -202,19 +200,28 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         var hasGameDisabled = valueCount - headerCount - nativeMenuSize > 0;
 
         var hasCustomDisabled = items.Any(item => !item.IsEnabled);
-        var hasAnyDisabled = hasGameDisabled || hasCustomDisabled;
+        var hasAnyDisabled    = hasGameDisabled || hasCustomDisabled;
 
-        values = this.ExpandContextMenuArray(
+        values = ExpandContextMenuArray
+        (
             new(values, valueCount),
-            valueCount = (nativeMenuSize + items.Count) * (hasAnyDisabled ? 2 : 1) + headerCount);
-        var offsetData = new Span<AtkValue>(values, headerCount);
-        var nameData = new Span<AtkValue>(values + headerCount, nativeMenuSize + items.Count);
-        var disabledData = hasAnyDisabled ? new Span<AtkValue>(values + headerCount + nativeMenuSize + items.Count, nativeMenuSize + items.Count) : [];
+            valueCount = ((nativeMenuSize + items.Count) *
+                          (hasAnyDisabled ?
+                               2 :
+                               1)) +
+                         headerCount
+        );
+        var offsetData = new Span<AtkValue>(values,               headerCount);
+        var nameData   = new Span<AtkValue>(values + headerCount, nativeMenuSize + items.Count);
+        var disabledData = hasAnyDisabled ?
+                               new Span<AtkValue>(values + headerCount + nativeMenuSize + items.Count, nativeMenuSize + items.Count) :
+                               [];
 
-        var returnMask = offsetData[returnHeaderIdx].UInt;
+        var returnMask  = offsetData[returnHeaderIdx].UInt;
         var submenuMask = offsetData[submenuHeaderIdx].UInt;
 
         nameData[..nativeMenuSize].CopyTo(nameData.Slice(prefixMenuSize, nativeMenuSize));
+
         if (hasAnyDisabled)
         {
             if (hasGameDisabled)
@@ -233,25 +240,8 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             }
         }
 
-        returnMask <<= prefixMenuSize;
+        returnMask  <<= prefixMenuSize;
         submenuMask <<= prefixMenuSize;
-
-        void FillData(Span<AtkValue> disabledData, Span<AtkValue> nameData, int i, IMenuItem item, int idx)
-        {
-            this.MenuCallbackIds.Add(idx);
-
-            if (hasAnyDisabled)
-            {
-                disabledData[i].SetInt(item.IsEnabled ? 0 : 1);
-            }
-
-            if (item.IsReturn)
-                returnMask |= 1u << i;
-            if (item.IsSubmenu)
-                submenuMask |= 1u << i;
-
-            nameData[i].SetManagedString(this.GetPrefixedName(item).EncodeWithNullTerminator());
-        }
 
         for (var i = 0; i < prefixMenuSize; ++i)
         {
@@ -267,10 +257,33 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             FillData(disabledData, nameData, i, item, idx);
         }
 
-        offsetData[returnHeaderIdx].UInt = returnMask;
+        offsetData[returnHeaderIdx].UInt  = returnMask;
         offsetData[submenuHeaderIdx].UInt = submenuMask;
 
         offsetData[sizeHeaderIdx].UInt += (uint)items.Count;
+        return;
+
+        void FillData(Span<AtkValue> disabledData, Span<AtkValue> nameData, int i, IMenuItem item, int idx)
+        {
+            this.MenuCallbackIds.Add(idx);
+
+            if (hasAnyDisabled)
+            {
+                disabledData[i].SetInt
+                (
+                    item.IsEnabled ?
+                        0 :
+                        1
+                );
+            }
+
+            if (item.IsReturn)
+                returnMask |= 1u << i;
+            if (item.IsSubmenu)
+                submenuMask |= 1u << i;
+
+            nameData[i].SetManagedString(this.GetPrefixedName(item).EncodeWithNullTerminator());
+        }
     }
 
     private void SetupContextMenu(IReadOnlyList<IMenuItem> items, ref int valueCount, ref AtkValue* values)
@@ -288,12 +301,12 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         {
             if (!item.Prefix.HasValue)
             {
-                item.Prefix = IMenuItem.DalamudDefaultPrefix;
+                item.Prefix      = IMenuItem.DalamudDefaultPrefix;
                 item.PrefixColor = IMenuItem.DalamudDefaultPrefixColor;
 
                 if (!item.UseDefaultPrefix)
                 {
-                    Log.Warning($"Menu item \"{item.Name}\" has no prefix, defaulting to Dalamud's. Menu items outside of a submenu must have a prefix.");
+                    Log.Warning("Menu item \"{Name}\" has no prefix, defaulting to Dalamud's; menu items outside of a submenu must have a prefix", item.Name);
                 }
             }
         }
@@ -301,8 +314,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         this.SetupGenericMenu(8, 0, 2, 3, items, ref valueCount, ref values);
     }
 
-    private void SetupContextSubMenu(IReadOnlyList<IMenuItem> items, ref int valueCount, ref AtkValue* values)
-    {
+    private void SetupContextSubMenu(IReadOnlyList<IMenuItem> items, ref int valueCount, ref AtkValue* values) =>
         // 0: UInt = ContextItemCount
         // 1: skipped?
         // 2: Int = PositionX
@@ -311,13 +323,12 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         // 5: UInt = ContextItemSubmenuMask
         // 6: UInt = _gap_0x6BC ? 1 << (ContextItemCount - 1) : 0
         // 7: UInt = 1
-
         this.SetupGenericMenu(8, 0, 6, 5, items, ref valueCount, ref values);
-    }
 
-    private ushort AtkModuleVf22OpenAddonByAgentDetour(AtkModule* module, CStringPointer addonName, int valueCount, AtkValue* values, AgentInterface* agent, nint a7, bool a8)
+    private ushort AtkModuleVf22OpenAddonByAgentDetour
+        (AtkModule* module, CStringPointer addonName, int valueCount, AtkValue* values, AgentInterface* agent, nint a7, bool a8)
     {
-        var oldValues = values;
+        var oldValues     = values;
         var addonNameSpan = addonName.AsSpan();
 
         if (addonNameSpan.SequenceEqual("ContextMenu"u8))
@@ -327,6 +338,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             var unitManager = RaptureAtkUnitManager.Instance();
             this.SelectedParentAddon = unitManager->GetAddonById(unitManager->GetAddonByName(addonName)->BlockedParentId);
             this.SelectedEventInterfaces.Clear();
+
             if (this.SelectedAgent == AgentInventoryContext.Instance())
             {
                 this.SelectedMenuType = ContextMenuType.Inventory;
@@ -335,12 +347,13 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             {
                 this.SelectedMenuType = ContextMenuType.Default;
 
-                var menu = AgentContext.Instance()->CurrentContextMenu;
+                var menu     = AgentContext.Instance()->CurrentContextMenu;
                 var handlers = menu->EventHandlers;
-                var ids = menu->EventIds;
-                var count = (int)values[0].UInt;
+                var ids      = menu->EventIds;
+                var count    = (int)values[0].UInt;
                 handlers = handlers.Slice(7, count);
-                ids = ids.Slice(7, count);
+                ids      = ids.Slice(7, count);
+
                 for (var i = 0; i < count; ++i)
                 {
                     if (ids[i] <= 106)
@@ -365,11 +378,12 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
                         this.SelectedItems = [];
                 }
 
-                var args = new MenuOpenedArgs(this.SelectedItems.Add, this.SelectedParentAddon, this.SelectedAgent, this.SelectedMenuType.Value, this.SelectedEventInterfaces);
+                var args = new MenuOpenedArgs
+                    (this.SelectedItems.Add, this.SelectedParentAddon, this.SelectedAgent, this.SelectedMenuType.Value, this.SelectedEventInterfaces);
                 this.OnMenuOpened?.InvokeSafely(args);
-                this.SelectedItems = this.FixupMenuList(this.SelectedItems, (int)values[0].UInt);
+                this.SelectedItems = FixupMenuList(this.SelectedItems, (int)values[0].UInt);
                 this.SetupContextMenu(this.SelectedItems, ref valueCount, ref values);
-                Log.Verbose($"Opening {this.SelectedMenuType} context menu with {this.SelectedItems.Count} custom items.");
+                Log.Verbose("Opening {MenuType} context menu with {Count} custom items", this.SelectedMenuType, this.SelectedItems.Count);
             }
             else
             {
@@ -379,12 +393,13 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         else if (addonNameSpan.SequenceEqual("AddonContextSub"u8))
         {
             this.MenuCallbackIds.Clear();
+
             if (this.SubmenuItems != null)
             {
-                this.SubmenuItems = this.FixupMenuList(this.SubmenuItems.ToList(), (int)values[0].UInt);
+                this.SubmenuItems = FixupMenuList([.. this.SubmenuItems], (int)values[0].UInt);
 
                 this.SetupContextSubMenu(this.SubmenuItems, ref valueCount, ref values);
-                Log.Verbose($"Opening {this.SelectedMenuType} submenu with {this.SubmenuItems.Count} custom items.");
+                Log.Verbose("Opening {MenuType} submenu with {Count} custom items", this.SelectedMenuType, this.SubmenuItems.Count);
             }
         }
         else if (addonNameSpan.SequenceEqual("AddonContextMenuTitle"u8))
@@ -394,30 +409,35 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
 
         var ret = this.atkModuleVf22OpenAddonByAgentHook.Original(module, addonName, valueCount, values, agent, a7, a8);
         if (values != oldValues)
-            this.FreeExpandedContextMenuArray(values, valueCount);
+            FreeExpandedContextMenuArray(values, valueCount);
         return ret;
     }
 
-    private List<IMenuItem> FixupMenuList(List<IMenuItem> items, int nativeMenuSize)
+    private static List<IMenuItem> FixupMenuList(List<IMenuItem> items, int nativeMenuSize)
     {
         // The in game menu actually supports 32 items, but the last item can't have a visible submenu arrow.
         // As such, we'll only work with 31 items.
-        const int maxMenuItems = 31;
-        if (items.Count + nativeMenuSize > maxMenuItems)
+        const int MAX_MENU_ITEMS = 31;
+
+        if (items.Count + nativeMenuSize > MAX_MENU_ITEMS)
         {
-            Log.Warning($"Menu size exceeds {maxMenuItems} items, truncating.");
+            Log.Warning("Menu size exceeds {MaxMenuItems} items, truncating", MAX_MENU_ITEMS);
             var orderedItems = items.OrderBy(i => i.Priority).ToArray();
-            var newItems = orderedItems[..(maxMenuItems - nativeMenuSize - 1)];
-            var submenuItems = orderedItems[(maxMenuItems - nativeMenuSize - 1)..];
-            return newItems.Append(new MenuItem
-            {
-                Prefix = SeIconChar.BoxedLetterD,
-                PrefixColor = 539,
-                IsSubmenu = true,
-                Priority = int.MaxValue,
-                Name = $"See More ({submenuItems.Length})",
-                OnClicked = a => a.OpenSubmenu(submenuItems),
-            }).ToList();
+            var newItems     = orderedItems[..(MAX_MENU_ITEMS - nativeMenuSize - 1)];
+            var submenuItems = orderedItems[(MAX_MENU_ITEMS   - nativeMenuSize - 1)..];
+            return
+            [
+                .. newItems,
+                new MenuItem
+                {
+                    Prefix      = SeIconChar.BoxedLetterD,
+                    PrefixColor = 539,
+                    IsSubmenu   = true,
+                    Priority    = int.MaxValue,
+                    Name        = $"See More ({submenuItems.Length})",
+                    OnClicked   = a => a.OpenSubmenu(submenuItems)
+                }
+            ];
         }
 
         return items;
@@ -431,14 +451,15 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         this.SubmenuItems = submenuItems;
 
         var module = RaptureAtkModule.Instance();
-        var values = this.CreateEmptySubmenuContextMenuArray(name, posX, posY, out var valueCount);
+        var values = CreateEmptySubmenuContextMenuArray(name, posX, posY, out var valueCount);
 
         switch (this.SelectedMenuType)
         {
             case ContextMenuType.Default:
             {
                 var ownerAddonId = ((AgentContext*)this.SelectedAgent)->OwnerAddon;
-                module->OpenAddon(this.AddonContextSubNameId, (uint)valueCount, values, &this.SelectedAgent->AtkEventInterface, 71, checked((ushort)ownerAddonId), 4);
+                module->OpenAddon
+                    (this.AddonContextSubNameId, (uint)valueCount, values, &this.SelectedAgent->AtkEventInterface, 71, checked((ushort)ownerAddonId), 4);
                 break;
             }
 
@@ -450,11 +471,11 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             }
 
             default:
-                Log.Warning($"Unknown context menu type (agent: {(nint)this.SelectedAgent}, cannot open submenu");
+                Log.Warning("Unknown context menu type (agent: {Agent}), cannot open submenu", (nint)this.SelectedAgent);
                 break;
         }
 
-        this.FreeExpandedContextMenuArray(values, valueCount);
+        FreeExpandedContextMenuArray(values, valueCount);
     }
 
     private bool AddonContextMenuOnMenuSelectedDetour(AddonContextMenu* addon, int selectedIdx, byte a3)
@@ -477,25 +498,30 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         }
         else
         {
-            var item = items[callbackId];
+            var item          = items[callbackId];
             var openedSubmenu = false;
 
             try
             {
                 if (item.OnClicked == null)
                     throw new InvalidOperationException("Item has no OnClicked handler");
-                item.OnClicked.InvokeSafely(new MenuItemClickedArgs(
-                    (name, submenuItems) =>
-                    {
-                        short x, y;
-                        addon->AtkUnitBase.GetPosition(&x, &y);
-                        this.OpenSubmenu(name ?? item.Name, submenuItems, x, y);
-                        openedSubmenu = true;
-                    },
-                    this.SelectedParentAddon,
-                    this.SelectedAgent,
-                    this.SelectedMenuType ?? default,
-                    this.SelectedEventInterfaces));
+                item.OnClicked.InvokeSafely
+                (
+                    new MenuItemClickedArgs
+                    (
+                        (name, submenuItems) =>
+                        {
+                            short x, y;
+                            addon->AtkUnitBase.GetPosition(&x, &y);
+                            this.OpenSubmenu(name ?? item.Name, submenuItems, x, y);
+                            openedSubmenu = true;
+                        },
+                        this.SelectedParentAddon,
+                        this.SelectedAgent,
+                        this.SelectedMenuType ?? default,
+                        this.SelectedEventInterfaces
+                    )
+                );
             }
             catch (Exception e)
             {
@@ -508,7 +534,7 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
             return false;
         }
 
-    original:
+        original:
         // Eventually handled by inventory context here: 14022BBD0 (6.51)
         return this.addonContextMenuOnMenuSelectedHook.Original(addon, selectedIdx, a3);
     }
@@ -527,10 +553,7 @@ internal class ContextMenuPluginScoped : IInternalDisposableService, IContextMen
     [ServiceManager.ServiceDependency]
     private readonly ContextMenu parentService = Service<ContextMenu>.Get();
 
-    private ContextMenuPluginScoped()
-    {
-        this.parentService.OnMenuOpened += this.OnMenuOpenedForward;
-    }
+    internal ContextMenuPluginScoped() => this.parentService.OnMenuOpened += this.OnMenuOpenedForward;
 
     /// <inheritdoc/>
     public event IContextMenu.OnMenuOpenedDelegate? OnMenuOpened;
