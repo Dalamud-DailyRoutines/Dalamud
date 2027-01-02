@@ -82,63 +82,63 @@ internal sealed class LookSettingsPage : SettingsPageBase
             ),
             new SettingsSearchEntry
             (
-                "Windows 深色标题栏",
-                "让游戏窗口标题栏跟随系统颜色设置，并在启用时切换为深色模式。",
+                "沉浸式窗口标题栏",
+                "Dalamud 窗口标题栏将会跟随系统颜色设置，自适应切换为深色模式。",
                 "外观与通知",
                 "dark immersive titlebar windows",
                 DrawImmersiveModeRow
             ),
             new SettingsSearchEntry
             (
-                "隐藏游戏界面时隐藏插件界面",
-                "关闭游戏界面显示时，一并隐藏所有插件窗口。",
+                "Dalamud 窗口跟随游戏窗口隐藏",
+                "游戏内隐藏所有窗口时，一并隐藏所有 Dalamud 窗口。",
                 "界面自动隐藏",
                 "hide ui overlay",
                 DrawHideWithGameUIRow
             ),
             new SettingsSearchEntry
             (
-                "过场动画期间隐藏插件界面",
-                "播放过场动画时隐藏所有插件窗口。",
+                "过场动画期间隐藏 Dalamud 窗口",
+                "播放过程动画时，隐藏所有 Dalamud 窗口。",
                 "界面自动隐藏",
                 "hide cutscene",
                 DrawHideInCutscenesRow
             ),
             new SettingsSearchEntry
             (
-                "集体动作期间隐藏插件界面",
-                "处于集体动作（Gpose）模式时隐藏所有插件窗口。",
+                "集体动作期间隐藏 Dalamud 窗口",
+                "集体动作（拍照模式）下，隐藏所有 Dalamud 窗口。",
                 "界面自动隐藏",
                 "hide gpose",
                 DrawHideInGposeRow
             ),
             new SettingsSearchEntry
             (
-                "使用 Esc 关闭 Dalamud 窗口",
-                "按下 Esc 时像游戏内窗口一样逐个关闭 Dalamud 窗口，部分插件可能不支持。",
+                "Esc 键可关闭 Dalamud 窗口",
+                "按下 Esc 键时可以逐个关闭 Dalamud 窗口。",
                 "窗口与交互",
                 "escape focus close",
                 DrawFocusManagementRow
             ),
             new SettingsSearchEntry
             (
-                "启用多显示器窗口",
-                "允许将插件窗口拖动至其他显示器（仅无边框窗口或窗口模式有效）。",
+                "多显示器窗口",
+                "普通窗口模式与窗口全屏模式下，可以将 Dalamud 窗口移动到其他显示器。",
                 "窗口与交互",
                 "viewport multi monitor",
                 DrawViewportsRow
             ),
             new SettingsSearchEntry
             (
-                "启用窗口停靠",
-                "允许将多个插件窗口吸附合并或组合成标签页。",
+                "组合 Dalamud 窗口",
+                "可以将多个 Dalamud 窗口吸附组合成单一的多标签页窗口。",
                 "窗口与交互",
                 "docking tab merge",
                 DrawDockingRow
             ),
             new SettingsSearchEntry
             (
-                "插件窗口标题栏附加选项",
+                "窗口标题栏附加选项",
                 "在插件窗口标题栏添加置顶、鼠标穿透与透明度调整按钮。",
                 "窗口与交互",
                 "pin clickthrough opacity titlebar",
@@ -146,7 +146,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
             ),
             new SettingsSearchEntry
             (
-                "插件窗口音效",
+                "窗口音效",
                 "启用或禁用插件界面触发的系统音效（受游戏系统音量影响）。",
                 "窗口与交互",
                 "sound effect sfx",
@@ -154,7 +154,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
             ),
             new SettingsSearchEntry
             (
-                "显示标题界面菜单",
+                "在标题界面显示菜单",
                 "允许在标题界面访问部分 Dalamud 与插件功能；关闭后会同时隐藏版本号。",
                 "窗口与交互",
                 "title screen menu tsm",
@@ -162,40 +162,40 @@ internal sealed class LookSettingsPage : SettingsPageBase
             ),
             new SettingsSearchEntry
             (
-                "插件安装器默认打开已安装页",
-                "打开插件安装器时默认进入“已安装”而非“全部插件”。",
+                "“插件安装器”默认打开“已安装”页",
+                "打开”插件安装器“时默认进入“已安装”页，而非“全部插件”页。",
                 "窗口与交互",
                 "installer default page",
                 DrawInstallerDefaultRow
             ),
             new SettingsSearchEntry
             (
-                "减少动画",
-                "减弱通知弹出、侧栏展开与开关等界面过渡动效。",
+                "减少 Dalamud 窗口动画",
+                "减弱诸如通知弹出、展开侧边栏与开关 Dalamud 窗口界面时播放的过渡用动画效果。",
                 "窗口与交互",
                 "reduce motion animation",
                 DrawReduceMotionsRow
             ),
             new SettingsSearchEntry
             (
-                "允许展示季节活动",
-                "启用后，Dalamud 会在部分节日（如愚人节）运行特殊外观或交互逻辑。",
+                "显示季节活动",
+                "Dalamud 与部分插件会在部分节日（如愚人节）期间展示特殊外观或执行特殊逻辑。",
                 "窗口与交互",
                 "seasonal event april",
                 DrawSeasonalEventsRow
             ),
             new SettingsSearchEntry
             (
-                "使用手柄控制插件",
-                "可通过 L1+L3 在游戏与插件导航间切换；启用后可通过 R3 开关插件安装器。",
+                "手柄控制 Dalamud 窗口",
+                "可使用 R3 键开关“插件安装器”，使用 L1+L3 切换交互游戏或 Dalamud 窗口。",
                 "手柄控制",
                 "gamepad controller navigation",
                 DrawGamepadNavigationRow
             ),
             new SettingsSearchEntry
             (
-                "关闭最后一个窗口时归还手柄控制",
-                "关闭最后一个打开的 Dalamud 或插件窗口时自动退出手柄导航模式。",
+                "自动退出手柄控制",
+                "关闭最后一个 Dalamud 窗口时，自动退出手柄控制模式。",
                 "手柄控制",
                 "gamepad auto exit",
                 DrawGamepadAutoExitRow
@@ -203,7 +203,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
             new SettingsSearchEntry
             (
                 "输入法状态指示器不透明度",
-                "使用中日韩输入法时，以指定不透明度显示输入法状态指示。",
+                "调整使用中日韩输入法时显示的状态标记的不透明度。",
                 "输入法",
                 "ime opacity cjk",
                 DrawIMEOpacityRow
@@ -251,7 +251,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
         ImGuiHelpers.ScaledDummy(10f);
 
         UIWidgets.SectionHeader("界面自动隐藏");
-        UIWidgets.Notice("##ui_hide_note", NoticeTone.Info, "插件可自行选择不受以下设置影响。");
+        UIWidgets.Notice("##ui_hide_note", NoticeTone.Info, "插件可选择不受下面的设置影响。");
         ImGuiHelpers.ScaledDummy(4f);
         DrawHideWithGameUIRow();
         DrawHideInCutscenesRow();
@@ -877,8 +877,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##immersive_mode",
-                "Windows 深色标题栏",
-                "让游戏窗口标题栏跟随系统颜色设置，并在启用时切换为深色模式。",
+                "沉浸式窗口标题栏",
+                "Dalamud 窗口标题栏将会跟随系统颜色设置，自适应切换为深色模式。",
                 configuration.WindowIsImmersive
             ))
             return;
@@ -905,8 +905,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##hide_ui",
-                "隐藏游戏界面时隐藏插件界面",
-                "关闭游戏界面显示时，一并隐藏所有插件窗口。",
+                "Dalamud 窗口跟随游戏窗口隐藏",
+                "游戏内隐藏所有窗口时，一并隐藏所有 Dalamud 窗口。",
                 configuration.ToggleUiHide
             ))
             return;
@@ -920,8 +920,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##hide_cutscene",
-                "过场动画期间隐藏插件界面",
-                "播放过场动画时隐藏所有插件窗口。",
+                "过场动画期间隐藏 Dalamud 窗口",
+                "播放过程动画时，隐藏所有 Dalamud 窗口。",
                 configuration.ToggleUiHideDuringCutscenes
             ))
             return;
@@ -935,8 +935,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##hide_gpose",
-                "集体动作期间隐藏插件界面",
-                "处于集体动作（Gpose）模式时隐藏所有插件窗口。",
+                "集体动作期间隐藏 Dalamud 窗口",
+                "集体动作（拍照模式）下，隐藏所有 Dalamud 窗口。",
                 configuration.ToggleUiHideDuringGpose
             ))
             return;
@@ -950,8 +950,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##focus_mgmt",
-                "使用 Esc 关闭 Dalamud 窗口",
-                "按下 Esc 时像游戏内窗口一样逐个关闭 Dalamud 窗口，部分插件可能不支持。",
+                "Esc 键可关闭 Dalamud 窗口",
+                "按下 Esc 键时可以逐个关闭 Dalamud 窗口。",
                 configuration.IsFocusManagementEnabled
             ))
             return;
@@ -966,8 +966,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##viewports",
-                "启用多显示器窗口",
-                "允许将插件窗口拖动至其他显示器（仅无边框窗口或窗口模式有效）。",
+                "多显示器窗口",
+                "普通窗口模式与窗口全屏模式下，可以将 Dalamud 窗口移动到其他显示器。",
                 enabled
             ))
             return;
@@ -981,8 +981,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##docking",
-                "启用窗口停靠",
-                "允许将多个插件窗口吸附合并或组合成标签页。",
+                "组合 Dalamud 窗口",
+                "可以将多个 Dalamud 窗口吸附组合成单一的多标签页窗口。",
                 configuration.IsDocking
             ))
             return;
@@ -1003,8 +1003,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##ui_extra_options",
-                "插件窗口标题栏附加选项",
-                "在插件窗口标题栏添加置顶、鼠标穿透与透明度调整按钮，部分插件可能不支持。",
+                "窗口标题栏附加选项",
+                "Dalamud 窗口标题栏将显示附加选项按钮，点击后可在弹出界面中置顶窗口、设置鼠标穿透与调整透明度。",
                 configuration.EnablePluginUiAdditionalOptions
             ))
             return;
@@ -1018,8 +1018,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##ui_sfx",
-                "插件窗口音效",
-                "启用或禁用插件界面触发的系统音效，受游戏“系统音”音量影响。",
+                "窗口音效",
+                "打开或关闭 Dalamud 界面时将会播放同打开或关闭游戏窗口时一致的系统音效。",
                 configuration.EnablePluginUISoundEffects
             ))
             return;
@@ -1033,7 +1033,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##show_tsm",
-                "显示标题界面菜单",
+                "在标题界面显示菜单",
                 "允许在标题界面访问部分 Dalamud 与插件功能；关闭后会同时隐藏版本号。",
                 configuration.ShowTsm
             ))
@@ -1049,8 +1049,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##installer_default",
-                "插件安装器默认打开已安装页",
-                "打开插件安装器时默认进入“已安装”，而非“全部插件”。",
+                "“插件安装器”默认打开“已安装”页",
+                "打开”插件安装器“时默认进入“已安装”页，而非“全部插件”页。",
                 openInstalled
             ))
             return;
@@ -1067,8 +1067,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##reduce_motions",
-                "减少动画",
-                "减弱通知弹出、侧栏展开与开关等界面过渡动效。",
+                "减少 Dalamud 窗口动画",
+                "减弱诸如通知弹出、展开侧边栏与开关 Dalamud 窗口界面时播放的过渡用动画效果。",
                 reduce
             ))
             return;
@@ -1082,8 +1082,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##seasonal_events",
-                "允许展示季节活动",
-                "启用后，Dalamud 会在部分节日（如愚人节）运行特殊外观或交互逻辑。",
+                "显示季节活动",
+                "Dalamud 与部分插件会在部分节日（如愚人节）期间展示特殊外观或执行特殊逻辑。",
                 configuration.AllowSeasonalEvents
             ))
             return;
@@ -1097,8 +1097,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##gamepad_nav",
-                "使用手柄控制插件",
-                "可通过 L1+L3 在游戏与插件导航间切换；启用后可通过 R3 开关插件安装器。",
+                "手柄控制 Dalamud 窗口",
+                "可使用 R3 键开关“插件安装器”，使用 L1+L3 切换交互游戏或 Dalamud 窗口。",
                 configuration.IsGamepadNavigationEnabled
             ))
             return;
@@ -1126,8 +1126,8 @@ internal sealed class LookSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##gamepad_auto_exit",
-                "关闭最后一个窗口时归还手柄控制",
-                "关闭最后一个打开的 Dalamud 或插件窗口时自动退出手柄导航模式。",
+                "自动退出手柄控制",
+                "关闭最后一个 Dalamud 窗口时，自动退出手柄控制模式。",
                 configuration.AutoExitGamepadNavigation,
                 configuration.IsGamepadNavigationEnabled
             ))
@@ -1148,7 +1148,7 @@ internal sealed class LookSettingsPage : SettingsPageBase
         (
             "##ime_opacity",
             "输入法状态指示器不透明度",
-            "使用中日韩输入法时，以指定不透明度显示输入法状态指示。",
+            "调整使用中日韩输入法时显示的状态标记的不透明度。",
             sliderWidth + previewWidth + gap,
             _ =>
             {

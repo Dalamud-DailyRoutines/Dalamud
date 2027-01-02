@@ -354,14 +354,14 @@ internal sealed unsafe class ClientState : IInternalDisposableService, IClientSt
 
             var cfcName = cfCondition.Value.Name.ToDalamudString();
             if (cfcName.Payloads.Count == 0)
-                cfcName = "Duty Roulette";
+                cfcName = "随机任务";
 
             Task.Run(() =>
             {
                 if (this.configuration.DutyFinderChatMessage)
                 {
                     var b = new SeStringBuilder();
-                    b.Append("Duty pop: ");
+                    b.Append("进入了副本任务：");
                     b.Append(cfcName);
                     this.chatGui.Print(b.Build());
                 }

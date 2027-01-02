@@ -9,7 +9,7 @@ using Dalamud.Interface.Utility;
 namespace Dalamud.Interface.Internal.Windows.Settings.Pages;
 
 /// <summary>
-/// 其他与实验性设置页面。
+///     其他与实验性设置页面。
 /// </summary>
 internal sealed class ExperimentalSettingsPage : SettingsPageBase
 {
@@ -21,52 +21,80 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
     private int? editingMCPPort;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ExperimentalSettingsPage"/> class.
+    ///     Initializes a new instance of the <see cref="ExperimentalSettingsPage" /> class.
     /// </summary>
     /// <param name="configuration">Dalamud 配置实例。</param>
     public ExperimentalSettingsPage(DalamudConfiguration configuration)
     {
-        this.configuration     = configuration;
-        this.reShadeModes      = Enum.GetValues<ReShadeHandlingMode>();
-        this.reShadeModeLabels = [.. this.reShadeModes.Select(GetReShadeModeLabel)];
+        this.configuration = configuration;
+        reShadeModes       = Enum.GetValues<ReShadeHandlingMode>();
+        reShadeModeLabels  = [.. reShadeModes.Select(GetReShadeModeLabel)];
 
-        this.searchEntries =
+        searchEntries =
         [
-            new SettingsSearchEntry("开发者模式",        "解锁开发者专用的设置，更改后需要重启才能生效。",            "开发与调试", "developer dev mode",     this.DrawDevModeRow),
-            new SettingsSearchEntry("MCP 调试服务器端口",  "设置 MCP 调试服务器监听端口并查看运行状态。",           "开发与调试", "mcp debug server port",  this.DrawMCPSection),
-            new SettingsSearchEntry("窗口毛玻璃效果强度系数",  "控制插件窗口背景的毛玻璃效果强度（0 为禁用）。",           "渲染与兼容", "blur acrylic glass",     this.DrawBlurStrengthRow),
-            new SettingsSearchEntry("ReShade 处理模式", "遇到 ReShade 兼容问题时切换处理策略，更改后需重启游戏生效。", "渲染与兼容", "reshade hook swapchain", this.DrawReShadeRow)
+            new SettingsSearchEntry
+            (
+                "开发者模式",
+                "解锁开发者专用的设置，更改后需要重启才能生效。",
+                "开发与调试",
+                "developer dev mode",
+                DrawDevModeRow
+            ),
+            new SettingsSearchEntry
+            (
+                "MCP 调试服务器端口",
+                "设置 MCP 调试服务器监听端口并查看运行状态。",
+                "开发与调试",
+                "mcp debug server port",
+                DrawMCPSection
+            ),
+            new SettingsSearchEntry
+            (
+                "窗口毛玻璃效果强度系数",
+                "控制插件窗口背景的毛玻璃效果强度，设置为0以禁用。本效果需要各插件主动适配。",
+                "渲染与兼容",
+                "blur acrylic glass",
+                DrawBlurStrengthRow
+            ),
+            new SettingsSearchEntry
+            (
+                "ReShade 处理模式",
+                "遇到与 ReShade 相关的问题时，可尝试选择不同的策略以解决。",
+                "渲染与兼容",
+                "reshade hook swapchain",
+                DrawReShadeRow
+            )
         ];
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public override SettingsPageKind Kind => SettingsPageKind.Experimental;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public override string Title => "其他";
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Flask;
 
-    /// <inheritdoc/>
-    public override IReadOnlyList<SettingsSearchEntry> SearchEntries => this.searchEntries;
+    /// <inheritdoc />
+    public override IReadOnlyList<SettingsSearchEntry> SearchEntries => searchEntries;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public override void Draw()
     {
         UIWidgets.SectionHeader("开发与调试");
-        this.DrawDevModeRow();
+        DrawDevModeRow();
         ImGuiHelpers.ScaledDummy(6f);
-        this.DrawMCPSection();
+        DrawMCPSection();
 
         ImGuiHelpers.ScaledDummy(10f);
         UIWidgets.Divider();
         ImGuiHelpers.ScaledDummy(10f);
 
         UIWidgets.SectionHeader("渲染与兼容");
-        this.DrawBlurStrengthRow();
+        DrawBlurStrengthRow();
         ImGuiHelpers.ScaledDummy(4f);
-        this.DrawReShadeRow();
+        DrawReShadeRow();
         ImGuiHelpers.ScaledDummy(6f);
     }
 
@@ -86,7 +114,7 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
         var warning = string.Empty;
 
         if (mode is not (ReShadeHandlingMode.UnwrapReShade or ReShadeHandlingMode.None) &&
-            this.configuration.SwapChainHookMode != SwapChainHelper.HookMode.ByteCode)
+            configuration.SwapChainHookMode != SwapChainHelper.HookMode.ByteCode)
             warning = "当前选项将被忽略且不会执行特殊 ReShade 处理，因为启用了 SwapChain vtable Hook 模式。";
 
         if (ReShadeAddonInterface.ReShadeIsSignedByReShade)
@@ -103,7 +131,7 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
 
     private void DrawDevModeRow()
     {
-        var enabled = this.configuration.DevMode ?? false;
+        var enabled = configuration.DevMode ?? false;
         if (!UIWidgets.SettingToggleRow
             (
                 "##dev_mode",
@@ -115,8 +143,8 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
             ))
             return;
 
-        this.configuration.DevMode = !enabled;
-        this.configuration.QueueSave();
+        configuration.DevMode = !enabled;
+        configuration.QueueSave();
     }
 
     private void DrawMCPSection()
@@ -137,16 +165,16 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
             150f * UITheme.Scale,
             width =>
             {
-                var port = this.editingMCPPort ?? this.configuration.MCPPort;
+                var port = editingMCPPort ?? configuration.MCPPort;
                 if (UIWidgets.InputInt("##mcp_port_input", ref port, 0, 65535, width, out var committed))
-                    this.editingMCPPort = port;
+                    editingMCPPort = port;
 
                 if (!committed)
                     return;
 
-                this.configuration.MCPPort = this.editingMCPPort ?? port;
-                this.editingMCPPort        = null;
-                this.configuration.QueueSave();
+                configuration.MCPPort = editingMCPPort ?? port;
+                editingMCPPort        = null;
+                configuration.QueueSave();
             },
             badgeLabel,
             badgeColor
@@ -175,56 +203,56 @@ internal sealed class ExperimentalSettingsPage : SettingsPageBase
 
     private void DrawBlurStrengthRow()
     {
-        var strength = this.configuration.PluginUiBackgroundBlurStrength;
+        var strength = configuration.PluginUiBackgroundBlurStrength;
 
         UIWidgets.SettingControlRow
         (
             "##blur_strength",
             "窗口毛玻璃效果强度系数",
-            "控制插件窗口背景的毛玻璃效果强度，设置为 0 以禁用。本效果需要各插件主动适配。",
+            "控制插件窗口背景的毛玻璃效果强度，设置为0以禁用。本效果需要各插件主动适配。",
             180f * UITheme.Scale,
             width =>
             {
                 if (UIWidgets.SliderFloat("##blur_slider", ref strength, 0f, 10f, "%.1f", width))
-                    this.configuration.PluginUiBackgroundBlurStrength = strength;
+                    configuration.PluginUiBackgroundBlurStrength = strength;
 
                 if (ImGui.IsItemDeactivatedAfterEdit())
-                    this.configuration.QueueSave();
+                    configuration.QueueSave();
             }
         );
     }
 
     private void DrawReShadeRow()
     {
-        var currentMode  = this.configuration.ReShadeHandlingMode;
-        var currentIndex = Array.IndexOf(this.reShadeModes, currentMode);
+        var currentMode  = configuration.ReShadeHandlingMode;
+        var currentIndex = Array.IndexOf(reShadeModes, currentMode);
 
         if (currentIndex < 0)
         {
             currentMode  = ReShadeHandlingMode.Default;
-            currentIndex = Array.IndexOf(this.reShadeModes, currentMode);
+            currentIndex = Array.IndexOf(reShadeModes, currentMode);
         }
 
         UIWidgets.SettingControlRow
         (
             "##reshade_mode",
             "ReShade 处理模式",
-            "遇到与 ReShade 相关的问题时，可选择不同策略尝试解决。",
+            "遇到与 ReShade 相关的问题时，可尝试选择不同的策略以解决。",
             240f * UITheme.Scale,
             width =>
             {
                 var nextIndex = currentIndex;
-                if (!UIWidgets.Combo("##reshade_combo", ref nextIndex, this.reShadeModeLabels, width))
+                if (!UIWidgets.Combo("##reshade_combo", ref nextIndex, reShadeModeLabels, width))
                     return;
 
-                this.configuration.ReShadeHandlingMode = this.reShadeModes[nextIndex];
-                this.configuration.QueueSave();
+                configuration.ReShadeHandlingMode = reShadeModes[nextIndex];
+                configuration.QueueSave();
             },
             "重启生效",
             UITheme.Warning
         );
 
-        var warning = this.GetReShadeWarning(this.configuration.ReShadeHandlingMode);
+        var warning = GetReShadeWarning(configuration.ReShadeHandlingMode);
         if (warning == null)
             return;
 

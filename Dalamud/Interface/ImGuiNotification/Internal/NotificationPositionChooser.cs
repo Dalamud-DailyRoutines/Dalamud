@@ -253,9 +253,9 @@ internal class NotificationPositionChooser
     private static class Locs
     {
         public static readonly Lazy<string[]> InstructionsGamepad = new(() =>
-            Loc.Localize("NotificationPositionChooser.InstructionsGamepad", "Drag your mouse or use the Left Stick to move notifications.\nLeft-click or press A/Cross to select the position.\nRight-click or press B/Circle to cancel.").Split('\n'));
+            "移动鼠标或使用左摇杆调整通知出现位置。\n单击左键或按 A / × 键选择位置。\n单击右键或按 B / ○ 键取消。".Split('\n'));
 
         public static readonly Lazy<string[]> InstructionMouse = new(() =>
-            Loc.Localize("NotificationPositionChooser.InstructionMouse", "Drag to move the notifications to where you would like them to appear.\nLeft-click to select the position.\nRight-click to close without making changes.").Split('\n'));
+            "移动通知到希望其出现的位置。\n单击左键以确定位置。\n单击右键以放弃更改。".Split('\n'));
     }
 }
