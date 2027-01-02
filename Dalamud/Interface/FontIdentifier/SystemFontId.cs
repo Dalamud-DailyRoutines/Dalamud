@@ -1,13 +1,10 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Utility;
-
 using Newtonsoft.Json;
-
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
@@ -25,10 +22,10 @@ public sealed class SystemFontId : IFontId
     /// <param name="font">The font.</param>
     internal unsafe SystemFontId(SystemFontFamilyId family, ComPtr<IDWriteFont> font)
     {
-        this.Family = family;
-        this.Weight = (int)font.Get()->GetWeight();
+        this.Family  = family;
+        this.Weight  = (int)font.Get()->GetWeight();
         this.Stretch = (int)font.Get()->GetStretch();
-        this.Style = (int)font.Get()->GetStyle();
+        this.Style   = (int)font.Get()->GetStyle();
 
         using var fn = default(ComPtr<IDWriteLocalizedStrings>);
         font.Get()->GetFaceNames(fn.GetAddressOf()).ThrowOnError();
@@ -42,11 +39,11 @@ public sealed class SystemFontId : IFontId
     }
 
     [JsonConstructor]
-    private SystemFontId(string englishName, IReadOnlyDictionary<string, string> localeNames, IFontFamilyId family)
+    internal SystemFontId(string englishName, IReadOnlyDictionary<string, string> localeNames, IFontFamilyId family)
     {
         this.EnglishName = englishName;
         this.LocaleNames = localeNames;
-        this.Family = family;
+        this.Family      = family;
     }
 
     /// <inheritdoc/>
@@ -92,7 +89,14 @@ public sealed class SystemFontId : IFontId
     public ImFontPtr AddToBuildToolkit(IFontAtlasBuildToolkitPreBuild tk, in SafeFontConfig config)
     {
         var (path, index) = this.GetFileAndIndex();
-        return tk.AddFontFromFile(path, config with { FontNo = index });
+        return tk.AddFontFromFile
+        (
+            path,
+            config with
+            {
+                FontNo = index
+            }
+        );
     }
 
     /// <summary>
@@ -102,19 +106,22 @@ public sealed class SystemFontId : IFontId
     public unsafe (string Path, int Index) GetFileAndIndex()
     {
         using var dwf = default(ComPtr<IDWriteFactory>);
+
         fixed (Guid* piid = &IID.IID_IDWriteFactory)
         {
-            DirectX.DWriteCreateFactory(
+            DirectX.DWriteCreateFactory
+            (
                 DWRITE_FACTORY_TYPE.DWRITE_FACTORY_TYPE_SHARED,
                 piid,
-                (IUnknown**)dwf.GetAddressOf()).ThrowOnError();
+                (IUnknown**)dwf.GetAddressOf()
+            ).ThrowOnError();
         }
 
         using var sfc = default(ComPtr<IDWriteFontCollection>);
         dwf.Get()->GetSystemFontCollection(sfc.GetAddressOf(), false).ThrowOnError();
 
-        var familyIndex = 0u;
-        BOOL exists = false;
+        var  familyIndex = 0u;
+        BOOL exists      = false;
         fixed (char* name = this.Family.EnglishName)
             sfc.Get()->FindFamilyName(name, &familyIndex, &exists).ThrowOnError();
         if (!exists)
@@ -124,11 +131,13 @@ public sealed class SystemFontId : IFontId
         sfc.Get()->GetFontFamily(familyIndex, family.GetAddressOf()).ThrowOnError();
 
         using var font = default(ComPtr<IDWriteFont>);
-        family.Get()->GetFirstMatchingFont(
+        family.Get()->GetFirstMatchingFont
+        (
             (DWRITE_FONT_WEIGHT)this.Weight,
             (DWRITE_FONT_STRETCH)this.Stretch,
             (DWRITE_FONT_STYLE)this.Style,
-            font.GetAddressOf()).ThrowOnError();
+            font.GetAddressOf()
+        ).ThrowOnError();
 
         using var fface = default(ComPtr<IDWriteFontFace>);
         font.Get()->CreateFontFace(fface.GetAddressOf()).ThrowOnError();
@@ -140,7 +149,7 @@ public sealed class SystemFontId : IFontId
         using var ffile = default(ComPtr<IDWriteFontFile>);
         fface.Get()->GetFiles((uint*)&fileCount, ffile.GetAddressOf()).ThrowOnError();
         void* refKey;
-        var refKeySize = 0u;
+        var   refKeySize = 0u;
         ffile.Get()->GetReferenceKey(&refKey, &refKeySize).ThrowOnError();
 
         using var floader = default(ComPtr<IDWriteFontFileLoader>);
@@ -157,6 +166,8 @@ public sealed class SystemFontId : IFontId
         return (new(path, 0, (int)pathSize), (int)fface.Get()->GetIndex());
     }
 
-    private bool Equals(SystemFontId other) => this.Family.Equals(other.Family) && this.Weight == other.Weight &&
-                                               this.Stretch == other.Stretch && this.Style == other.Style;
+    private bool Equals(SystemFontId other) => this.Family.Equals(other.Family) &&
+                                               this.Weight  == other.Weight     &&
+                                               this.Stretch == other.Stretch    &&
+                                               this.Style   == other.Style;
 }

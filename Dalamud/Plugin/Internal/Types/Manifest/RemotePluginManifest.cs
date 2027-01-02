@@ -1,6 +1,5 @@
+using System.Text.Json.Serialization;
 using JetBrains.Annotations;
-
-using Newtonsoft.Json;
 
 namespace Dalamud.Plugin.Internal.Types.Manifest;
 

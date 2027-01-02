@@ -7,15 +7,11 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-
 using Dalamud.Plugin.Services;
-
 using Iced.Intel;
-
-using Newtonsoft.Json;
-
+using System.Text.Json;
+using Dalamud.Utility.JSON;
 using Serilog;
-
 using TerraFX.Interop.Windows;
 
 namespace Dalamud.Game;
@@ -53,8 +49,8 @@ public class SigScanner : IDisposable, ISigScanner
     public SigScanner(ProcessModule module, bool doCopy = false, FileInfo? cacheFile = null)
     {
         this.cacheFile = cacheFile;
-        this.Module = module;
-        this.IsCopy = doCopy;
+        this.Module    = module;
+        this.IsCopy    = doCopy;
 
         if (this.IsCopy)
         {
@@ -75,7 +71,9 @@ public class SigScanner : IDisposable, ISigScanner
     public bool IsCopy { get; }
 
     /// <inheritdoc/>
-    public nint SearchBase => this.IsCopy ? this.moduleCopyPtr : this.Module.BaseAddress;
+    public nint SearchBase => this.IsCopy ?
+                                  this.moduleCopyPtr :
+                                  this.Module.BaseAddress;
 
     /// <inheritdoc/>
     public nint TextSectionBase => new(this.SearchBase.ToInt64() + this.TextSectionOffset);
@@ -165,12 +163,14 @@ public class SigScanner : IDisposable, ISigScanner
 
         try
         {
-            var reader = new UnsafeCodeReader(instructionAddress, signature.Length + 8);
+            var reader  = new UnsafeCodeReader(instructionAddress, signature.Length + 8);
             var decoder = Decoder.Create(64, reader, (ulong)instructionAddress, DecoderOptions.AMD);
+
             while (reader.CanReadByte)
             {
                 var instruction = decoder.Decode();
                 if (instruction.IsInvalid) continue;
+
                 if (instruction.Op0Kind is OpKind.Memory || instruction.Op1Kind is OpKind.Memory)
                 {
                     return (nint)instruction.MemoryDisplacement64;
@@ -277,18 +277,23 @@ public class SigScanner : IDisposable, ISigScanner
             }
         }
 
-        var scanRet = Scan(this.TextSectionBase, this.TextSectionSize, signature);
+        var scanRet  = Scan(this.TextSectionBase, this.TextSectionSize, signature);
         var insnByte = Marshal.ReadByte(scanRet);
-        var baseAddress = this.IsCopy ? this.moduleCopyOffset + this.Module.BaseAddress : this.Module.BaseAddress;
+        var baseAddress = this.IsCopy ?
+                              this.moduleCopyOffset + this.Module.BaseAddress :
+                              this.Module.BaseAddress;
 
         if (insnByte == 0xE8 || insnByte == 0xE9)
         {
             scanRet = ReadJmpCallSig(scanRet);
             var rel = scanRet - baseAddress;
+
             if (rel < 0 || rel >= this.TextSectionSize)
             {
-                throw new KeyNotFoundException(
-                    $"Signature \"{signature}\" resolved to 0x{rel:X} which is outside .text section. Possible signature conflicts?");
+                throw new KeyNotFoundException
+                (
+                    $"Signature \"{signature}\" resolved to 0x{rel:X} which is outside .text section. Possible signature conflicts?"
+                );
             }
         }
 
@@ -330,7 +335,8 @@ public class SigScanner : IDisposable, ISigScanner
     {
         var (needle, mask, badShift) = ParseSignature(signature);
         var mBase = this.TextSectionBase;
-        var mTo = this.TextSectionBase + this.TextSectionSize;
+        var mTo   = this.TextSectionBase + this.TextSectionSize;
+
         while (mBase < mTo)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -365,7 +371,7 @@ public class SigScanner : IDisposable, ISigScanner
 
         try
         {
-            File.WriteAllText(this.cacheFile.FullName, JsonConvert.SerializeObject(this.textCache));
+            File.WriteAllText(this.cacheFile.FullName, JsonSerializer.Serialize(this.textCache, InternalJSONOptions.Compact));
             Log.Information("Saved cache to {CachePath}", this.cacheFile);
         }
         catch (Exception e)
@@ -401,20 +407,22 @@ public class SigScanner : IDisposable, ISigScanner
             throw new ArgumentException("Signature without whitespaces must be divisible by two.", nameof(signature));
 
         var needleLength = signature.Length / 2;
-        var needle = new byte[needleLength];
-        var mask = new bool[needleLength];
+        var needle       = new byte[needleLength];
+        var mask         = new bool[needleLength];
+
         for (var i = 0; i < needleLength; i++)
         {
             var hexString = signature.Substring(i * 2, 2);
+
             if (hexString == "??" || hexString == "**")
             {
                 needle[i] = 0;
-                mask[i] = true;
+                mask[i]   = true;
                 continue;
             }
 
             needle[i] = byte.Parse(hexString, NumberStyles.AllowHexSpecifier);
-            mask[i] = false;
+            mask[i]   = false;
         }
 
         return (needle, mask, BuildBadCharTable(needle, mask));
@@ -424,14 +432,15 @@ public class SigScanner : IDisposable, ISigScanner
     private static unsafe int IndexOf(nint bufferPtr, int bufferLength, byte[] needle, bool[] mask, int[] badShift)
     {
         if (needle.Length > bufferLength) return -1;
-        var last = needle.Length - 1;
-        var offset = 0;
+        var last      = needle.Length - 1;
+        var offset    = 0;
         var maxoffset = bufferLength - needle.Length;
-        var buffer = (byte*)bufferPtr;
+        var buffer    = (byte*)bufferPtr;
 
         while (offset <= maxoffset)
         {
             int position;
+
             for (position = last; needle[position] == *(buffer + position + offset) || mask[position]; position--)
             {
                 if (position == 0)
@@ -448,18 +457,19 @@ public class SigScanner : IDisposable, ISigScanner
     private static int[] BuildBadCharTable(byte[] needle, bool[] mask)
     {
         int idx;
-        var last = needle.Length - 1;
+        var last     = needle.Length - 1;
         var badShift = new int[256];
+
         for (idx = last; idx > 0 && !mask[idx]; --idx)
         {
         }
 
-        var diff = last - idx;
+        var diff            = last - idx;
         if (diff == 0) diff = 1;
 
         for (idx = 0; idx <= 255; ++idx)
             badShift[idx] = diff;
-        for (idx = last - diff; idx < last; ++idx)
+        for (idx = last                  - diff; idx < last; ++idx)
             badShift[needle[idx]] = last - idx;
         return badShift;
     }
@@ -469,27 +479,27 @@ public class SigScanner : IDisposable, ISigScanner
         var baseAddress = module.BaseAddress;
 
         var dosHeader = (IMAGE_DOS_HEADER*)baseAddress;
-        var ntHeader = (IMAGE_NT_HEADERS64*)(baseAddress + dosHeader->e_lfanew);
+        var ntHeader  = (IMAGE_NT_HEADERS64*)(baseAddress + dosHeader->e_lfanew);
 
         var numSections = ntHeader->FileHeader.NumberOfSections;
-        var section = (IMAGE_SECTION_HEADER*)((byte*)ntHeader + sizeof(IMAGE_NT_HEADERS64));
+        var section     = (IMAGE_SECTION_HEADER*)((byte*)ntHeader + sizeof(IMAGE_NT_HEADERS64));
 
         for (var i = 0; i < numSections; i++)
         {
             var sectionName = Unsafe.As<byte, ulong>(ref section->Name.e0);
-            var offset = section->VirtualAddress;
-            var size = (int)section->Misc.VirtualSize;
+            var offset      = section->VirtualAddress;
+            var size        = (int)section->Misc.VirtualSize;
 
             switch (sectionName)
             {
                 case 0x747865742E: // .text
                     this.TextSectionOffset = offset;
-                    this.TextSectionSize = size;
+                    this.TextSectionSize   = size;
 
                     if (this.IsCopy)
                     {
-                        using var stream = new FileStream(module.FileName, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        var destination = new Span<byte>((void*)(this.moduleCopyPtr + (nint)this.TextSectionOffset), this.TextSectionSize);
+                        using var stream      = new FileStream(module.FileName, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        var       destination = new Span<byte>((void*)(this.moduleCopyPtr + (nint)this.TextSectionOffset), this.TextSectionSize);
                         stream.Position = (int)section->PointerToRawData;
                         stream.ReadExactly(destination);
                     }
@@ -498,12 +508,12 @@ public class SigScanner : IDisposable, ISigScanner
 
                 case 0x617461642E: // .data
                     this.DataSectionOffset = offset;
-                    this.DataSectionSize = size;
+                    this.DataSectionSize   = size;
                     break;
 
                 case 0x61746164722E: // .rdata
                     this.RDataSectionOffset = offset;
-                    this.RDataSectionSize = size;
+                    this.RDataSectionSize   = size;
                     break;
             }
 
@@ -515,11 +525,13 @@ public class SigScanner : IDisposable, ISigScanner
     {
         // .text
         this.moduleCopyPtr = Marshal.AllocHGlobal(this.Module.ModuleMemorySize);
-        Buffer.MemoryCopy(
+        Buffer.MemoryCopy
+        (
             this.Module.BaseAddress.ToPointer(),
             this.moduleCopyPtr.ToPointer(),
             this.Module.ModuleMemorySize,
-            this.Module.ModuleMemorySize);
+            this.Module.ModuleMemorySize
+        );
 
         this.moduleCopyOffset = this.moduleCopyPtr - this.Module.BaseAddress;
     }
@@ -535,8 +547,12 @@ public class SigScanner : IDisposable, ISigScanner
         try
         {
             this.textCache =
-                JsonConvert.DeserializeObject<ConcurrentDictionary<string, long>>(
-                    File.ReadAllText(this.cacheFile.FullName)) ?? new ConcurrentDictionary<string, long>();
+                JsonSerializer.Deserialize<ConcurrentDictionary<string, long>>
+                (
+                    File.ReadAllText(this.cacheFile.FullName),
+                    InternalJSONOptions.Compact
+                ) ??
+                new ConcurrentDictionary<string, long>();
         }
         catch (Exception ex)
         {
@@ -547,13 +563,13 @@ public class SigScanner : IDisposable, ISigScanner
 
     private unsafe class UnsafeCodeReader : CodeReader
     {
-        private readonly int length;
+        private readonly int   length;
         private readonly byte* address;
-        private int pos;
+        private          int   pos;
 
         public UnsafeCodeReader(byte* address, int length)
         {
-            this.length = length;
+            this.length  = length;
             this.address = address;
         }
 

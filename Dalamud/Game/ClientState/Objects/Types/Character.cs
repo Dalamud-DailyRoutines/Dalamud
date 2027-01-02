@@ -3,7 +3,6 @@ using Dalamud.Excel.Sheets;
 using Dalamud.Game.ClientState.Customize;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Utility;
-
 using Lumina.Excel;
 
 namespace Dalamud.Game.ClientState.Objects.Types;
@@ -88,6 +87,12 @@ public interface ICharacter : IGameObject
     /// Gets the name ID of the character.
     /// </summary>
     uint NameId { get; }
+
+    /// <summary>
+    /// Gets the ContentId of the character.
+    /// A ContentId is a unique number assigned to a character that will persist through namechanges and server transfers.
+    /// </summary>
+    ulong ContentId { get; }
 
     /// <summary>
     /// Gets the current online status of the character.
@@ -178,20 +183,39 @@ internal unsafe class Character : GameObject, ICharacter
     public uint NameId => this.Struct->NameId;
 
     /// <inheritdoc/>
+    public ulong ContentId => this.Struct->ContentId;
+
+    /// <inheritdoc/>
     public RowRef<OnlineStatus> OnlineStatus => LuminaUtils.CreateRef<OnlineStatus>(this.Struct->CharacterData.OnlineStatus);
 
     /// <summary>
     /// Gets the status flags.
     /// </summary>
     public StatusFlags StatusFlags =>
-        (this.Struct->IsHostile ? StatusFlags.Hostile : StatusFlags.None) |
-        (this.Struct->InCombat ? StatusFlags.InCombat : StatusFlags.None) |
-        (this.Struct->IsWeaponDrawn ? StatusFlags.WeaponOut : StatusFlags.None) |
-        (this.Struct->LifeSkillContainer.IsOffhandDrawn ? StatusFlags.OffhandOut : StatusFlags.None) |
-        (this.Struct->IsPartyMember ? StatusFlags.PartyMember : StatusFlags.None) |
-        (this.Struct->IsAllianceMember ? StatusFlags.AllianceMember : StatusFlags.None) |
-        (this.Struct->IsFriend ? StatusFlags.Friend : StatusFlags.None) |
-        (this.Struct->IsCasting ? StatusFlags.IsCasting : StatusFlags.None);
+        (this.Struct->IsHostile ?
+             StatusFlags.Hostile :
+             StatusFlags.None) |
+        (this.Struct->InCombat ?
+             StatusFlags.InCombat :
+             StatusFlags.None) |
+        (this.Struct->IsWeaponDrawn ?
+             StatusFlags.WeaponOut :
+             StatusFlags.None) |
+        (this.Struct->LifeSkillContainer.IsOffhandDrawn ?
+             StatusFlags.OffhandOut :
+             StatusFlags.None) |
+        (this.Struct->IsPartyMember ?
+             StatusFlags.PartyMember :
+             StatusFlags.None) |
+        (this.Struct->IsAllianceMember ?
+             StatusFlags.AllianceMember :
+             StatusFlags.None) |
+        (this.Struct->IsFriend ?
+             StatusFlags.Friend :
+             StatusFlags.None) |
+        (this.Struct->IsCasting ?
+             StatusFlags.IsCasting :
+             StatusFlags.None);
 
     /// <inheritdoc />
     public RowRef<Mount>? CurrentMount
@@ -201,7 +225,9 @@ internal unsafe class Character : GameObject, ICharacter
             if (this.Struct->IsNotMounted()) return null; // just for safety.
 
             var mountId = this.Struct->Mount.MountId;
-            return mountId == 0 ? null : LuminaUtils.CreateRef<Mount>(mountId);
+            return mountId == 0 ?
+                       null :
+                       LuminaUtils.CreateRef<Mount>(mountId);
         }
     }
 
@@ -215,7 +241,9 @@ internal unsafe class Character : GameObject, ICharacter
 
             // this is only present if a minion is summoned but hidden (e.g. the player's on a mount).
             var hiddenCompanionId = this.Struct->CompanionData.CompanionId;
-            return hiddenCompanionId == 0 ? null : LuminaUtils.CreateRef<Companion>(hiddenCompanionId);
+            return hiddenCompanionId == 0 ?
+                       null :
+                       LuminaUtils.CreateRef<Companion>(hiddenCompanionId);
         }
     }
 

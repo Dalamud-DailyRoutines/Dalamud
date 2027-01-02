@@ -14,7 +14,8 @@ using Lumina;
 using Lumina.Data;
 using Lumina.Data.Structs.Excel;
 using Lumina.Excel;
-using Newtonsoft.Json;
+using System.Text.Json;
+using Dalamud.Utility.JSON;
 
 namespace Dalamud.Data;
 
@@ -58,7 +59,7 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
                     CacheFileResources           = true,
                     PanicOnSheetChecksumMismatch = false,
                     RsvResolver                  = this.rsvResolver.TryResolve,
-                    DefaultExcelLanguage         = this.Language.ToLumina()
+                    DefaultExcelLanguage         = this.Language.ToLumina(),
                 };
 
                 try
@@ -69,7 +70,7 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
                         luminaOptions
                     )
                     {
-                        StreamPool = new()
+                        StreamPool = new(),
                     };
                 }
                 catch (Exception ex)
@@ -92,9 +93,10 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
                     try
                     {
                         var tsInfo =
-                            JsonConvert.DeserializeObject<LauncherTroubleshootingInfo>
+                            JsonSerializer.Deserialize<LauncherTroubleshootingInfo>
                             (
-                                dalamud.StartInfo.TroubleshootingPackData
+                                dalamud.StartInfo.TroubleshootingPackData,
+                                InternalJSONOptions.Compact
                             );
 
                         // Don't fail for IndexIntegrityResult.Exception, since the check during launch has a very small timeout
@@ -256,7 +258,7 @@ internal sealed class DataManager : IInternalDisposableService, IDataManager
             NoGame,
             ReferenceNotFound,
             ReferenceFetchFailure,
-            Success
+            Success,
         }
 
         public IndexIntegrityResult? IndexIntegrity { get; set; }

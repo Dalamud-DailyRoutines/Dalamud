@@ -1,12 +1,10 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using CheapLoc;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
-using Dalamud.Game.ClientState.GamePad;
-using Dalamud.Interface.Colors;
-using Dalamud.Interface.Internal.Windows.Settings.Tabs;
-using Dalamud.Interface.ManagedFontAtlas.Internals;
+using Dalamud.Interface.Internal.DesignSystem;
+using Dalamud.Interface.Internal.Windows.Settings.Pages;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
@@ -14,61 +12,98 @@ using Dalamud.Interface.Windowing;
 namespace Dalamud.Interface.Internal.Windows.Settings;
 
 /// <summary>
-/// The window that allows for general configuration of Dalamud itself.
+/// Dalamud 主设置窗口，采用与插件安装器一致的视觉风格与即时生效模式。
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
-    private readonly SettingsTab[] tabs;
-    private          string        searchInput = string.Empty;
-    private          bool          isSearchInputPrefilled;
+    private readonly DalamudConfiguration      configuration;
+    private readonly GameInterfaceSettingsPage gameInterfacePage;
+    private readonly SettingsPageBase[]        pages;
+    private readonly SettingsSidebarView       sidebarView;
+    private readonly UITransition              pageFade = new(0.16f, 1f);
 
-    private SettingsTab? setActiveTab;
+    private SettingsPageKind activeKind  = SettingsPageKind.General;
+    private SettingsPageKind shownKind   = SettingsPageKind.General;
+    private string           searchInput = string.Empty;
+    private bool             isSearchInputPrefilled;
+    private bool             wasShowingSearch;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SettingsWindow"/> class.
     /// </summary>
-    public SettingsWindow()
-        : base(Title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar)
+    /// <param name="configuration">Dalamud 配置实例。</param>
+    /// <param name="imageCache">插件图标缓存。</param>
+    public SettingsWindow(DalamudConfiguration configuration, PluginImageCache imageCache)
+        : base("Dalamud 设置###XlSettings2", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
-        this.Size = new Vector2(740, 550);
+        this.configuration = configuration;
+
+        this.Size = new Vector2(820f, 620f);
         this.SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(752,  610),
-            MaximumSize = new Vector2(1780, 940)
+            MinimumSize = new Vector2(460f,  420f),
+            MaximumSize = new Vector2(1780f, 1080f)
         };
-
         this.SizeCondition = ImGuiCond.FirstUseEver;
 
-        this.tabs =
+        this.gameInterfacePage = new GameInterfaceSettingsPage(configuration);
+
+        this.pages =
         [
-            new SettingsTabGeneral(),
-            new SettingsTabLook(),
-            new SettingsTabPlugin(), // REGION TODO: 国服修改
-            new SettingsTabAudio(),
-            new SettingsTabDtr(),
-            new SettingsTabTooltips(),
-            new SettingsTabExperimental()
+            new GeneralSettingsPage(configuration),
+            new AppearanceSettingsPage(configuration),
+            new WindowInteractionSettingsPage(configuration),
+            this.gameInterfacePage,
+            new AudioSettingsPage(configuration, imageCache),
+            new AdvancedSettingsPage(configuration)
         ];
+
+        this.sidebarView = new SettingsSidebarView(configuration, this.pages, this.Navigate);
     }
 
-    private static string Title => Loc.Localize("DalamudSettingsHeader", "Dalamud Settings") + "###XlSettings2";
-
-    private SettingsTab? CurrentlyOpenTab => this.tabs.FirstOrDefault(tab => tab.IsOpen);
+    private SettingsPageBase ActivePage => this.GetPage(this.activeKind);
 
     /// <summary>
-    /// Open the settings window to the tab specified by <paramref name="kind"/>.
+    /// 打开设置窗口并切换到指定分类。
     /// </summary>
-    /// <param name="kind">The tab of the settings window to open.</param>
+    /// <param name="kind">目标设置分类。</param>
     public void OpenTo(SettingsOpenKind kind)
     {
-        this.IsOpen       = true;
-        this.setActiveTab = this.tabs.Single(tab => tab.Kind == kind);
+        var target = kind switch
+        {
+            SettingsOpenKind.General       => SettingsPageKind.General,
+            SettingsOpenKind.LookAndFeel   => SettingsPageKind.Appearance,
+            SettingsOpenKind.Audio         => SettingsPageKind.Audio,
+            SettingsOpenKind.ServerInfoBar => SettingsPageKind.GameInterface,
+            SettingsOpenKind.Tooltips      => SettingsPageKind.GameInterface,
+            SettingsOpenKind.Experimental  => SettingsPageKind.Advanced,
+            _                              => SettingsPageKind.General
+        };
+
+        switch (kind)
+        {
+            case SettingsOpenKind.ServerInfoBar:
+                this.gameInterfacePage.OpenTab(GameInterfaceSettingsPage.SubTab.DTR);
+                break;
+
+            case SettingsOpenKind.Tooltips:
+                this.gameInterfacePage.OpenTab(GameInterfaceSettingsPage.SubTab.Tooltips);
+                break;
+        }
+
+        var wasOpen = this.IsOpen;
+        this.IsOpen = true;
+
+        if (wasOpen)
+            this.Navigate(target);
+        else
+            this.activeKind = this.shownKind = target;
     }
 
     /// <summary>
-    /// Sets the current search text and marks it as prefilled.
+    /// 设置当前搜索文本并标记为预填状态。
     /// </summary>
-    /// <param name="text">The search term.</param>
+    /// <param name="text">搜索关键词。</param>
     public void SetSearchText(string text)
     {
         if (string.IsNullOrEmpty(text))
@@ -86,59 +121,21 @@ internal sealed class SettingsWindow : Window
     /// <inheritdoc/>
     public override void OnOpen()
     {
-        var localization = Service<Localization>.Get();
-
-        foreach (var settingsTab in this.tabs)
-        {
-            settingsTab.Load();
-        }
+        UIText.ClearCache();
 
         if (!this.isSearchInputPrefilled)
-        {
             this.searchInput = string.Empty;
-        }
 
-        localization.LocalizationChanged += this.OnLocalizationChanged;
-
+        this.shownKind = this.activeKind;
+        this.ActivePage.OnOpen();
         base.OnOpen();
     }
 
     /// <inheritdoc/>
     public override void OnClose()
     {
-        var configuration    = Service<DalamudConfiguration>.Get();
-        var interfaceManager = Service<InterfaceManager>.Get();
-        var fontAtlasFactory = Service<FontAtlasFactory>.Get();
-        var localization     = Service<Localization>.Get();
-
-        var scaleChanged = !Equals(ImGui.GetIO().FontGlobalScale,    configuration.GlobalUiScale);
-        var rebuildFont  = !Equals(fontAtlasFactory.DefaultFontSpec, configuration.DefaultFontSpec);
-        rebuildFont |= scaleChanged;
-
-        ImGui.GetIO().FontGlobalScale = configuration.GlobalUiScale;
-
-        if (scaleChanged)
-        {
-            interfaceManager.InvokeGlobalScaleChanged();
-        }
-
-        fontAtlasFactory.DefaultFontSpecOverride = null;
-
-        if (rebuildFont)
-        {
-            interfaceManager.RebuildFonts();
-            interfaceManager.InvokeFontChanged();
-        }
-
-        foreach (var settingsTab in this.tabs)
-        {
-            if (settingsTab.IsOpen)
-            {
-                settingsTab.OnClose();
-            }
-
-            settingsTab.IsOpen = false;
-        }
+        this.ActivePage.OnClose();
+        this.configuration.QueueSave();
 
         if (this.isSearchInputPrefilled)
         {
@@ -146,188 +143,258 @@ internal sealed class SettingsWindow : Window
             this.searchInput            = string.Empty;
         }
 
-        localization.LocalizationChanged -= this.OnLocalizationChanged;
+        base.OnClose();
     }
 
     /// <inheritdoc/>
     public override void Draw()
     {
-        using (ImRaii.Disabled(this.tabs.Any(x => x.Entries.Any(y => !y.IsValid))))
+        UITheme.Refresh(this.configuration.SettingsCompact);
+
+        using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, UITheme.Popup);
+
+        var scale      = UITheme.Scale;
+        var style      = ImGui.GetStyle();
+        var drawList   = ImGui.GetWindowDrawList();
+        var windowPos  = ImGui.GetWindowPos();
+        var windowSize = ImGui.GetWindowSize();
+        var border     = style.WindowBorderSize;
+
+        var min = new Vector2(windowPos.X + border, ImGui.GetCursorScreenPos().Y - style.WindowPadding.Y);
+        var max = windowPos + windowSize - new Vector2(border);
+
+        var logicalWidth         = (max.X - min.X) / scale;
+        var expandedSidebarWidth = this.sidebarView.MeasureExpandedWidth();
+        var sidebarHasRoom       = logicalWidth - (expandedSidebarWidth / scale) >= MIN_CONTENT_WIDTH;
+        var settledSidebarWidth  = this.sidebarView.GetSettledWidth(sidebarHasRoom);
+        var visibleSidebarWidth  = this.sidebarView.UpdateVisibleWidth(sidebarHasRoom);
+
+        var contentLeft  = min.X + visibleSidebarWidth;
+        var contentWidth = max.X - min.X - settledSidebarWidth;
+
+        drawList.PushClipRect(min, max, false);
+        drawList.AddRectFilled
+        (
+            min,
+            max with
+            {
+                X = contentLeft
+            },
+            UITheme.U32(UITheme.Sunken),
+            style.WindowRounding,
+            ImDrawFlags.RoundCornersBottomLeft
+        );
+        drawList.PopClipRect();
+
+        const ImGuiWindowFlags PANE_FLAGS = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground;
+        var                    inset      = 6f * scale;
+        using var              background = ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero);
+
+        var sidebarLayoutWidth = this.sidebarView.IsCollapsed ?
+                                     visibleSidebarWidth :
+                                     expandedSidebarWidth;
+        ImGui.SetCursorScreenPos(min + new Vector2(inset, inset + scale));
+        ImGui.PushClipRect
+        (
+            min,
+            max with
+            {
+                X = contentLeft
+            },
+            true
+        );
+
+        using (var sidebar = ImRaii.Child
+               (
+                   "##XlSettingsNav"u8,
+                   new Vector2(MathF.Max(1f, sidebarLayoutWidth - (inset * 2f)), MathF.Max(1f, max.Y - min.Y - (inset * 2f))),
+                   false,
+                   PANE_FLAGS
+               ))
         {
-            using (ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, 100f))
+            if (sidebar)
             {
-                using var font = ImRaii.PushFont(InterfaceManager.IconFont);
-
-                if (ImGui.Button(FontAwesomeIcon.Save.ToIconString(), new Vector2(-1, ImGui.GetTextLineHeightWithSpacing() * 1.5f)))
-                {
-                    this.Save();
-
-                    if (!ImGui.IsKeyDown(ImGuiKey.ModShift))
-                        this.IsOpen = false;
-                }
-            }
-
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetTooltip
+                this.sidebarView.Draw
                 (
-                    !ImGui.IsKeyDown(ImGuiKey.ModShift) ?
-                        Loc.Localize("DalamudSettingsSaveAndExit", "Save changes and close") :
-                        Loc.Localize("DalamudSettingsSave",        "Save changes")
+                    new SettingsSidebarView.SidebarContext
+                    (
+                        this.activeKind,
+                        sidebarHasRoom,
+                        min,
+                        max - min
+                    )
                 );
             }
         }
 
-        ImGui.Spacing();
+        ImGui.PopClipRect();
 
-        ImGui.SetNextItemWidth(-1);
-        using (ImRaii.Disabled(this.CurrentlyOpenTab is SettingsTabAbout))
-            ImGui.InputTextWithHint("###searchInput"u8, "搜索设置项...", ref this.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
+        var isSearching = !string.IsNullOrWhiteSpace(this.searchInput);
+        if (this.shownKind != this.activeKind || this.wasShowingSearch != isSearching)
+            this.pageFade.Start(0f, 1f);
+        this.shownKind        = this.activeKind;
+        this.wasShowingSearch = isSearching;
 
-        ImGui.Spacing();
+        var gutter   = 12f * scale;
+        var pageMin  = new Vector2(contentLeft + gutter,                        min.Y + gutter);
+        var pageSize = new Vector2(MathF.Max(1f, contentWidth - (gutter * 2f)), MathF.Max(1f, max.Y - (4f * scale) - pageMin.Y));
 
-        using (var tabBar = ImRaii.TabBar("###settingsTabs"u8))
-        {
-            if (tabBar)
+        ImGui.SetCursorScreenPos(pageMin);
+        ImGui.PushClipRect
+        (
+            min with
             {
-                if (string.IsNullOrEmpty(this.searchInput))
-                    this.DrawTabs();
-                else
-                    this.DrawSearchResults();
-            }
+                X = contentLeft
+            },
+            max,
+            true
+        );
+
+        using (UIWidgets.PushAlpha(this.pageFade.Advance()))
+        using (var page = ImRaii.Child("##XlSettingsContent"u8, pageSize, false, PANE_FLAGS))
+        {
+            if (page)
+                this.DrawContent(isSearching);
         }
+
+        ImGui.PopClipRect();
+
+        foreach (var p in this.pages)
+            p.DrawModals();
     }
 
-    private void DrawTabs()
+    private SettingsPageBase GetPage(SettingsPageKind kind) =>
+        this.pages.FirstOrDefault(p => p.Kind == kind) ?? this.pages[0];
+
+    private void Navigate(SettingsPageKind target)
     {
-        foreach (var settingsTab in this.tabs)
+        if (this.activeKind == target)
         {
-            var flags = ImGuiTabItemFlags.NoCloseWithMiddleMouseButton;
-
-            if (this.setActiveTab == settingsTab)
-            {
-                flags             |= ImGuiTabItemFlags.SetSelected;
-                this.setActiveTab =  null;
-            }
-
-            using var tab = ImRaii.TabItem(settingsTab.Title, flags);
-
-            if (tab)
-            {
-                if (!settingsTab.IsOpen)
-                {
-                    settingsTab.IsOpen = true;
-                    settingsTab.OnOpen();
-                }
-
-                // Don't add padding for the About tab (credits)
-                {
-                    using var padding = ImRaii.PushStyle
-                    (
-                        ImGuiStyleVar.WindowPadding,
-                        new Vector2(2, 2),
-                        settingsTab is not SettingsTabAbout
-                    );
-                    using var borderColor = ImRaii.PushColor
-                    (
-                        ImGuiCol.Border,
-                        ImGui.GetColorU32(ImGuiCol.ChildBg)
-                    );
-                    using var tabChild = ImRaii.Child
-                    (
-                        $"###settings_scrolling_{settingsTab.Title}",
-                        new Vector2(-1, -1),
-                        true
-                    );
-                    if (tabChild)
-                        settingsTab.Draw();
-                }
-
-                settingsTab.PostDraw();
-            }
-            else if (settingsTab.IsOpen)
-            {
-                settingsTab.IsOpen = false;
-                settingsTab.OnClose();
-            }
+            this.searchInput = string.Empty;
+            return;
         }
+
+        this.ActivePage.OnClose();
+        this.activeKind  = target;
+        this.searchInput = string.Empty;
+        this.ActivePage.OnOpen();
+    }
+
+    private void DrawContent(bool isSearching)
+    {
+        var activePage = this.ActivePage;
+        var start      = ImGui.GetCursorScreenPos();
+        var availW     = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var titleRight = start.X + availW;
+
+        if (!isSearching)
+            titleRight = activePage.DrawHeaderActions(start, titleRight);
+
+        ImGui.SetCursorScreenPos(start);
+        UIWidgets.PageTitle
+        (
+            isSearching ?
+                "搜索结果" :
+                activePage.Title,
+            null,
+            MathF.Max(1f, titleRight - start.X)
+        );
+        ImGuiHelpers.ScaledDummy(6f);
+
+        UIWidgets.SearchBox("##settings_search", "搜索设置项…", ref this.searchInput, availW);
+        ImGuiHelpers.ScaledDummy(8f);
+
+        using var scroll = ImRaii.Child("##XlSettingsScroll"u8, new Vector2(-1f, -1f), false);
+        if (!scroll)
+            return;
+
+        if (isSearching)
+            this.DrawSearchResults();
+        else
+            activePage.Draw();
     }
 
     private void DrawSearchResults()
     {
-        using var tab = ImRaii.TabItem("搜索结果");
-        if (!tab) return;
-
         var any = false;
 
-        foreach (var settingsTab in this.tabs)
+        foreach (var page in this.pages)
         {
-            var eligible = settingsTab.Entries.Where(x => x.MatchesSearch(this.searchInput)).ToList();
-
-            if (eligible.Count == 0)
+            var matches = page.SearchEntries.Where(e => e.Matches(this.searchInput)).ToList();
+            if (matches.Count == 0)
                 continue;
 
-            any = true;
-
-            ImGui.TextColored(ImGuiColors.DalamudGrey, settingsTab.Title);
-            ImGui.Dummy(new Vector2(5));
-
-            foreach (var settingsTabEntry in eligible)
+            if (any)
             {
-                settingsTabEntry.Draw();
-                ImGuiHelpers.ScaledDummy(3);
+                ImGuiHelpers.ScaledDummy(10f);
+                UIWidgets.Divider();
+                ImGuiHelpers.ScaledDummy(10f);
             }
 
-            ImGui.Separator();
+            any = true;
+            var onNavigate = matches.Select(e => e.OnNavigate).FirstOrDefault(callback => callback != null);
+            this.DrawSearchGroupHeader(page, onNavigate);
 
-            ImGui.Dummy(new Vector2(10));
+            var renderedGroups = new HashSet<string>(StringComparer.Ordinal);
+
+            for (var i = 0; i < matches.Count; i++)
+            {
+                var entry = matches[i];
+                if (entry.GroupKey != null && !renderedGroups.Add(entry.GroupKey))
+                    continue;
+
+                using var id = ImRaii.PushId($"sr_{page.Kind}_{i}");
+                entry.DrawAction();
+                ImGuiHelpers.ScaledDummy(2f);
+            }
         }
 
-        if (!any)
-            ImGui.TextColored(ImGuiColors.DalamudGrey, "无搜索结果...");
+        if (any)
+            return;
+
+        if (UIWidgets.EmptyState(FontAwesomeIcon.Search, "未找到匹配的设置项", "请尝试更换关键词。", "清空搜索"))
+            this.searchInput = string.Empty;
     }
 
-    private void Save()
+    private void DrawSearchGroupHeader(SettingsPageBase page, Action? onNavigate)
     {
-        var configuration = Service<DalamudConfiguration>.Get();
+        const string JUMP_LABEL = "前往页面";
 
-        foreach (var settingsTab in this.tabs)
+        var start  = ImGui.GetCursorScreenPos();
+        var availW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var btnW   = UIWidgets.GetButtonWidth(JUMP_LABEL);
+
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                Y = start.Y + ((UITheme.ControlHeight - ImGui.GetTextLineHeight()) * 0.5f)
+            }
+        );
+        ImGui.TextColored(UITheme.AccentText, page.Title);
+
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                X = start.X + availW - btnW
+            }
+        );
+
+        if (UIWidgets.Button($"##jump_{page.Kind}", JUMP_LABEL, ButtonKind.Ghost))
         {
-            settingsTab.Save();
+            this.Navigate(page.Kind);
+            onNavigate?.Invoke();
         }
 
-        // Apply docking flag
-        if (!configuration.IsDocking)
-        {
-            ImGui.GetIO().ConfigFlags &= ~ImGuiConfigFlags.DockingEnable;
-        }
-        else
-        {
-            ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
-        }
-
-        // NOTE (Chiv) Toggle gamepad navigation via setting
-        if (!configuration.IsGamepadNavigationEnabled)
-        {
-            ImGui.GetIO().BackendFlags &= ~ImGuiBackendFlags.HasGamepad;
-            ImGui.GetIO().ConfigFlags  &= ~ImGuiConfigFlags.NavEnableSetMousePos;
-
-            Service<GamepadState>.Get().EnableGamepadNav = false;
-        }
-        else
-        {
-            ImGui.GetIO().BackendFlags |= ImGuiBackendFlags.HasGamepad;
-            ImGui.GetIO().ConfigFlags  |= ImGuiConfigFlags.NavEnableSetMousePos;
-        }
-
-        configuration.QueueSave();
-
-        Service<InterfaceManager>.Get().RebuildFonts();
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(availW, UITheme.ControlHeight));
+        ImGuiHelpers.ScaledDummy(2f);
     }
 
-    private void OnLocalizationChanged(string langCode)
-    {
-        this.WindowName   = Title;
-        this.setActiveTab = this.CurrentlyOpenTab;
-    }
+    #region 常量
+
+    private const float MIN_CONTENT_WIDTH = 340f;
+
+    #endregion
 }

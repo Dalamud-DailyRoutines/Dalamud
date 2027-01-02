@@ -15,12 +15,12 @@ internal class DalamudChangelog
     /// <summary>
     /// Gets the relevant version number.
     /// </summary>
-    public string Version { get; init; }
+    public string Version { get; init; } = string.Empty;
 
     /// <summary>
     /// Gets the list of changes.
     /// </summary>
-    public List<DalamudChangelogChange> Changes { get; init; }
+    public List<DalamudChangelogChange> Changes { get; init; } = [];
 
     /// <summary>
     /// Class representing the relevant changes.
@@ -30,17 +30,17 @@ internal class DalamudChangelog
         /// <summary>
         /// Gets the commit message.
         /// </summary>
-        public string Message { get; init; }
+        public string Message { get; init; } = string.Empty;
 
         /// <summary>
         /// Gets the commit author.
         /// </summary>
-        public string Author { get; init; }
+        public string Author { get; init; } = string.Empty;
 
         /// <summary>
         /// Gets the commit reference SHA.
         /// </summary>
-        public string Sha { get; init; }
+        public string Sha { get; init; } = string.Empty;
 
         /// <summary>
         /// Gets the commit datetime.

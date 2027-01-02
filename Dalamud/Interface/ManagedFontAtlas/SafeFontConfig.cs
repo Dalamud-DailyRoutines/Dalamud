@@ -1,7 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
-
 using Dalamud.Bindings.ImGui;
 
 namespace Dalamud.Interface.ManagedFontAtlas;
@@ -21,14 +20,14 @@ public struct SafeFontConfig
     /// </summary>
     public unsafe SafeFontConfig()
     {
-        this.Raw.Handle = ImGui.ImFontConfig();
-        this.OversampleH = 1;
-        this.OversampleV = 1;
-        this.PixelSnapH = true;
-        this.GlyphMaxAdvanceX = float.MaxValue;
-        this.RasterizerMultiply = 1f;
-        this.RasterizerGamma = 1.7f;
-        this.EllipsisChar = unchecked((char)-1);
+        this.Raw.Handle               = ImGui.ImFontConfig();
+        this.OversampleH              = 1;
+        this.OversampleV              = 1;
+        this.PixelSnapH               = true;
+        this.GlyphMaxAdvanceX         = float.MaxValue;
+        this.RasterizerMultiply       = 1f;
+        this.RasterizerGamma          = 1.7f;
+        this.EllipsisChar             = unchecked((char)-1);
         this.Raw.FontDataOwnedByAtlas = true;
     }
 
@@ -42,7 +41,7 @@ public struct SafeFontConfig
     {
         if (config.Handle is not null)
         {
-            this.Raw = config.Handle;
+            this.Raw             = config.Handle;
             this.Raw.GlyphRanges = null;
         }
     }
@@ -59,9 +58,9 @@ public struct SafeFontConfig
     /// The index corresponds to the font face order in the TTC:
     /// <list type="bullet">
     ///   <item><description>0 = Japanese</description></item>
-    ///   <item><description>1 = Traditional Chinese</description></item>
+    ///   <item><description>1 = Korean</description></item>
     ///   <item><description>2 = Simplified Chinese</description></item>
-    ///   <item><description>3 = Korean</description></item>
+    ///   <item><description>3 = Traditional Chinese</description></item>
     /// </list>
     /// 
     /// This value is ignored for all other <see cref="DalamudAsset"/> entries.
@@ -138,9 +137,11 @@ public struct SafeFontConfig
     public Vector2 GlyphExtraSpacing
     {
         get => this.Raw.GlyphExtraSpacing;
-        set => this.Raw.GlyphExtraSpacing = new(
+        set => this.Raw.GlyphExtraSpacing = new
+               (
                    EnsureRange(value.X, float.MinValue, float.MaxValue),
-                   EnsureRange(value.Y, float.MinValue, float.MaxValue));
+                   EnsureRange(value.Y, float.MinValue, float.MaxValue)
+               );
     }
 
     /// <summary>
@@ -150,9 +151,11 @@ public struct SafeFontConfig
     public Vector2 GlyphOffset
     {
         get => this.Raw.GlyphOffset;
-        set => this.Raw.GlyphOffset = new(
+        set => this.Raw.GlyphOffset = new
+               (
                    EnsureRange(value.X, float.MinValue, float.MaxValue),
-                   EnsureRange(value.Y, float.MinValue, float.MaxValue));
+                   EnsureRange(value.Y, float.MinValue, float.MaxValue)
+               );
     }
 
     /// <summary>
@@ -172,12 +175,14 @@ public struct SafeFontConfig
     {
         get => this.Raw.GlyphMinAdvanceX;
         set => this.Raw.GlyphMinAdvanceX =
-                   float.IsFinite(value)
-                       ? value
-                       : throw new ArgumentOutOfRangeException(
-                             nameof(value),
-                             value,
-                             $"{nameof(this.GlyphMinAdvanceX)} must be a finite number.");
+                   float.IsFinite(value) ?
+                       value :
+                       throw new ArgumentOutOfRangeException
+                       (
+                           nameof(value),
+                           value,
+                           $"{nameof(this.GlyphMinAdvanceX)} must be a finite number."
+                       );
     }
 
     /// <summary>
@@ -187,12 +192,14 @@ public struct SafeFontConfig
     {
         get => this.Raw.GlyphMaxAdvanceX;
         set => this.Raw.GlyphMaxAdvanceX =
-                   float.IsFinite(value)
-                       ? value
-                       : throw new ArgumentOutOfRangeException(
-                             nameof(value),
-                             value,
-                             $"{nameof(this.GlyphMaxAdvanceX)} must be a finite number.");
+                   float.IsFinite(value) ?
+                       value :
+                       throw new ArgumentOutOfRangeException
+                       (
+                           nameof(value),
+                           value,
+                           $"{nameof(this.GlyphMaxAdvanceX)} must be a finite number."
+                       );
     }
 
     /// <summary>
@@ -233,7 +240,7 @@ public struct SafeFontConfig
         {
             fixed (void* pName = this.Raw.Name)
             {
-                var span = new ReadOnlySpan<byte>(pName, 40);
+                var span      = new ReadOnlySpan<byte>(pName, 40);
                 var firstNull = span.IndexOf((byte)0);
                 if (firstNull != -1)
                     span = span[..firstNull];
@@ -256,11 +263,15 @@ public struct SafeFontConfig
     /// </summary>
     public unsafe ImFontPtr MergeFont
     {
-        get => this.Raw.DstFont.Handle != null ? this.Raw.DstFont : default;
+        get => this.Raw.DstFont.Handle != null ?
+                   this.Raw.DstFont :
+                   default;
         set
         {
             this.Raw.MergeMode = value.Handle != null;
-            this.Raw.DstFont = value.Handle == null ? ImFontPtr.Null : value.Handle;
+            this.Raw.DstFont = value.Handle == null ?
+                                   ImFontPtr.Null :
+                                   value.Handle;
         }
     }
 
@@ -298,16 +309,20 @@ public struct SafeFontConfig
         {
             if (ranges[0] == 0)
             {
-                throw new ArgumentException(
+                throw new ArgumentException
+                (
                     "Font ranges cannot start with 0.",
-                    nameof(this.GlyphRanges));
+                    nameof(this.GlyphRanges)
+                );
             }
 
             if (ranges[(ranges.Length - 1) & ~1] != 0)
             {
-                throw new ArgumentException(
+                throw new ArgumentException
+                (
                     "Font ranges must terminate with a zero at even indices.",
-                    nameof(this.GlyphRanges));
+                    nameof(this.GlyphRanges)
+                );
             }
         }
     }

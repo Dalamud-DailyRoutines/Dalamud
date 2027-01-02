@@ -18,7 +18,6 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.Gui;
 using Dalamud.Hooking;
-using Dalamud.Interface.Animation.EasingFunctions;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows;
@@ -55,8 +54,6 @@ namespace Dalamud.Interface.Internal;
 [ServiceManager.EarlyLoadedService]
 internal class DalamudInterface : IInternalDisposableService
 {
-    private const float CreditsDarkeningMaxAlpha = 0.8f;
-
     private static readonly ModuleLog Log                             = ModuleLog.Create<DalamudInterface>();
     private static readonly long      DevBarStatsRefreshIntervalTicks = Stopwatch.Frequency / 4;
     private static readonly string    DevBarBranchText                = $"分支：{Versioning.GetGitBranch() ?? "???"}";
@@ -80,9 +77,6 @@ internal class DalamudInterface : IInternalDisposableService
     private readonly TitleScreenMenuWindow titleScreenMenuWindow;
     private readonly ProfilerWindow        profilerWindow;
     private readonly HitchSettingsWindow   hitchSettingsWindow;
-
-    private readonly OutCubic creditsDarkeningAnimation = new(TimeSpan.FromSeconds(10));
-    private          bool     isCreditsDarkening;
 
     private bool       hasDrawError;
     private Exception? lastDrawError;
@@ -133,16 +127,43 @@ internal class DalamudInterface : IInternalDisposableService
 
         WindowSystem = new WindowSystem("DalamudCore");
 
-        colorDemoWindow     = new ColorDemoWindow { IsOpen          = false };
-        componentDemoWindow = new ComponentDemoWindow { IsOpen      = false };
-        dataWindow          = new DataWindow(WindowSystem) { IsOpen = false };
+        colorDemoWindow = new ColorDemoWindow
+        {
+            IsOpen = false
+        };
+        componentDemoWindow = new ComponentDemoWindow
+        {
+            IsOpen = false
+        };
+        dataWindow = new DataWindow(WindowSystem)
+        {
+            IsOpen = false
+        };
         gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
-        consoleWindow       = new ConsoleWindow(configuration) { IsOpen                           = configuration.LogOpenAtStartup };
-        pluginStatWindow    = new PluginStatWindow { IsOpen                                       = false };
-        pluginWindow        = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
-        settingsWindow      = new SettingsWindow { IsOpen                                         = false };
-        selfTestWindow      = new SelfTestWindow(selfTestRegistry) { IsOpen                       = false };
-        styleEditorWindow   = new StyleEditorWindow { IsOpen                                      = false };
+        consoleWindow = new ConsoleWindow(configuration)
+        {
+            IsOpen = configuration.LogOpenAtStartup
+        };
+        pluginStatWindow = new PluginStatWindow
+        {
+            IsOpen = false
+        };
+        pluginWindow = new PluginInstallerWindow(pluginImageCache, configuration)
+        {
+            IsOpen = false
+        };
+        settingsWindow = new SettingsWindow(configuration, pluginImageCache)
+        {
+            IsOpen = false
+        };
+        selfTestWindow = new SelfTestWindow(selfTestRegistry)
+        {
+            IsOpen = false
+        };
+        styleEditorWindow = new StyleEditorWindow(configuration)
+        {
+            IsOpen = false
+        };
         titleScreenMenuWindow = new TitleScreenMenuWindow
         (
             clientState,
@@ -159,8 +180,14 @@ internal class DalamudInterface : IInternalDisposableService
             IsOpen = false
         };
 
-        profilerWindow      = new ProfilerWindow { IsOpen      = false };
-        hitchSettingsWindow = new HitchSettingsWindow { IsOpen = false };
+        profilerWindow = new ProfilerWindow
+        {
+            IsOpen = false
+        };
+        hitchSettingsWindow = new HitchSettingsWindow
+        {
+            IsOpen = false
+        };
 
         WindowSystem.AddWindow(colorDemoWindow);
         WindowSystem.AddWindow(componentDemoWindow);
@@ -203,9 +230,6 @@ internal class DalamudInterface : IInternalDisposableService
                 );
             }
         );
-
-        creditsDarkeningAnimation.Point1 = Vector2.Zero;
-        creditsDarkeningAnimation.Point2 = new Vector2(CreditsDarkeningMaxAlpha);
 
         // This is temporary, until we know the repercussions of vtable hooking mode
         consoleManager.AddCommand
@@ -348,15 +372,6 @@ internal class DalamudInterface : IInternalDisposableService
     }
 
     /// <summary>
-    ///     Opens the <see cref="PluginInstallerWindow" /> on the repository manager page.
-    /// </summary>
-    internal void OpenPluginInstallerToRepositories()
-    {
-        pluginWindow.OpenToRepositories();
-        pluginWindow.BringToFront();
-    }
-
-    /// <summary>
     ///     Opens the <see cref="SettingsWindow" />.
     /// </summary>
     public void OpenSettings()
@@ -371,6 +386,13 @@ internal class DalamudInterface : IInternalDisposableService
     /// <param name="kind">The tab of the settings to open.</param>
     public void OpenSettingsTo(SettingsOpenKind kind)
     {
+        if (kind == SettingsOpenKind.Plugin)
+        {
+            pluginWindow.OpenToSettings();
+            pluginWindow.BringToFront();
+            return;
+        }
+
         settingsWindow.OpenTo(kind);
         settingsWindow.BringToFront();
     }
@@ -494,18 +516,6 @@ internal class DalamudInterface : IInternalDisposableService
     public void SetSettingsSearchText(string text) =>
         settingsWindow.SetSearchText(text);
 
-    /// <summary>
-    ///     Toggle the screen darkening effect used for the credits.
-    /// </summary>
-    /// <param name="status">Whether to turn the effect on.</param>
-    public void SetCreditsDarkeningAnimation(bool status)
-    {
-        isCreditsDarkening = status;
-
-        if (status)
-            creditsDarkeningAnimation.Restart();
-    }
-
     /// <inheritdoc cref="DataWindow.GetWidget{T}" />
     public T GetDataWindowWidget<T>() where T : IDataWindowWidget => dataWindow.GetWidget<T>();
 
@@ -558,9 +568,6 @@ internal class DalamudInterface : IInternalDisposableService
 
                 if (isImGuiTestWindowsInMonospace)
                     ImGui.PopFont();
-
-                if (isCreditsDarkening)
-                    DrawCreditsDarkeningAnimation();
             }
             catch (Exception ex)
             {
@@ -635,34 +642,6 @@ internal class DalamudInterface : IInternalDisposableService
             ]
         );
 
-        ImGui.End();
-    }
-
-    private void DrawCreditsDarkeningAnimation()
-    {
-        using var style1 = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding,   0f);
-        using var style2 = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
-        using var color  = ImRaii.PushColor(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 0));
-
-        ImGui.SetNextWindowPos(ImGuiHelpers.MainViewport.Pos);
-        ImGui.SetNextWindowSize(ImGuiHelpers.MainViewport.Size);
-        ImGuiHelpers.ForceNextWindowMainViewport();
-
-        creditsDarkeningAnimation.Update();
-        ImGui.SetNextWindowBgAlpha(Math.Min(creditsDarkeningAnimation.EasedPoint.X, CreditsDarkeningMaxAlpha));
-
-        ImGui.Begin
-        (
-            "###CreditsDarkenWindow"u8,
-            ImGuiWindowFlags.NoInputs              |
-            ImGuiWindowFlags.NoDocking             |
-            ImGuiWindowFlags.NoTitleBar            |
-            ImGuiWindowFlags.NoMove                |
-            ImGuiWindowFlags.NoResize              |
-            ImGuiWindowFlags.NoFocusOnAppearing    |
-            ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav
-        );
         ImGui.End();
     }
 

@@ -196,10 +196,10 @@ internal class LocalPlugin : IAsyncDisposable
     private bool IsAsyncPlugin => this.pluginType?.IsAssignableTo(typeof(IAsyncDalamudPlugin)) == true;
 
     /// <summary>
-    /// Gets a value indicating whether this plugin belongs to any custom collection.
+    /// Gets a value indicating whether this plugin belongs to any custom folder.
     /// </summary>
     public bool IsInAnyProfile =>
-        Service<ProfileManager>.Get().IsInAnyCustomProfile(this.EffectiveWorkingPluginId);
+        Service<ProfileManager>.Get().IsInAnyCustomFolder(this.EffectiveWorkingPluginId);
 
     /// <summary>
     /// 获取一个值，表示此插件是否被任何配置文件希望激活。

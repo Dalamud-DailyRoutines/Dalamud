@@ -124,10 +124,10 @@ public enum DalamudAsset
     TitleScreenMenuShade = 1013,
 
     /// <summary>
-    /// <see cref="DalamudAssetPurpose.Font"/>: Noto Sans CJK Medium.
+    /// <see cref="DalamudAssetPurpose.Font"/>: Noto Sans CJK Medium (redirected to Regular).
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font)]
-    [DalamudAssetPath("UIRes", "NotoSansCJK-Medium.ttc")]
+    [DalamudAssetPath("UIRes", "NotoSansCJK-Regular.ttc")]
     NotoSansCjkMedium = 2000,
 
     /// <summary>
@@ -156,5 +156,12 @@ public enum DalamudAsset
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.Font, required: false)]
     // [DalamudAssetOnlineSource("https://img.finalfantasyxiv.com/lds/pc/global/fonts/FFXIV_Lodestone_SSF.ttf")]
-    LodestoneGameSymbol = 2004
+    LodestoneGameSymbol = 2004,
+
+    /// <summary>
+    /// <see cref="DalamudAssetPurpose.Font"/>: HarmonyOS Sans SC Regular.
+    /// </summary>
+    [DalamudAsset(DalamudAssetPurpose.Font)]
+    [DalamudAssetPath("UIRes", "HarmonyOS_Sans_SC_Regular.ttf")]
+    HarmonyOSSansSCRegular = 2005
 }

@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Dalamud.Configuration;
+using System.Text.Json;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal;
 using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types.Manifest;
 using Dalamud.Utility;
 using Dalamud.Utility.Internal;
-using Newtonsoft.Json;
+using Dalamud.Utility.JSON;
 using Serilog;
 
 namespace Dalamud.Support;
@@ -44,7 +44,7 @@ public static class Troubleshooting
                 Info    = exception.ToString(),
             };
 
-            var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(payload)));
+            var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, InternalJSONOptions.Compact)));
             Log.Information($"LASTEXCEPTION:{encodedPayload}");
         }
         catch (Exception ex)
@@ -89,7 +89,7 @@ public static class Troubleshooting
                 UsingSafetyHook           = EnvironmentConfiguration.DalamudUseSafetyHook,
             };
 
-            var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(payload)));
+            var encodedPayload = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, InternalJSONOptions.Compact)));
             Log.Information($"TROUBLESHOOTING:{encodedPayload}");
 
             var targetPath = Path.Join(startInfo.LogPath, "dalamud.troubleshooting.json");
@@ -97,7 +97,7 @@ public static class Troubleshooting
 
             try
             {
-                File.WriteAllText(tempPath, JsonConvert.SerializeObject(payload, Formatting.Indented));
+                File.WriteAllText(tempPath, JsonSerializer.Serialize(payload, InternalJSONOptions.StandardIndented));
                 File.Copy(tempPath, targetPath, overwrite: true);
             }
             finally

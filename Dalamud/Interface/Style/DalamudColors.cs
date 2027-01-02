@@ -1,7 +1,6 @@
 using System.Numerics;
-
+using System.Text.Json.Serialization;
 using Dalamud.Interface.Colors;
-
 using Newtonsoft.Json;
 
 namespace Dalamud.Interface.Style;
@@ -10,90 +9,119 @@ namespace Dalamud.Interface.Style;
 public class DalamudColors
 {
     [JsonProperty("a")]
+    [JsonPropertyName("a")]
     public Vector4? DalamudRed { get; set; }
 
     [JsonProperty("b")]
+    [JsonPropertyName("b")]
     public Vector4? DalamudGrey { get; set; }
 
     [JsonProperty("c")]
+    [JsonPropertyName("c")]
     public Vector4? DalamudGrey2 { get; set; }
 
     [JsonProperty("d")]
+    [JsonPropertyName("d")]
     public Vector4? DalamudGrey3 { get; set; }
 
     [JsonProperty("e")]
+    [JsonPropertyName("e")]
     public Vector4? DalamudWhite { get; set; }
 
     [JsonProperty("f")]
+    [JsonPropertyName("f")]
     public Vector4? DalamudWhite2 { get; set; }
 
     [JsonProperty("g")]
+    [JsonPropertyName("g")]
     public Vector4? DalamudOrange { get; set; }
 
     [JsonProperty("h")]
+    [JsonPropertyName("h")]
     public Vector4? TankBlue { get; set; }
 
     [JsonProperty("i")]
+    [JsonPropertyName("i")]
     public Vector4? HealerGreen { get; set; }
 
     [JsonProperty("j")]
+    [JsonPropertyName("j")]
     public Vector4? DPSRed { get; set; }
 
     [JsonProperty("k")]
+    [JsonPropertyName("k")]
     public Vector4? DalamudYellow { get; set; }
 
     [JsonProperty("l")]
+    [JsonPropertyName("l")]
     public Vector4? DalamudViolet { get; set; }
 
     [JsonProperty("m")]
+    [JsonPropertyName("m")]
     public Vector4? ParsedGrey { get; set; }
 
     [JsonProperty("n")]
+    [JsonPropertyName("n")]
     public Vector4? ParsedGreen { get; set; }
 
     [JsonProperty("o")]
+    [JsonPropertyName("o")]
     public Vector4? ParsedBlue { get; set; }
 
     [JsonProperty("p")]
+    [JsonPropertyName("p")]
     public Vector4? ParsedPurple { get; set; }
 
     [JsonProperty("q")]
+    [JsonPropertyName("q")]
     public Vector4? ParsedOrange { get; set; }
 
     [JsonProperty("r")]
+    [JsonPropertyName("r")]
     public Vector4? ParsedPink { get; set; }
 
     [JsonProperty("s")]
+    [JsonPropertyName("s")]
     public Vector4? ParsedGold { get; set; }
 
     [JsonProperty("t")]
+    [JsonPropertyName("t")]
     public Vector4? InfoForeground { get; set; }
 
     [JsonProperty("u")]
+    [JsonPropertyName("u")]
     public Vector4? InfoBackground { get; set; }
 
     [JsonProperty("v")]
+    [JsonPropertyName("v")]
     public Vector4? SuccessForeground { get; set; }
 
     [JsonProperty("w")]
+    [JsonPropertyName("w")]
     public Vector4? SuccessBackground { get; set; }
 
     [JsonProperty("x")]
+    [JsonPropertyName("x")]
     public Vector4? WarningForeground { get; set; }
 
     [JsonProperty("y")]
+    [JsonPropertyName("y")]
     public Vector4? WarningBackground { get; set; }
 
     [JsonProperty("z")]
+    [JsonPropertyName("z")]
     public Vector4? ErrorForeground { get; set; }
 
     [JsonProperty("aa")]
+    [JsonPropertyName("aa")]
     public Vector4? ErrorBackground { get; set; }
 
     [JsonProperty("ab")]
+    [JsonPropertyName("ab")]
     public Vector4? AttentionForeground { get; set; }
 
     [JsonProperty("ac")]
+    [JsonPropertyName("ac")]
     public Vector4? AttentionBackground { get; set; }
 
     public DalamudColors Clone() => (DalamudColors)this.MemberwiseClone();

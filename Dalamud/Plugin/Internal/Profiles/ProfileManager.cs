@@ -1,164 +1,198 @@
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using CheapLoc;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Player;
 using Dalamud.Logging.Internal;
+using Dalamud.Plugin.Internal.Profiles.Models;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Utility;
-using Dalamud.Utility.Internal;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using PluginFolderData = Dalamud.Plugin.Internal.Profiles.Models.PluginFolder;
+using PluginProfileData = Dalamud.Plugin.Internal.Profiles.Models.PluginProfile;
 
 namespace Dalamud.Plugin.Internal.Profiles;
 
 /// <summary>
-/// Read-only cached summary of a plugin's enabled state and custom preset memberships.
-/// </summary>
-internal sealed record ProfilePluginSummary
-(
-    bool                IsWanted,
-    int                 ProfileCount,
-    IReadOnlyList<Guid> MemberProfileGuids
-);
-
-/// <summary>
-/// Class responsible for managing plugin enabled states and user-created plugin presets (collections).
+/// 负责管理插件方案（单选套装）、角色 1 对 1 方案绑定以及自定义插件文件夹。
 /// </summary>
 [ServiceManager.BlockingEarlyLoadedService($"Data provider for {nameof(PluginManager)}.")]
-internal partial class ProfileManager : IServiceType
+internal sealed class ProfileManager : IServiceType
 {
     private static readonly ModuleLog            Log          = ModuleLog.Create<ProfileManager>();
     private static readonly ProfilePluginSummary EmptySummary = new(false, 0, []);
 
-    private readonly DalamudConfiguration config;
-    private readonly ProfileModelV1       pluginStatesStore;
+    private readonly DalamudConfiguration          config;
+    private readonly List<PluginProfile>           profiles          = [];
+    private readonly List<PluginFolder>            folders           = [];
+    private readonly List<CharacterProfileBinding> characterBindings = [];
+    private readonly Lock                          dataLock          = new();
+    private readonly Lock                          summaryLock       = new();
+    private readonly SemaphoreSlim                 applySemaphore    = new(1, 1);
 
-    private readonly List<Profile> profiles       = [];
-    private readonly Lock          profilesLock   = new();
-    private readonly Lock          statesLock     = new();
-    private readonly Lock          summaryLock    = new();
-    private readonly SemaphoreSlim applySemaphore = new(1, 1);
-
+    private PluginProfile   activeProfile;
     private long            summaryGeneration;
     private SummarySnapshot summarySnapshot = new(-1, []);
-
-    private sealed record SummarySnapshot
-    (
-        long                                   Generation,
-        Dictionary<Guid, ProfilePluginSummary> Data
-    );
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileManager"/> class.
     /// </summary>
-    /// <param name="config">Dalamud config.</param>
+    /// <param name="config">Dalamud 配置实例。</param>
     [ServiceManager.ServiceConstructor]
     public ProfileManager(DalamudConfiguration config)
     {
-        this.config            = config;
-        this.pluginStatesStore = this.LoadProfilesFromConfigInitially();
+        this.config        = config;
+        this.activeProfile = this.LoadFromConfigInitially();
     }
 
     /// <summary>
-    /// Raised when profile definitions, plugin states, or plugin memberships change.
+    /// 当方案、角色绑定、文件夹或插件启用状态变更时触发。
     /// </summary>
     public event Action? OnProfilesChanged;
 
     /// <summary>
-    /// Gets a snapshot of all user-created presets (collections).
+    /// Gets 所有插件方案的只读快照（始终包含内置默认方案）。
     /// </summary>
-    public IReadOnlyList<Profile> Profiles
+    public IReadOnlyList<PluginProfile> Profiles
     {
         get
         {
-            using (this.profilesLock.EnterScope())
-                return this.profiles.ToArray();
+            using (this.dataLock.EnterScope())
+                return [.. this.profiles];
         }
     }
 
     /// <summary>
-    /// Gets a value indicating whether the profile manager is busy enabling/disabling plugins.
+    /// Gets 当前生效的插件方案。
+    /// </summary>
+    public PluginProfile ActiveProfile
+    {
+        get
+        {
+            using (this.dataLock.EnterScope())
+                return this.activeProfile;
+        }
+    }
+
+    /// <summary>
+    /// Gets 当前生效方案的 GUID。
+    /// </summary>
+    public Guid ActiveProfileGUID => this.ActiveProfile.GUID;
+
+    /// <summary>
+    /// Gets 所有自定义文件夹的只读快照。
+    /// </summary>
+    public IReadOnlyList<PluginFolder> Folders
+    {
+        get
+        {
+            using (this.dataLock.EnterScope())
+                return [.. this.folders];
+        }
+    }
+
+    /// <summary>
+    /// Gets 所有角色与方案绑定关系的只读快照。
+    /// </summary>
+    public IReadOnlyList<CharacterBinding> CharacterBindings
+    {
+        get
+        {
+            using (this.dataLock.EnterScope())
+                return [.. this.characterBindings.Select(x => new CharacterBinding(x.ContentID, x.DisplayName, x.ServerName, x.ProfileGUID))];
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether 是否配置了任意角色绑定。
+    /// </summary>
+    public bool HasAnyCharacterBindings
+    {
+        get
+        {
+            using (this.dataLock.EnterScope())
+                return this.characterBindings.Count > 0;
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether 正在批量切换或应用插件运行状态。
     /// </summary>
     public bool IsBusy => this.applySemaphore.CurrentCount == 0;
 
     /// <summary>
-    /// Finds either the content ID of the currently logged in character, or the content ID of the character selected on the lobby screen.
+    /// 获取当前已登录角色或大厅选中角色的 Content ID。
     /// </summary>
-    /// <returns>The character content ID if available; otherwise <see langword="null"/>.</returns>
-    public static unsafe ulong? FindApplicableContentIdFromGameState()
+    /// <returns>角色 Content ID；不可用时返回 <see langword="null"/>。</returns>
+    public static unsafe ulong? FindApplicableContentIDFromGameState()
     {
         var cid = Service<PlayerState>.GetNullable()?.ContentId;
-
         if (cid != null && cid != 0)
             return cid;
 
         var agentLobby = AgentLobby.Instance();
-        if (agentLobby == null)
-            return null;
-
-        if (agentLobby->HoveredCharacterContentId != 0)
+        if (agentLobby != null && agentLobby->HoveredCharacterContentId != 0)
             return agentLobby->HoveredCharacterContentId;
 
         return null;
     }
 
     /// <summary>
-    /// Builds lookup dictionaries for installed plugins keyed by working plugin ID and internal name.
+    /// 为已安装插件构建按工作 ID 与内部名索引的查找表。
     /// </summary>
-    /// <param name="installed">The installed plugins snapshot.</param>
-    /// <returns>Lookup dictionaries by working plugin ID and case-insensitive internal name.</returns>
-    public static (Dictionary<Guid, LocalPlugin> ById, Dictionary<string, List<LocalPlugin>> ByInternalName) BuildInstalledLookups
-        (IEnumerable<LocalPlugin> installed)
+    /// <param name="installed">已安装插件集合。</param>
+    /// <returns>双键查找表。</returns>
+    public static (Dictionary<Guid, LocalPlugin> ByID, Dictionary<string, List<LocalPlugin>> ByInternalName) BuildInstalledLookups
+    (
+        IEnumerable<LocalPlugin> installed
+    )
     {
-        var byId           = new Dictionary<Guid, LocalPlugin>();
+        var byID           = new Dictionary<Guid, LocalPlugin>();
         var byInternalName = new Dictionary<string, List<LocalPlugin>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var plugin in installed)
         {
             var id = plugin.EffectiveWorkingPluginId;
             if (id != Guid.Empty)
-                byId.TryAdd(id, plugin);
+                byID.TryAdd(id, plugin);
 
             var name = plugin.Manifest.InternalName;
+            if (string.IsNullOrEmpty(name))
+                continue;
 
-            if (!string.IsNullOrEmpty(name))
+            if (!byInternalName.TryGetValue(name, out var candidates))
             {
-                if (!byInternalName.TryGetValue(name, out var candidates))
-                {
-                    candidates           = [];
-                    byInternalName[name] = candidates;
-                }
-
-                candidates.Add(plugin);
+                candidates           = [];
+                byInternalName[name] = candidates;
             }
+
+            candidates.Add(plugin);
         }
 
-        return (byId, byInternalName);
+        return (byID, byInternalName);
     }
 
     /// <summary>
-    /// Resolves a collection entry to an installed plugin, falling back to internal name matching when the stored GUID is not installed.
+    /// 将工作 ID 与内部名解析为已安装插件（优先匹配 ID，缺失时按内部名回退匹配）。
     /// </summary>
-    /// <param name="entry">The collection plugin entry.</param>
-    /// <param name="installedById">Installed plugins keyed by working plugin ID.</param>
-    /// <param name="installedByInternalName">Installed plugins grouped by case-insensitive internal name.</param>
-    /// <returns>The resolved <see cref="LocalPlugin"/>, or <see langword="null"/> if not matched.</returns>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="installedByID">按 ID 索引的查找表。</param>
+    /// <param name="installedByInternalName">按内部名索引的查找表。</param>
+    /// <returns>匹配的已安装插件；未找到时返回 <see langword="null"/>。</returns>
     public static LocalPlugin? ResolveInstalledPlugin
     (
-        ProfilePluginEntry                             entry,
-        IReadOnlyDictionary<Guid, LocalPlugin>         installedById,
+        Guid                                           workingPluginID,
+        string?                                        internalName,
+        IReadOnlyDictionary<Guid, LocalPlugin>         installedByID,
         IReadOnlyDictionary<string, List<LocalPlugin>> installedByInternalName
     )
     {
-        if (entry.WorkingPluginId != Guid.Empty && installedById.TryGetValue(entry.WorkingPluginId, out var exact))
+        if (workingPluginID != Guid.Empty && installedByID.TryGetValue(workingPluginID, out var exact))
             return exact;
 
-        if (!string.IsNullOrEmpty(entry.InternalName) && installedByInternalName.TryGetValue(entry.InternalName, out var candidates))
+        if (!string.IsNullOrEmpty(internalName) && installedByInternalName.TryGetValue(internalName, out var candidates))
         {
             var regular = candidates.FirstOrDefault(p => !p.IsDev);
             if (regular != null)
@@ -172,541 +206,723 @@ internal partial class ProfileManager : IServiceType
     }
 
     /// <summary>
-    /// Marks the cached profile plugin summary as dirty and raises <see cref="OnProfilesChanged"/>.
+    /// 标记摘要缓存失效并触发 <see cref="OnProfilesChanged"/>。
     /// </summary>
-    public void NotifyProfileDataChanged()
+    public void NotifyDataChanged()
     {
         Interlocked.Increment(ref this.summaryGeneration);
         this.OnProfilesChanged?.InvokeSafely();
     }
 
     /// <summary>
-    /// Fast, lock-free read of whether a plugin is enabled in the plugin state store.
+    /// 无锁读取某插件在当前生效方案中是否期望启用。
     /// </summary>
-    /// <param name="workingPluginId">The working plugin ID.</param>
-    /// <returns><see langword="true"/> if enabled; otherwise <see langword="false"/>.</returns>
-    public bool GetWantStateFast(Guid workingPluginId) =>
-        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginId, out var summary) && summary.IsWanted;
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <returns>是否期望启用。</returns>
+    public bool GetWantStateFast(Guid workingPluginID) =>
+        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginID, out var summary) && summary.IsWanted;
 
     /// <summary>
-    /// Tries to read the stored enabled state for a plugin from the plugin state store.
+    /// 获取某插件的缓存摘要（当前方案期望状态及所属文件夹）。
     /// </summary>
-    /// <param name="workingPluginId">The working plugin ID.</param>
-    /// <returns>The stored state, or <see langword="null"/> if not yet recorded.</returns>
-    public bool? TryGetPluginEnabledState(Guid workingPluginId)
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <returns>插件摘要。</returns>
+    public ProfilePluginSummary GetPluginProfileSummary(Guid workingPluginID) =>
+        this.GetOrRebuildSummaryCache().GetValueOrDefault(workingPluginID, EmptySummary);
+
+    /// <summary>
+    /// 判断某插件是否属于任意自定义文件夹。
+    /// </summary>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <returns>是否在任意自定义文件夹中。</returns>
+    public bool IsInAnyCustomFolder(Guid workingPluginID) =>
+        this.GetPluginProfileSummary(workingPluginID).FolderCount > 0;
+
+    /// <summary>
+    /// 尝试读取某插件在当前生效方案中已记录的启用状态。
+    /// </summary>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <returns>已记录状态；未记录时返回 <see langword="null"/>。</returns>
+    public bool? TryGetPluginEnabledState(Guid workingPluginID) =>
+        this.ActiveProfile.TryGetPluginEnabledState(workingPluginID);
+
+    /// <summary>
+    /// 获取所有方案中记录过状态的插件工作 ID 集合。
+    /// </summary>
+    /// <returns>插件工作 ID 列表。</returns>
+    public IReadOnlyList<Guid> GetStoredPluginStateIDs()
     {
-        using (this.statesLock.EnterScope())
+        var ids = new HashSet<Guid>();
+
+        foreach (var profile in this.Profiles)
         {
-            var entry = this.pluginStatesStore.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId);
-            return entry?.IsEnabled;
+            foreach (var id in profile.GetStoredPluginIDs())
+                ids.Add(id);
         }
+
+        return [.. ids];
     }
 
     /// <summary>
-    /// Gets a snapshot of all working plugin IDs currently stored in the plugin state store.
+    /// 读取某插件在当前生效方案中的期望状态，若尚未记录则写入初始状态。
     /// </summary>
-    /// <returns>An array of working plugin IDs.</returns>
-    public IReadOnlyList<Guid> GetStoredPluginStateIds()
+    /// <remarks>
+    /// 切换方案时，方案中没有记录的插件视为禁用。其他方案已记录过的插件在此沿用同一规则，
+    /// 否则同一方案在切换后与重启后会得到不同结果。只有所有方案都未记录的新插件才使用默认状态。
+    /// </remarks>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="defaultState">未记录时的默认状态。</param>
+    /// <param name="addIfNotDeclared">是否自动持久化默认状态。</param>
+    /// <returns>是否期望启用。</returns>
+    public Task<bool> GetWantStateAsync(Guid workingPluginID, string? internalName, bool defaultState, bool addIfNotDeclared = true)
     {
-        using (this.statesLock.EnterScope())
-            return this.pluginStatesStore.Plugins.Select(x => x.WorkingPluginId).ToArray();
+        var active = this.ActiveProfile;
+        var stored = active.TryGetPluginEnabledState(workingPluginID);
+        if (stored.HasValue)
+            return Task.FromResult(stored.Value);
+
+        if (addIfNotDeclared && workingPluginID != Guid.Empty)
+        {
+            var knownElsewhere = this.Profiles.Any(x => x.TryGetPluginEnabledState(workingPluginID).HasValue);
+            var initialState   = !knownElsewhere && defaultState;
+
+            if (active.SetPluginState(workingPluginID, internalName, initialState))
+            {
+                Log.Verbose
+                    ("{Guid}({InternalName}) was not in active profile {Profile}, adding with {State}", workingPluginID, internalName, active, initialState);
+                this.config.QueueSave();
+                this.NotifyDataChanged();
+            }
+
+            return Task.FromResult(initialState);
+        }
+
+        return Task.FromResult(false);
     }
 
     /// <summary>
-    /// Gets the cached profile summary for a plugin.
+    /// 在当前生效方案中设置某插件的启用状态，并可选立即应用运行态。
     /// </summary>
-    /// <param name="workingPluginId">The working plugin ID.</param>
-    /// <returns>The summary snapshot.</returns>
-    public ProfilePluginSummary GetPluginProfileSummary(Guid workingPluginId) =>
-        this.GetOrRebuildSummaryCache().TryGetValue(workingPluginId, out var summary) ?
-            summary :
-            EmptySummary;
-
-    /// <summary>
-    /// Reads the stored enabled state for a plugin, optionally initializing it with <paramref name="defaultState"/>.
-    /// </summary>
-    /// <param name="workingPluginId">The ID of the plugin.</param>
-    /// <param name="internalName">The internal name of the plugin, if available.</param>
-    /// <param name="defaultState">The default state to store if the plugin is not yet declared.</param>
-    /// <param name="addIfNotDeclared">Whether to persist <paramref name="defaultState"/> when missing.</param>
-    /// <returns>Whether the plugin shall be enabled.</returns>
-    public Task<bool> GetWantStateAsync(Guid workingPluginId, string? internalName, bool defaultState, bool addIfNotDeclared = true)
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="enabled">目标启用状态。</param>
+    /// <param name="apply">是否立即加载/卸载插件。</param>
+    /// <returns>异步任务。</returns>
+    public async Task SetPluginEnabledStateAsync(Guid workingPluginID, string? internalName, bool enabled, bool apply = false)
     {
-        bool? stored;
-        var   added = false;
+        if (workingPluginID == Guid.Empty)
+            return;
 
-        using (this.statesLock.EnterScope())
-        {
-            var existing = this.pluginStatesStore.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId);
-
-            if (existing != null)
-            {
-                stored = existing.IsEnabled;
-            }
-            else if (addIfNotDeclared && workingPluginId != Guid.Empty)
-            {
-                this.pluginStatesStore.Plugins.Add
-                (
-                    new ProfileModelV1.ProfileModelV1Plugin
-                    {
-                        InternalName    = internalName,
-                        WorkingPluginId = workingPluginId,
-                        IsEnabled       = defaultState,
-                    }
-                );
-                stored = defaultState;
-                added  = true;
-            }
-            else
-            {
-                stored = null;
-            }
-        }
-
-        if (added)
-        {
-            Log.Verbose("{Guid}({InternalName}) was not in plugin state store, adding with {Default}", workingPluginId, internalName, defaultState);
-            this.config.QueueSave();
-            this.NotifyProfileDataChanged();
-        }
-
-        return Task.FromResult(stored ?? false);
-    }
-
-    /// <summary>
-    /// Persists the enabled state for a plugin in the plugin state store, and optionally applies its running state.
-    /// </summary>
-    /// <param name="workingPluginId">The working plugin ID.</param>
-    /// <param name="internalName">The internal name of the plugin, if available.</param>
-    /// <param name="enabled">The desired enabled state.</param>
-    /// <param name="apply">Whether to immediately load or unload the installed plugin.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task SetPluginEnabledStateAsync(Guid workingPluginId, string? internalName, bool enabled, bool apply = false)
-    {
-        Debug.Assert(workingPluginId != Guid.Empty, "Trying to set state for empty guid");
-
-        var changed = false;
-
-        using (this.statesLock.EnterScope())
-        {
-            var existing = this.pluginStatesStore.Plugins.FirstOrDefault(x => x.WorkingPluginId == workingPluginId);
-
-            if (existing != null)
-            {
-                if (existing.IsEnabled != enabled)
-                {
-                    existing.IsEnabled = enabled;
-                    changed            = true;
-                }
-
-                if (!internalName.IsNullOrEmpty() && existing.InternalName != internalName)
-                {
-                    existing.InternalName = internalName;
-                    changed               = true;
-                }
-            }
-            else
-            {
-                this.pluginStatesStore.Plugins.Add
-                (
-                    new ProfileModelV1.ProfileModelV1Plugin
-                    {
-                        InternalName    = internalName,
-                        WorkingPluginId = workingPluginId,
-                        IsEnabled       = enabled,
-                    }
-                );
-                changed = true;
-            }
-        }
+        var changed = this.ActiveProfile.SetPluginState(workingPluginID, internalName, enabled);
 
         if (changed)
         {
             this.config.QueueSave();
-            this.NotifyProfileDataChanged();
+            this.NotifyDataChanged();
         }
 
         if (apply)
         {
             var pm              = Service<PluginManager>.Get();
-            var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
-
+            var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginID);
             if (installedPlugin != null)
+                await pm.ApplyPluginRunningStateAsync(installedPlugin, enabled, PluginLoadReason.Installer).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// 将某插件在所有方案中统一设为启用或禁用，并应用到当前运行态。
+    /// </summary>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="enabled">目标启用状态。</param>
+    /// <returns>异步任务。</returns>
+    public async Task SetPluginEnabledInAllProfilesAsync(Guid workingPluginID, string? internalName, bool enabled)
+    {
+        if (workingPluginID == Guid.Empty)
+            return;
+
+        var anyChanged = false;
+        foreach (var profile in this.Profiles)
+            anyChanged |= profile.SetPluginState(workingPluginID, internalName, enabled);
+
+        if (anyChanged)
+        {
+            this.config.QueueSave();
+            this.NotifyDataChanged();
+        }
+
+        var pm              = Service<PluginManager>.Get();
+        var installedPlugin = pm.InstalledPlugins.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginID);
+        if (installedPlugin != null)
+            await pm.ApplyPluginRunningStateAsync(installedPlugin, enabled, PluginLoadReason.Installer).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 从所有方案中移除已卸载插件的状态记录。
+    /// </summary>
+    /// <param name="workingPluginID">插件工作 ID。</param>
+    public void RemovePluginEnabledState(Guid workingPluginID)
+    {
+        var anyRemoved = false;
+        foreach (var profile in this.Profiles)
+            anyRemoved |= profile.RemovePluginState(workingPluginID);
+
+        if (anyRemoved)
+        {
+            this.config.QueueSave();
+            this.NotifyDataChanged();
+        }
+    }
+
+    /// <summary>
+    /// 创建新的插件方案（可选复制指定源方案的开关快照）。
+    /// </summary>
+    /// <param name="name">方案名称。</param>
+    /// <param name="copyFrom">可选的源方案；为空时创建空白方案。</param>
+    /// <returns>新建的方案实例。</returns>
+    public PluginProfile CreateProfile(string? name = null, PluginProfile? copyFrom = null)
+    {
+        PluginProfile created;
+
+        using (this.dataLock.EnterScope())
+        {
+            var baseName = name.IsNullOrWhitespace() ?
+                               "新方案" :
+                               name.Trim();
+            var model = new PluginProfileData
             {
-                await pm.ApplyPluginRunningStateAsync(installedPlugin, enabled, PluginLoadReason.Installer);
+                GUID = Guid.NewGuid(),
+                Name = GenerateUniqueName(baseName, this.profiles.Select(x => x.Name))
+            };
+
+            if (copyFrom != null)
+            {
+                foreach (var entry in copyFrom.GetEntriesSnapshot())
+                {
+                    model.Plugins.Add
+                    (
+                        new PluginProfileEntry
+                        {
+                            WorkingPluginID = entry.WorkingPluginID,
+                            InternalName    = entry.InternalName,
+                            IsEnabled       = entry.IsEnabled
+                        }
+                    );
+                }
             }
+
+            this.config.PluginProfiles.Add(model);
+            created = new PluginProfile(model);
+            this.profiles.Add(created);
         }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return created;
     }
 
     /// <summary>
-    /// Removes a plugin's persisted enabled state from the plugin state store.
+    /// 根据指定已启用的插件集合创建新方案（集合外的已安装插件记为禁用）。
     /// </summary>
-    /// <param name="workingPluginId">The working plugin ID.</param>
-    public void RemovePluginEnabledState(Guid workingPluginId)
+    /// <param name="name">方案名称。</param>
+    /// <param name="enabledPlugins">该方案需要启用的插件集合。</param>
+    /// <returns>新建的方案实例。</returns>
+    public PluginProfile CreateProfileFromEnabledPlugins(string? name, IEnumerable<LocalPlugin> enabledPlugins)
     {
-        int removed;
+        var enabledIDs = enabledPlugins.Select(p => p.EffectiveWorkingPluginId).Where(id => id != Guid.Empty).ToHashSet();
+        var installed  = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
 
-        using (this.statesLock.EnterScope())
-        {
-            removed = this.pluginStatesStore.Plugins.RemoveAll(x => x.WorkingPluginId == workingPluginId);
-        }
+        PluginProfile created;
 
-        if (removed > 0)
-        {
-            this.config.QueueSave();
-            this.NotifyProfileDataChanged();
-        }
-    }
-
-    /// <summary>
-    /// Check whether a plugin is declared in any user-created collection.
-    /// </summary>
-    /// <param name="workingPluginId">The ID of the plugin.</param>
-    /// <returns>Whether the plugin is in any custom collection.</returns>
-    public bool IsInAnyCustomProfile(Guid workingPluginId) =>
-        this.GetPluginProfileSummary(workingPluginId).ProfileCount > 0;
-
-    /// <summary>
-    /// Add a new empty preset.
-    /// </summary>
-    /// <param name="name">Optional preset name.</param>
-    /// <returns>The added profile.</returns>
-    public Profile AddNewProfile(string? name = null)
-    {
-        Profile profile;
-
-        using (this.profilesLock.EnterScope())
+        using (this.dataLock.EnterScope())
         {
             var baseName = name.IsNullOrWhitespace() ?
-                               Loc.Localize("PluginProfilesNewProfile", "New Collection") :
+                               "新方案" :
                                name.Trim();
-
-            var model = new ProfileModelV1
+            var model = new PluginProfileData
             {
-                Guid          = Guid.NewGuid(),
-                Name          = this.GenerateUniqueProfileName(baseName),
-                IsEnabled     = false,
-                StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState,
+                GUID = Guid.NewGuid(),
+                Name = GenerateUniqueName(baseName, this.profiles.Select(x => x.Name))
             };
 
-            this.config.SavedProfiles!.Add(model);
-            this.config.QueueSave();
-
-            profile = new Profile(this, model);
-            this.profiles.Add(profile);
-        }
-
-        this.NotifyProfileDataChanged();
-        return profile;
-    }
-
-    /// <summary>
-    /// Creates a new preset initialized with the specified plugin entries.
-    /// </summary>
-    /// <param name="name">Optional preset name.</param>
-    /// <param name="plugins">Initial plugin entries.</param>
-    /// <returns>The created profile.</returns>
-    public Profile CreateProfileFromPlugins
-    (
-        string?                                                                     name,
-        IReadOnlyList<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)> plugins
-    )
-    {
-        Profile profile;
-
-        using (this.profilesLock.EnterScope())
-        {
-            var baseName = name.IsNullOrWhitespace() ?
-                               Loc.Localize("PluginProfilesNewProfile", "New Collection") :
-                               name.Trim();
-
-            var model = new ProfileModelV1
+            foreach (var plugin in installed)
             {
-                Guid          = Guid.NewGuid(),
-                Name          = this.GenerateUniqueProfileName(baseName),
-                IsEnabled     = false,
-                StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState,
-            };
-
-            var seenIds = new HashSet<Guid>();
-
-            foreach (var (workingPluginId, internalName, isEnabled) in plugins)
-            {
-                if (workingPluginId != Guid.Empty && !seenIds.Add(workingPluginId))
+                var id = plugin.EffectiveWorkingPluginId;
+                if (id == Guid.Empty)
                     continue;
 
                 model.Plugins.Add
                 (
-                    new ProfileModelV1.ProfileModelV1Plugin
+                    new PluginProfileEntry
                     {
-                        InternalName    = internalName,
-                        WorkingPluginId = workingPluginId,
-                        IsEnabled       = isEnabled,
+                        WorkingPluginID = id,
+                        InternalName    = plugin.Manifest.InternalName,
+                        IsEnabled       = enabledIDs.Contains(id)
                     }
                 );
             }
 
-            this.config.SavedProfiles!.Add(model);
-            this.config.QueueSave();
-
-            profile = new Profile(this, model);
-            this.profiles.Add(profile);
+            this.config.PluginProfiles.Add(model);
+            created = new PluginProfile(model);
+            this.profiles.Add(created);
         }
 
-        this.NotifyProfileDataChanged();
-        return profile;
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return created;
     }
 
     /// <summary>
-    /// Clone a specified profile.
+    /// 重命名自定义方案。
     /// </summary>
-    /// <param name="toClone">The profile to clone.</param>
-    /// <returns>The cloned profile, or <see langword="null"/> if the profile data is invalid.</returns>
-    public Profile CloneProfile(Profile toClone)
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <param name="newName">新名称。</param>
+    /// <returns>重命名结果。</returns>
+    public RenameResult RenameProfile(Guid profileGUID, string newName)
     {
-        // Don't go through the share string here. It drops the plugin IDs, which are needed to tell apart
-        // a regular plugin and a dev plugin with the same internal name.
-        return this.CreateProfileFromPlugins
+        var trimmed = newName.Trim();
+        if (trimmed.Length == 0 || profileGUID == DefaultProfileGUID)
+            return RenameResult.Invalid;
+
+        using (this.dataLock.EnterScope())
+        {
+            var profile = this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
+            if (profile == null)
+                return RenameResult.Invalid;
+
+            if (this.profiles.Any(x => x.GUID != profileGUID && IsSameName(x.Name, trimmed)))
+                return RenameResult.NameInUse;
+
+            profile.SetName(trimmed);
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return RenameResult.Success;
+    }
+
+    /// <summary>
+    /// 删除自定义方案；若正在使用该方案则自动切换回默认方案并应用差集。
+    /// </summary>
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <returns>异步任务，返回是否删除成功。</returns>
+    public async Task<bool> DeleteProfileAsync(Guid profileGUID)
+    {
+        if (profileGUID == DefaultProfileGUID)
+            return false;
+
+        bool wasActive;
+
+        using (this.dataLock.EnterScope())
+        {
+            var target = this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
+            if (target == null)
+                return false;
+
+            wasActive = ReferenceEquals(this.activeProfile, target);
+            this.profiles.Remove(target);
+            this.config.PluginProfiles.Remove(target.Model);
+            this.characterBindings.RemoveAll(x => x.ProfileGUID               == profileGUID);
+            this.config.CharacterProfileBindings.RemoveAll(x => x.ProfileGUID == profileGUID);
+
+            if (wasActive)
+            {
+                this.activeProfile            = this.profiles.First(x => x.IsDefault);
+                this.config.ActiveProfileGUID = this.activeProfile.GUID;
+            }
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+
+        if (wasActive)
+            await this.ApplyAllWantStatesAsync("DeleteActiveProfile").ConfigureAwait(false);
+
+        return true;
+    }
+
+    /// <summary>
+    /// 切换到指定方案，仅对当前运行态与目标方案的差集执行加载/卸载。
+    /// </summary>
+    /// <param name="targetProfileGUID">目标方案 GUID。</param>
+    /// <param name="reason">切换原因日志标识。</param>
+    /// <returns>应用结果统计。</returns>
+    public async Task<ApplyResult> SwitchProfileAsync(Guid targetProfileGUID, string reason = "SwitchProfile")
+    {
+        await this.applySemaphore.WaitAsync().ConfigureAwait(false);
+
+        try
+        {
+            using (this.dataLock.EnterScope())
+            {
+                var target = this.profiles.FirstOrDefault(x => x.GUID == targetProfileGUID);
+                if (target == null)
+                    return new ApplyResult(0, 0, 0);
+
+                this.activeProfile            = target;
+                this.config.ActiveProfileGUID = target.GUID;
+            }
+
+            this.config.QueueSave();
+            this.NotifyDataChanged();
+
+            return await this.ApplyAllWantStatesCoreAsync(reason).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.applySemaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// 获取指定角色绑定的方案 GUID；未绑定时返回 <see langword="null"/>。
+    /// </summary>
+    /// <param name="contentID">角色 Content ID。</param>
+    /// <returns>绑定的方案 GUID，或 <see langword="null"/>。</returns>
+    public Guid? GetBoundProfileGUID(ulong contentID)
+    {
+        if (contentID == 0)
+            return null;
+
+        using (this.dataLock.EnterScope())
+        {
+            var binding = this.characterBindings.FirstOrDefault(x => x.ContentID == contentID);
+            return binding?.ProfileGUID;
+        }
+    }
+
+    /// <summary>
+    /// 将指定角色一对一绑定到目标方案。
+    /// </summary>
+    /// <param name="contentID">角色 Content ID。</param>
+    /// <param name="displayName">角色显示名。</param>
+    /// <param name="serverName">服务器名。</param>
+    /// <param name="profileGUID">目标方案 GUID。</param>
+    /// <returns>是否成功。</returns>
+    public bool BindCharacterToProfile(ulong contentID, string displayName, string serverName, Guid profileGUID)
+    {
+        if (contentID == 0)
+            return false;
+
+        using (this.dataLock.EnterScope())
+        {
+            if (this.profiles.All(x => x.GUID != profileGUID))
+                return false;
+
+            var existing = this.characterBindings.FirstOrDefault(x => x.ContentID == contentID);
+
+            if (existing != null)
+            {
+                existing.ProfileGUID = profileGUID;
+                if (!string.IsNullOrWhiteSpace(displayName))
+                    existing.DisplayName = displayName;
+                if (!string.IsNullOrWhiteSpace(serverName))
+                    existing.ServerName = serverName;
+            }
+            else
+            {
+                var model = new CharacterProfileBinding
+                {
+                    ContentID   = contentID,
+                    DisplayName = displayName,
+                    ServerName  = serverName,
+                    ProfileGUID = profileGUID
+                };
+                this.characterBindings.Add(model);
+                this.config.CharacterProfileBindings.Add(model);
+            }
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// 解除指定角色的方案绑定。
+    /// </summary>
+    /// <param name="contentID">角色 Content ID。</param>
+    /// <returns>是否解除了绑定。</returns>
+    public bool UnbindCharacter(ulong contentID)
+    {
+        bool removed;
+
+        using (this.dataLock.EnterScope())
+        {
+            removed = this.characterBindings.RemoveAll(x => x.ContentID == contentID) > 0;
+            this.config.CharacterProfileBindings.RemoveAll(x => x.ContentID == contentID);
+        }
+
+        if (removed)
+        {
+            this.config.QueueSave();
+            this.NotifyDataChanged();
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// 登录指定角色时自动切换到该角色绑定的方案；若角色未绑定且存在其他角色绑定，则切回默认方案。
+    /// </summary>
+    /// <param name="characterContentID">角色 Content ID。</param>
+    /// <param name="reason">切换原因。</param>
+    /// <returns>异步任务。</returns>
+    public async Task SwitchToCharacterProfileAsync(ulong characterContentID, string reason = "Login start")
+    {
+        if (characterContentID == 0 || !this.HasAnyCharacterBindings)
+            return;
+
+        var targetGUID = this.GetBoundProfileGUID(characterContentID) ?? DefaultProfileGUID;
+        if (targetGUID == this.ActiveProfileGUID)
+            return;
+
+        await this.SwitchProfileAsync(targetGUID, reason).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 创建新的自定义文件夹。
+    /// </summary>
+    /// <param name="name">文件夹名称。</param>
+    /// <param name="entries">可选初始插件条目。</param>
+    /// <returns>新建的文件夹实例。</returns>
+    public PluginFolder CreateFolder(string? name = null, IEnumerable<PluginFolderEntry>? entries = null)
+    {
+        PluginFolder created;
+
+        using (this.dataLock.EnterScope())
+        {
+            var baseName = name.IsNullOrWhitespace() ?
+                               "新文件夹" :
+                               name.Trim();
+            var model = new PluginFolderData
+            {
+                GUID = Guid.NewGuid(),
+                Name = GenerateUniqueName(baseName, this.folders.Select(x => x.Name))
+            };
+
+            if (entries != null)
+            {
+                var seenIDs   = new HashSet<Guid>();
+                var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var entry in entries)
+                {
+                    if (entry.WorkingPluginID != Guid.Empty && !seenIDs.Add(entry.WorkingPluginID))
+                        continue;
+
+                    if (entry.WorkingPluginID == Guid.Empty            &&
+                        !string.IsNullOrWhiteSpace(entry.InternalName) &&
+                        !seenNames.Add(entry.InternalName))
+                        continue;
+
+                    model.Plugins.Add
+                    (
+                        new PluginFolderEntry
+                        {
+                            WorkingPluginID = entry.WorkingPluginID,
+                            InternalName    = entry.InternalName,
+                            RepoURL         = entry.RepoURL
+                        }
+                    );
+                }
+            }
+
+            this.config.PluginFolders.Add(model);
+            created = new PluginFolder(this, model);
+            this.folders.Add(created);
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return created;
+    }
+
+    /// <summary>
+    /// 重命名自定义文件夹。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="newName">新名称。</param>
+    /// <returns>重命名结果。</returns>
+    public RenameResult RenameFolder(Guid folderGUID, string newName)
+    {
+        var trimmed = newName.Trim();
+        if (trimmed.Length == 0)
+            return RenameResult.Invalid;
+
+        using (this.dataLock.EnterScope())
+        {
+            var folder = this.folders.FirstOrDefault(x => x.GUID == folderGUID);
+            if (folder == null)
+                return RenameResult.Invalid;
+
+            if (this.folders.Any(x => x.GUID != folderGUID && IsSameName(x.Name, trimmed)))
+                return RenameResult.NameInUse;
+
+            folder.SetName(trimmed);
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return RenameResult.Success;
+    }
+
+    /// <summary>
+    /// 删除自定义文件夹（不影响任何插件运行状态或方案）。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <returns>是否删除成功。</returns>
+    public bool DeleteFolder(Guid folderGUID)
+    {
+        var removed = false;
+
+        using (this.dataLock.EnterScope())
+        {
+            var target = this.folders.FirstOrDefault(x => x.GUID == folderGUID);
+
+            if (target != null)
+            {
+                this.folders.Remove(target);
+                this.config.PluginFolders.Remove(target.Model);
+                removed = true;
+            }
+        }
+
+        if (removed)
+        {
+            this.config.QueueSave();
+            this.NotifyDataChanged();
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// 调整自定义文件夹在列表中的位置。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <param name="targetIndex">目标下标（会自动钳制到有效范围）。</param>
+    /// <returns>是否实际发生了顺序变化。</returns>
+    public bool MoveFolder(Guid folderGUID, int targetIndex)
+    {
+        using (this.dataLock.EnterScope())
+        {
+            var currentIndex = this.folders.FindIndex(x => x.GUID == folderGUID);
+            if (currentIndex < 0)
+                return false;
+
+            var clampedIndex = Math.Clamp(targetIndex, 0, this.folders.Count - 1);
+            if (clampedIndex == currentIndex)
+                return false;
+
+            var folder = this.folders[currentIndex];
+            this.folders.RemoveAt(currentIndex);
+            this.folders.Insert(clampedIndex, folder);
+
+            var modelIndex = this.config.PluginFolders.FindIndex(x => x.GUID == folderGUID);
+
+            if (modelIndex >= 0)
+            {
+                var model = this.config.PluginFolders[modelIndex];
+                this.config.PluginFolders.RemoveAt(modelIndex);
+                this.config.PluginFolders.Insert(Math.Clamp(clampedIndex, 0, this.config.PluginFolders.Count), model);
+            }
+        }
+
+        this.config.QueueSave();
+        this.NotifyDataChanged();
+        return true;
+    }
+
+    /// <summary>
+    /// 从 DP2 或旧版 DP1 分享码导入并创建一个新文件夹。
+    /// </summary>
+    /// <param name="shareCode">分享码字符串。</param>
+    /// <param name="customName">自定义文件夹名称；为空时使用分享码中的名称。</param>
+    /// <returns>导入生成的文件夹；分享码无效时返回 <see langword="null"/>。</returns>
+    public PluginFolder? ImportFolderFromShareCode(string? shareCode, string? customName = null)
+    {
+        var bundle = PluginShareBundle.Deserialize(shareCode);
+        if (bundle == null)
+            return null;
+
+        var pm = Service<PluginManager>.GetNullable();
+        var (installedByID, installedByInternalName) = BuildInstalledLookups(pm?.InstalledPlugins ?? []);
+
+        var entries = new List<PluginFolderEntry>(bundle.Plugins.Count);
+
+        foreach (var item in bundle.Plugins)
+        {
+            var     resolved = ResolveInstalledPlugin(Guid.Empty, item.InternalName, installedByID, installedByInternalName);
+            string? repoURL  = null;
+            if (!string.IsNullOrWhiteSpace(item.RepoURL))
+                repoURL = item.RepoURL;
+            else if (resolved is { IsDev: false })
+                repoURL = resolved.Manifest.InstalledFromUrl;
+
+            entries.Add
+            (
+                new PluginFolderEntry
+                {
+                    WorkingPluginID = resolved?.EffectiveWorkingPluginId ?? Guid.Empty,
+                    InternalName    = resolved?.Manifest.InternalName    ?? item.InternalName,
+                    RepoURL         = repoURL
+                }
+            );
+        }
+
+        return this.CreateFolder
         (
-            toClone.Name,
-            toClone.Plugins.Select(x => (x.WorkingPluginId, (string?)x.InternalName, x.IsEnabled)).ToList()
+            string.IsNullOrWhiteSpace(customName) ?
+                bundle.Name :
+                customName,
+            entries
         );
     }
 
     /// <summary>
-    /// Import a profile with a sharing string.
+    /// 批量设置文件夹内所有已安装插件在当前方案中的启用状态并立即应用。
     /// </summary>
-    /// <param name="data">The sharing string to import.</param>
-    /// <returns>The imported profile, or null, if the string was invalid.</returns>
-    public Profile? ImportProfile(string data)
-    {
-        var newModel = ProfileModel.Deserialize(data);
-        if (newModel == null)
-            return null;
-
-        newModel.Guid = Guid.NewGuid();
-
-        if (newModel is ProfileModelV1 modelV1)
-        {
-            if (modelV1.Plugins == null ||
-                modelV1.Plugins.Any(p => p == null || string.IsNullOrWhiteSpace(p.InternalName)))
-                return null;
-
-            // Keep legacy activation fields normalized and character auto-apply disabled after import
-            modelV1.IsEnabled           = false;
-            modelV1.StartupPolicy       = ProfileModelV1.ProfileStartupPolicy.RememberState;
-            modelV1.EnableForCharacters = false;
-            modelV1.EnabledCharacters   = [];
-
-            // Try to find matching plugins for all plugins in the profile
-            var pm = Service<PluginManager>.Get();
-            var (installedById, installedByInternalName) = BuildInstalledLookups(pm.InstalledPlugins);
-
-            foreach (var plugin in modelV1.Plugins)
-            {
-                var entry           = new ProfilePluginEntry(plugin.InternalName, plugin.WorkingPluginId, plugin.IsEnabled);
-                var installedPlugin = ResolveInstalledPlugin(entry, installedById, installedByInternalName);
-
-                if (installedPlugin != null)
-                {
-                    Log.Information
-                    (
-                        "Satisfying plugin {InternalName} for profile {Name} with {Guid}",
-                        plugin.InternalName,
-                        newModel.Name,
-                        installedPlugin.EffectiveWorkingPluginId
-                    );
-                    plugin.WorkingPluginId = installedPlugin.EffectiveWorkingPluginId;
-                }
-                else
-                {
-                    Log.Warning("Couldn't find plugin {InternalName} for profile {Name}", plugin.InternalName, newModel.Name);
-                    plugin.WorkingPluginId = Guid.Empty;
-                }
-            }
-
-            // Share strings only carry internal names, so entries that were distinct when exporting
-            // (e.g. a regular and a dev version of the same plugin) may resolve to the same plugin here.
-            modelV1.Plugins = modelV1.Plugins
-                                     .GroupBy(x => x.InternalName, StringComparer.OrdinalIgnoreCase)
-                                     .Select
-                                     (group =>
-                                         {
-                                             var merged = group.First();
-                                             merged.IsEnabled = group.Any(x => x.IsEnabled);
-                                             return merged;
-                                         }
-                                     )
-                                     .ToList();
-        }
-        else
-        {
-            throw new InvalidOperationException("Unsupported profile model version");
-        }
-
-        Profile profile;
-
-        using (this.profilesLock.EnterScope())
-        {
-            newModel.Guid = Guid.NewGuid();
-            newModel.Name = this.GenerateUniqueProfileName
-            (
-                newModel.Name.IsNullOrEmpty() ?
-                    "Unknown Collection" :
-                    newModel.Name
-            );
-            this.config.SavedProfiles!.Add(newModel);
-            this.config.QueueSave();
-
-            profile = new Profile(this, newModel);
-            this.profiles.Add(profile);
-        }
-
-        this.NotifyProfileDataChanged();
-        return profile;
-    }
-
-    /// <summary>
-    /// Summary of a collection apply or deactivation execution.
-    /// </summary>
-    /// <param name="Succeeded">Number of plugins whose running state changed as requested.</param>
-    /// <param name="Skipped">Number of plugins skipped because busy or not applicable for automatic load.</param>
-    /// <param name="Failed">Number of plugins that failed to change running state.</param>
-    internal readonly record struct PresetApplyResult
-    (
-        int Succeeded,
-        int Skipped,
-        int Failed
-    );
-
-    /// <summary>
-    /// Applies a collection's plugin states to the plugin state store and applies running states.
-    /// </summary>
-    /// <param name="profile">The collection to apply.</param>
-    /// <param name="exclusive">When <see langword="true"/>, disables all other plugins not declared enabled by this collection.</param>
-    /// <param name="reason">The reason for applying states.</param>
-    /// <returns>The execution summary.</returns>
-    public async Task<PresetApplyResult> ApplyProfileAsync(Profile profile, bool exclusive = false, string reason = "ApplyProfile")
+    /// <param name="folder">目标文件夹。</param>
+    /// <param name="enabled">目标启用状态。</param>
+    /// <param name="reason">操作原因。</param>
+    /// <returns>应用结果统计。</returns>
+    public async Task<ApplyResult> SetFolderPluginsEnabledAsync(PluginFolder folder, bool enabled, string reason = "FolderBatch")
     {
         await this.applySemaphore.WaitAsync().ConfigureAwait(false);
 
         try
         {
-            var entries   = profile.Plugins.ToArray();
             var installed = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
-            var (installedById, installedByInternalName) = BuildInstalledLookups(installed);
+            var (installedByID, installedByInternalName) = BuildInstalledLookups(installed);
 
-            var resolvedEntries             = new List<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)>(entries.Length);
-            var resolvedEnabledInstalledIds = new HashSet<Guid>();
-            var targetIds                   = new HashSet<Guid>();
-            var missingEnabledCount         = 0;
+            var targetIDs  = new HashSet<Guid>();
+            var active     = this.ActiveProfile;
+            var anyChanged = false;
 
-            foreach (var entry in entries)
+            foreach (var entry in folder.GetEntriesSnapshot())
             {
-                var resolved = ResolveInstalledPlugin(entry, installedById, installedByInternalName);
-
-                if (resolved != null)
-                {
-                    var targetId = resolved.EffectiveWorkingPluginId;
-                    resolvedEntries.Add((targetId, resolved.Manifest.InternalName, entry.IsEnabled));
-                    targetIds.Add(targetId);
-                    if (entry.IsEnabled)
-                        resolvedEnabledInstalledIds.Add(targetId);
-                }
-                else
-                {
-                    if (entry.IsEnabled)
-                        missingEnabledCount++;
-
-                    if (entry.WorkingPluginId != Guid.Empty)
-                        resolvedEntries.Add((entry.WorkingPluginId, entry.InternalName, entry.IsEnabled));
-                }
-            }
-
-            if (exclusive && resolvedEnabledInstalledIds.Count == 0)
-                throw new InvalidOperationException("该合集没有可启用的已安装插件，无法独占应用");
-
-            using (this.statesLock.EnterScope())
-            {
-                this.UpsertPluginStatesLocked
-                (
-                    resolvedEntries,
-                    exclusive ?
-                        resolvedEnabledInstalledIds :
-                        null
-                );
-            }
-
-            this.config.QueueSave();
-            this.NotifyProfileDataChanged();
-
-            var applyResult = await this.ApplyAllWantStatesCoreAsync
-                              (
-                                  reason,
-                                  exclusive ?
-                                      null :
-                                      targetIds
-                              ).ConfigureAwait(false);
-            return missingEnabledCount > 0 ?
-                       applyResult with
-                       {
-                           Skipped = applyResult.Skipped + missingEnabledCount
-                       } :
-                       applyResult;
-        }
-        finally
-        {
-            this.applySemaphore.Release();
-        }
-    }
-
-    /// <summary>
-    /// Disables all plugins declared enabled by the specified collection and applies running states.
-    /// </summary>
-    /// <param name="profile">The collection to deactivate.</param>
-    /// <param name="reason">The reason for applying states.</param>
-    /// <returns>The execution summary.</returns>
-    public async Task<PresetApplyResult> DeactivateProfileAsync(Profile profile, string reason = "DeactivateProfile")
-    {
-        await this.applySemaphore.WaitAsync().ConfigureAwait(false);
-
-        try
-        {
-            var entries   = profile.Plugins.ToArray();
-            var installed = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
-            var (installedById, installedByInternalName) = BuildInstalledLookups(installed);
-
-            var disableEntries = new List<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)>();
-            var targetIds      = new HashSet<Guid>();
-
-            foreach (var entry in entries)
-            {
-                if (!entry.IsEnabled)
+                var resolved = ResolveInstalledPlugin(entry.WorkingPluginID, entry.InternalName, installedByID, installedByInternalName);
+                if (resolved == null)
                     continue;
 
-                var resolved = ResolveInstalledPlugin(entry, installedById, installedByInternalName);
-
-                if (resolved != null)
-                {
-                    var targetId = resolved.EffectiveWorkingPluginId;
-                    disableEntries.Add((targetId, resolved.Manifest.InternalName, false));
-                    targetIds.Add(targetId);
-                }
-                else if (entry.WorkingPluginId != Guid.Empty)
-                {
-                    disableEntries.Add((entry.WorkingPluginId, entry.InternalName, false));
-                }
+                var id = resolved.EffectiveWorkingPluginId;
+                targetIDs.Add(id);
+                anyChanged |= active.SetPluginState(id, resolved.Manifest.InternalName, enabled);
             }
 
-            using (this.statesLock.EnterScope())
+            if (anyChanged)
             {
-                this.UpsertPluginStatesLocked(disableEntries);
+                this.config.QueueSave();
+                this.NotifyDataChanged();
             }
 
-            this.config.QueueSave();
-            this.NotifyProfileDataChanged();
+            if (targetIDs.Count == 0)
+                return new ApplyResult(0, 0, 0);
 
-            return await this.ApplyAllWantStatesCoreAsync(reason, targetIds).ConfigureAwait(false);
+            return await this.ApplyAllWantStatesCoreAsync(reason, targetIDs).ConfigureAwait(false);
         }
         finally
         {
@@ -715,111 +931,10 @@ internal partial class ProfileManager : IServiceType
     }
 
     /// <summary>
-    /// Applies all auto-apply collections targeting the specified character content ID,
-    /// disabling plugins exclusively enabled in non-matching character-bound collections.
+    /// 将当前生效方案的期望状态应用到所有已安装插件。
     /// </summary>
-    /// <param name="characterContentId">The character content ID.</param>
-    /// <param name="reason">The reason for applying states.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    public async Task ApplyCharacterLoginProfilesAsync(ulong characterContentId, string reason = "Login start")
-    {
-        if (characterContentId == 0)
-            return;
-
-        await this.applySemaphore.WaitAsync().ConfigureAwait(false);
-
-        try
-        {
-            var charBound = this.Profiles
-                                .Where(p => p.EnableForCharacters && p.GetEnabledCharactersSnapshot().Count > 0)
-                                .ToArray();
-            if (charBound.Length == 0)
-                return;
-
-            var installed = Service<PluginManager>.GetNullable()?.InstalledPlugins ?? [];
-            var (installedById, installedByInternalName) = BuildInstalledLookups(installed);
-
-            var desiredStates   = new Dictionary<Guid, (string? InternalName, bool IsEnabled)>();
-            var matchedProfiles = new List<Profile>();
-
-            // Pass 1: disable enabled entries from non-matching character-bound collections.
-            foreach (var profile in charBound)
-            {
-                if (profile.CheckWantsActiveFromGameState(characterContentId))
-                {
-                    matchedProfiles.Add(profile);
-                    continue;
-                }
-
-                foreach (var entry in profile.Plugins)
-                {
-                    if (!entry.IsEnabled)
-                        continue;
-
-                    var (targetId, internalName) = ResolveTarget(entry, installedById, installedByInternalName);
-                    if (targetId == Guid.Empty)
-                        continue;
-
-                    desiredStates[targetId] = (internalName, false);
-                }
-            }
-
-            // Pass 2: aggregate matching collections (OR on IsEnabled) and override Pass 1.
-            var matchedDesired = new Dictionary<Guid, (string? InternalName, bool IsEnabled)>();
-
-            foreach (var profile in matchedProfiles)
-            {
-                foreach (var entry in profile.Plugins)
-                {
-                    var (targetId, internalName) = ResolveTarget(entry, installedById, installedByInternalName);
-                    if (targetId == Guid.Empty)
-                        continue;
-
-                    if (matchedDesired.TryGetValue(targetId, out var current))
-                    {
-                        matchedDesired[targetId] = (
-                                                       !current.InternalName.IsNullOrEmpty() ?
-                                                           current.InternalName :
-                                                           internalName,
-                                                       current.IsEnabled || entry.IsEnabled);
-                    }
-                    else
-                    {
-                        matchedDesired[targetId] = (internalName, entry.IsEnabled);
-                    }
-                }
-            }
-
-            foreach (var (targetId, state) in matchedDesired)
-            {
-                desiredStates[targetId] = state;
-            }
-
-            if (desiredStates.Count == 0)
-                return;
-
-            using (this.statesLock.EnterScope())
-            {
-                this.UpsertPluginStatesLocked(desiredStates.Select(kvp => (kvp.Key, kvp.Value.InternalName, kvp.Value.IsEnabled)));
-            }
-
-            this.config.QueueSave();
-            this.NotifyProfileDataChanged();
-
-            _ = await this.ApplyAllWantStatesCoreAsync(reason, desiredStates.Keys.ToHashSet()).ConfigureAwait(false);
-        }
-        finally
-        {
-            this.applySemaphore.Release();
-        }
-    }
-
-    /// <summary>
-    /// Applies the persisted plugin state store to all installed plugins.
-    /// This will block until all plugins have been loaded/unloaded.
-    /// </summary>
-    /// <param name="reason">The reason for why we are applying states.</param>
-    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <param name="reason">应用原因。</param>
+    /// <returns>异步任务。</returns>
     public async Task ApplyAllWantStatesAsync(string reason)
     {
         await this.applySemaphore.WaitAsync().ConfigureAwait(false);
@@ -835,169 +950,69 @@ internal partial class ProfileManager : IServiceType
     }
 
     /// <summary>
-    /// Deletes a preset without modifying plugin enabled states or unloading running plugins.
+    /// 将所有方案与文件夹中空 GUID 的条目按内部名迁移为真实工作 ID。
     /// </summary>
-    /// <param name="profile">The profile to delete.</param>
-    public void DeleteProfile(Profile profile)
+    /// <param name="internalName">插件内部名称。</param>
+    /// <param name="newGUID">插件工作 ID。</param>
+    public void MigrateProfilesToGUIDsForPlugin(string internalName, Guid newGUID)
     {
-        using (this.profilesLock.EnterScope())
-        {
-            if (!this.config.SavedProfiles!.Remove(profile.Model))
-                throw new Exception("Couldn't remove profile from models");
-
-            if (!this.profiles.Remove(profile))
-                throw new Exception("Couldn't remove runtime profile");
-        }
-
-        this.config.QueueSave();
-        this.NotifyProfileDataChanged();
-    }
-
-    /// <summary>
-    /// Migrates empty-GUID entries matching <paramref name="internalName"/> to <paramref name="newGuid"/>
-    /// in both the plugin state store and all collections, removing duplicates.
-    /// </summary>
-    /// <param name="internalName">InternalName of the plugin to migrate.</param>
-    /// <param name="newGuid">Guid to use.</param>
-    public void MigrateProfilesToGuidsForPlugin(string internalName, Guid newGuid)
-    {
-        if (internalName.IsNullOrEmpty() || newGuid == Guid.Empty)
+        if (internalName.IsNullOrEmpty() || newGUID == Guid.Empty)
             return;
 
-        var storeMigrated = false;
+        var profileMigrated = false;
+        foreach (var profile in this.Profiles)
+            profileMigrated |= profile.MigrateEmptyGUID(internalName, newGUID);
 
-        using (this.statesLock.EnterScope())
-        {
-            var emptyMatches = this.pluginStatesStore.Plugins
-                                   .Where
-                                   (plugin =>
-                                        plugin.WorkingPluginId == Guid.Empty &&
-                                        string.Equals(plugin.InternalName, internalName, StringComparison.OrdinalIgnoreCase)
-                                   )
-                                   .ToList();
-
-            if (emptyMatches.Count > 0)
-            {
-                var hasExact = this.pluginStatesStore.Plugins.Any(x => x.WorkingPluginId == newGuid);
-
-                if (hasExact)
-                {
-                    foreach (var empty in emptyMatches)
-                        this.pluginStatesStore.Plugins.Remove(empty);
-
-                    storeMigrated = true;
-                    Log.Information("Removed {Count} duplicate empty-GUID plugin state store entry/entries for {Name}", emptyMatches.Count, internalName);
-                }
-                else
-                {
-                    emptyMatches[0].WorkingPluginId = newGuid;
-                    for (var i = 1; i < emptyMatches.Count; i++)
-                        this.pluginStatesStore.Plugins.Remove(emptyMatches[i]);
-
-                    storeMigrated = true;
-                    Log.Information("Migrated plugin state store entry {Name} to guid {Guid}", internalName, newGuid);
-                }
-            }
-        }
-
-        if (storeMigrated)
+        if (profileMigrated)
         {
             this.config.QueueSave();
-            this.NotifyProfileDataChanged();
+            this.NotifyDataChanged();
         }
 
-        foreach (var profile in this.Profiles)
-            profile.MigrateProfilesToGuidsForPlugin(internalName, newGuid);
+        foreach (var folder in this.Folders)
+            folder.MigrateEmptyGUID(internalName, newGUID);
     }
 
     /// <summary>
-    /// Validate profiles for errors.
+    /// 校验方案与文件夹中是否存在重复工作 ID。
     /// </summary>
-    /// <exception cref="Exception">Thrown when a profile is not sane.</exception>
     public void ParanoiaValidateProfiles()
     {
         foreach (var profile in this.Profiles)
         {
-            var seenIds = new List<Guid>();
+            var seen = new HashSet<Guid>();
 
-            foreach (var pluginEntry in profile.Plugins)
+            foreach (var entry in profile.GetEntriesSnapshot())
             {
-                if (pluginEntry.WorkingPluginId != Guid.Empty && seenIds.Contains(pluginEntry.WorkingPluginId))
-                    throw new Exception
-                        ($"Plugin '{pluginEntry.WorkingPluginId}'('{pluginEntry.InternalName}') is twice in profile '{profile.Guid}'('{profile.Name}')");
-
-                if (pluginEntry.WorkingPluginId != Guid.Empty)
-                    seenIds.Add(pluginEntry.WorkingPluginId);
+                if (entry.WorkingPluginID != Guid.Empty && !seen.Add(entry.WorkingPluginID))
+                    throw new Exception($"Plugin '{entry.WorkingPluginID}'('{entry.InternalName}') is duplicated in profile '{profile.GUID}'('{profile.Name}')");
             }
         }
     }
 
-    [GeneratedRegex(@" \(.* Mix\)")]
-    private static partial Regex MixRegex();
-
-    private static (Guid WorkingPluginId, string? InternalName) ResolveTarget
-    (
-        ProfilePluginEntry                             entry,
-        IReadOnlyDictionary<Guid, LocalPlugin>         installedById,
-        IReadOnlyDictionary<string, List<LocalPlugin>> installedByInternalName
-    )
+    /// <summary>
+    /// 查找指定 GUID 的方案。
+    /// </summary>
+    /// <param name="profileGUID">方案 GUID。</param>
+    /// <returns>匹配的方案；未找到时返回 <see langword="null"/>。</returns>
+    public PluginProfile? FindProfile(Guid profileGUID)
     {
-        var resolved = ResolveInstalledPlugin(entry, installedById, installedByInternalName);
-        if (resolved != null)
-            return (resolved.EffectiveWorkingPluginId, resolved.Manifest.InternalName);
-
-        return (entry.WorkingPluginId, entry.InternalName);
+        using (this.dataLock.EnterScope())
+            return this.profiles.FirstOrDefault(x => x.GUID == profileGUID);
     }
 
-    private void UpsertPluginStatesLocked
-    (
-        IEnumerable<(Guid WorkingPluginId, string? InternalName, bool IsEnabled)> entries,
-        HashSet<Guid>?                                                            exclusiveKeepEnabledIds = null
-    )
+    /// <summary>
+    /// 查找指定 GUID 的文件夹。
+    /// </summary>
+    /// <param name="folderGUID">文件夹 GUID。</param>
+    /// <returns>匹配的文件夹；未找到时返回 <see langword="null"/>。</returns>
+    public PluginFolder? FindFolder(Guid folderGUID)
     {
-        var byId = new Dictionary<Guid, ProfileModelV1.ProfileModelV1Plugin>(this.pluginStatesStore.Plugins.Count);
-
-        foreach (var item in this.pluginStatesStore.Plugins)
-        {
-            if (item.WorkingPluginId != Guid.Empty)
-                byId.TryAdd(item.WorkingPluginId, item);
-        }
-
-        foreach (var (workingPluginId, internalName, isEnabled) in entries)
-        {
-            if (workingPluginId == Guid.Empty)
-                continue;
-
-            if (byId.TryGetValue(workingPluginId, out var existing))
-            {
-                existing.IsEnabled = isEnabled;
-                if (!internalName.IsNullOrEmpty())
-                    existing.InternalName = internalName;
-            }
-            else
-            {
-                var created = new ProfileModelV1.ProfileModelV1Plugin
-                {
-                    InternalName    = internalName,
-                    WorkingPluginId = workingPluginId,
-                    IsEnabled       = isEnabled,
-                };
-                this.pluginStatesStore.Plugins.Add(created);
-                byId[workingPluginId] = created;
-            }
-        }
-
-        if (exclusiveKeepEnabledIds != null)
-        {
-            foreach (var item in this.pluginStatesStore.Plugins)
-            {
-                if (item.WorkingPluginId != Guid.Empty && !exclusiveKeepEnabledIds.Contains(item.WorkingPluginId))
-                    item.IsEnabled = false;
-            }
-        }
+        using (this.dataLock.EnterScope())
+            return this.folders.FirstOrDefault(x => x.GUID == folderGUID);
     }
 
-    private async Task<PresetApplyResult> ApplyAllWantStatesCoreAsync(string reason, IReadOnlySet<Guid>? targetPluginIds = null)
+    private async Task<ApplyResult> ApplyAllWantStatesCoreAsync(string reason, HashSet<Guid>? targetPluginIDs = null)
     {
         var succeeded = 0;
         var skipped   = 0;
@@ -1005,58 +1020,46 @@ internal partial class ProfileManager : IServiceType
 
         try
         {
-            Log.Information("Getting want states... (reason={Reason})", reason);
-
-            HashSet<Guid> wantedPluginIds;
-
-            using (this.statesLock.EnterScope())
-            {
-                wantedPluginIds = this.pluginStatesStore.Plugins
-                                      .Where(x => x.WorkingPluginId != Guid.Empty && x.IsEnabled)
-                                      .Select(x => x.WorkingPluginId)
-                                      .ToHashSet();
-            }
-
+            var wantedPluginIDs = this.ActiveProfile.GetEnabledPluginIDs();
             Log.Information
             (
-                "Applying want states... (reason={Reason}, wantedCount={Count}, scoped={Scoped})",
+                "Applying want states... (reason={Reason}, profile={Profile}, wantedCount={Count}, scoped={Scoped})",
                 reason,
-                wantedPluginIds.Count,
-                targetPluginIds != null
+                this.ActiveProfile.Name,
+                wantedPluginIDs.Count,
+                targetPluginIDs != null
             );
 
-            var pending = new List<(LocalPlugin Plugin, bool WantThis, Task<bool> ApplyTask)>();
-            var batchId = Guid.NewGuid();
-
-            var pm = Service<PluginManager>.Get();
+            var pending = new List<PendingPluginApply>();
+            var batchID = Guid.NewGuid();
+            var pm      = Service<PluginManager>.Get();
 
             foreach (var installedPlugin in pm.InstalledPlugins)
             {
-                var pluginId = installedPlugin.EffectiveWorkingPluginId;
-                if (targetPluginIds != null && !targetPluginIds.Contains(pluginId))
+                var pluginID = installedPlugin.EffectiveWorkingPluginId;
+                if (targetPluginIDs != null && !targetPluginIDs.Contains(pluginID))
                     continue;
 
-                var wantThis = wantedPluginIds.Contains(pluginId);
+                var wantThis = wantedPluginIDs.Contains(pluginID);
 
-                if (wantThis && !installedPlugin.IsLoaded)
+                switch (wantThis, installedPlugin.IsLoaded)
                 {
-                    if (!installedPlugin.ApplicableForAutomaticLoads)
-                    {
-                        Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
-                        skipped++;
+                    case (true, false):
+                        if (!installedPlugin.ApplicableForAutomaticLoads)
+                        {
+                            Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
+                            skipped++;
+                            continue;
+                        }
+
+                        break;
+                    case (false, true):
+                        break;
+                    default:
                         continue;
-                    }
-                }
-                else if (!wantThis && installedPlugin.IsLoaded)
-                {
-                    // Proceed to unload below.
-                }
-                else
-                {
-                    continue;
                 }
 
-                var applyTask = pm.ApplyPluginRunningStateAsync(installedPlugin, wantThis, PluginLoadReason.Installer, batchId: batchId);
+                var applyTask = pm.ApplyPluginRunningStateAsync(installedPlugin, wantThis, PluginLoadReason.Installer, batchId: batchID);
 
                 if (applyTask.IsCompletedSuccessfully && !applyTask.Result)
                 {
@@ -1076,14 +1079,14 @@ internal partial class ProfileManager : IServiceType
                         "Disabling",
                     installedPlugin.Manifest.InternalName
                 );
-                pending.Add((installedPlugin, wantThis, applyTask));
+                pending.Add(new PendingPluginApply(installedPlugin, wantThis, applyTask));
             }
 
-            foreach (var (installedPlugin, wantThis, applyTask) in pending)
+            foreach (var item in pending)
             {
                 try
                 {
-                    var ran = await applyTask.ConfigureAwait(false);
+                    var ran = await item.ApplyTask.ConfigureAwait(false);
 
                     if (!ran)
                     {
@@ -1091,51 +1094,48 @@ internal partial class ProfileManager : IServiceType
                         continue;
                     }
 
-                    var matchedTarget = wantThis ?
-                                            installedPlugin.IsLoaded :
-                                            !installedPlugin.IsLoaded;
+                    var matchedTarget = item.WantThis ?
+                                            item.Plugin.IsLoaded :
+                                            !item.Plugin.IsLoaded;
                     if (matchedTarget)
                         succeeded++;
                     else
                         failed++;
                 }
-                catch (Exception e)
+                catch (Exception ex)
                 {
                     failed++;
-                    Log.Error(e, "Couldn't apply state for plugin {Name}", installedPlugin.Manifest.InternalName);
+                    Log.Error(ex, "Couldn't apply state for plugin {Name}", item.Plugin.Manifest.InternalName);
                 }
             }
 
             Log.Information("Applied! (reason={Reason}, succeeded={Succeeded}, skipped={Skipped}, failed={Failed})", reason, succeeded, skipped, failed);
-            return new PresetApplyResult(succeeded, skipped, failed);
+            return new ApplyResult(succeeded, skipped, failed);
         }
         finally
         {
-            this.NotifyProfileDataChanged();
+            this.NotifyDataChanged();
         }
     }
 
-    private string GenerateUniqueProfileName(string startingWith)
+    private static bool IsSameName(string left, string right) =>
+        string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static string GenerateUniqueName(string baseName, IEnumerable<string> existingNames)
     {
-        if (this.profiles.All(x => x.Name != startingWith))
-            return startingWith;
+        var used      = existingNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var candidate = baseName;
 
-        startingWith = MixRegex().Replace(startingWith, string.Empty);
+        for (var index = 2; used.Contains(candidate); index++)
+            candidate = $"{baseName} ({index})";
 
-        while (true)
-        {
-            var newName = $"{startingWith} ({CultureInfo.InvariantCulture.TextInfo.ToTitleCase(Util.GetRandomName())} Mix)";
-
-            if (this.profiles.All(x => x.Name != newName))
-                return newName;
-        }
+        return candidate;
     }
 
     private Dictionary<Guid, ProfilePluginSummary> GetOrRebuildSummaryCache()
     {
         var currentGeneration = Volatile.Read(ref this.summaryGeneration);
         var current           = Volatile.Read(ref this.summarySnapshot);
-
         if (current.Generation == currentGeneration)
             return current.Data;
 
@@ -1147,71 +1147,55 @@ internal partial class ProfileManager : IServiceType
                 return current.Data;
 
             var                                    pm                      = Service<PluginManager>.GetNullable();
-            Dictionary<Guid, LocalPlugin>?         installedById           = null;
+            Dictionary<Guid, LocalPlugin>?         installedByID           = null;
             Dictionary<string, List<LocalPlugin>>? installedByInternalName = null;
             if (pm != null)
-                (installedById, installedByInternalName) = BuildInstalledLookups(pm.InstalledPlugins);
+                (installedByID, installedByInternalName) = BuildInstalledLookups(pm.InstalledPlugins);
 
-            var stateByPlugin = new Dictionary<Guid, bool>();
+            var wantedIDs       = this.ActiveProfile.GetEnabledPluginIDs();
+            var foldersSnapshot = this.Folders;
+            var membersByPlugin = new Dictionary<Guid, List<Guid>>();
 
-            using (this.statesLock.EnterScope())
+            foreach (var folder in foldersSnapshot)
             {
-                foreach (var entry in this.pluginStatesStore.Plugins)
+                var folderGUID = folder.GUID;
+
+                foreach (var entry in folder.GetEntriesSnapshot())
                 {
-                    if (entry.WorkingPluginId != Guid.Empty)
-                        stateByPlugin[entry.WorkingPluginId] = entry.IsEnabled;
-                }
-            }
+                    var targetID = installedByID != null && installedByInternalName != null ?
+                                       ResolveInstalledPlugin
+                                           (entry.WorkingPluginID, entry.InternalName, installedByID, installedByInternalName)?.EffectiveWorkingPluginId ??
+                                       entry.WorkingPluginID :
+                                       entry.WorkingPluginID;
 
-            var       membersByPlugin = new Dictionary<Guid, List<Guid>>();
-            Profile[] snapshot;
-            using (this.profilesLock.EnterScope())
-                snapshot = this.profiles.ToArray();
-
-            foreach (var profile in snapshot)
-            {
-                var guid = profile.Guid;
-
-                foreach (var entry in profile.Plugins)
-                {
-                    var targetId = installedById != null && installedByInternalName != null ?
-                                       ResolveInstalledPlugin(entry, installedById, installedByInternalName)?.EffectiveWorkingPluginId ?? entry.WorkingPluginId :
-                                       entry.WorkingPluginId;
-
-                    if (targetId == Guid.Empty)
+                    if (targetID == Guid.Empty)
                         continue;
 
-                    if (!membersByPlugin.TryGetValue(targetId, out var members))
+                    if (!membersByPlugin.TryGetValue(targetID, out var members))
                     {
                         members                   = [];
-                        membersByPlugin[targetId] = members;
+                        membersByPlugin[targetID] = members;
                     }
 
-                    if (!members.Contains(guid))
-                        members.Add(guid);
+                    if (!members.Contains(folderGUID))
+                        members.Add(folderGUID);
                 }
             }
 
-            var newCache = new Dictionary<Guid, ProfilePluginSummary>(stateByPlugin.Count + membersByPlugin.Count);
+            var newCache = new Dictionary<Guid, ProfilePluginSummary>(wantedIDs.Count + membersByPlugin.Count);
 
-            foreach (var (workingPluginId, isWanted) in stateByPlugin)
+            foreach (var id in wantedIDs)
             {
-                if (membersByPlugin.TryGetValue(workingPluginId, out var members))
-                {
-                    newCache[workingPluginId] = new ProfilePluginSummary(isWanted, members.Count, members.ToArray());
-                }
+                if (membersByPlugin.TryGetValue(id, out var members))
+                    newCache[id] = new ProfilePluginSummary(true, members.Count, [.. members]);
                 else
-                {
-                    newCache[workingPluginId] = new ProfilePluginSummary(isWanted, 0, []);
-                }
+                    newCache[id] = new ProfilePluginSummary(true, 0, []);
             }
 
-            foreach (var (workingPluginId, members) in membersByPlugin)
+            foreach (var (id, members) in membersByPlugin)
             {
-                if (!newCache.ContainsKey(workingPluginId))
-                {
-                    newCache[workingPluginId] = new ProfilePluginSummary(false, members.Count, members.ToArray());
-                }
+                if (!newCache.ContainsKey(id))
+                    newCache[id] = new ProfilePluginSummary(false, members.Count, [.. members]);
             }
 
             var nextSnapshot = new SummarySnapshot(currentGeneration, newCache);
@@ -1220,141 +1204,351 @@ internal partial class ProfileManager : IServiceType
         }
     }
 
-    private ProfileModelV1 LoadProfilesFromConfigInitially()
+    private PluginProfile LoadFromConfigInitially()
     {
-        if (this.config.DefaultProfile is not ProfileModelV1 store)
+        var changed = false;
+
+        this.config.PluginProfiles           ??= [];
+        this.config.PluginFolders            ??= [];
+        this.config.CharacterProfileBindings ??= [];
+
+        // 一次性迁移旧版 DefaultProfile / SavedProfiles 数据
+        if (this.config.PluginProfiles.Count == 0 && (this.config.DefaultProfile != null || this.config.SavedProfiles is { Count: > 0 }))
         {
-            store                      = new ProfileModelV1();
-            this.config.DefaultProfile = store;
+            this.MigrateLegacyCollectionsLocked();
+            changed = true;
         }
 
-        this.config.SavedProfiles ??= [];
-
-        foreach (var profileModel in this.config.SavedProfiles)
+        if (this.config.FavoritePluginInternalName != null)
         {
-            this.profiles.Add(new Profile(this, profileModel));
+            this.MigrateLegacyFavoritesLocked();
+            changed = true;
         }
 
-        var existingById = new Dictionary<Guid, ProfileModelV1.ProfileModelV1Plugin>();
+        var defaultModel = this.config.PluginProfiles.FirstOrDefault(x => x.GUID == DefaultProfileGUID);
 
-        foreach (var entry in store.Plugins)
+        if (defaultModel == null)
         {
-            if (entry.WorkingPluginId != Guid.Empty)
-                existingById.TryAdd(entry.WorkingPluginId, entry);
-        }
-
-        var changed              = false;
-        var migratedCount        = 0;
-        var characterBoundModels = new List<ProfileModelV1>();
-
-        foreach (var profile in this.profiles)
-        {
-            if (profile.Model is not ProfileModelV1 modelV1)
-                continue;
-
-            var policy = modelV1.StartupPolicy ?? ProfileModelV1.ProfileStartupPolicy.RememberState;
-            var legacyEnabled = policy switch
+            defaultModel = new PluginProfileData
             {
-                ProfileModelV1.ProfileStartupPolicy.AlwaysEnable  => true,
-                ProfileModelV1.ProfileStartupPolicy.AlwaysDisable => false,
-                _                                                 => modelV1.IsEnabled,
+                GUID = DefaultProfileGUID,
+                Name = PluginProfile.DEFAULT_NAME
             };
-
-            if (!modelV1.EnableForCharacters)
-            {
-                foreach (var entry in modelV1.Plugins)
-                {
-                    if (entry.WorkingPluginId == Guid.Empty)
-                        continue;
-
-                    var wantsActive = legacyEnabled && entry.IsEnabled;
-
-                    if (existingById.TryGetValue(entry.WorkingPluginId, out var existing))
-                    {
-                        if (wantsActive && !existing.IsEnabled)
-                        {
-                            existing.IsEnabled = true;
-                            migratedCount++;
-                            changed = true;
-                        }
-                    }
-                    else
-                    {
-                        var added = new ProfileModelV1.ProfileModelV1Plugin
-                        {
-                            InternalName    = entry.InternalName,
-                            WorkingPluginId = entry.WorkingPluginId,
-                            IsEnabled       = wantsActive,
-                        };
-                        store.Plugins.Add(added);
-                        existingById[entry.WorkingPluginId] = added;
-                        migratedCount++;
-                        changed = true;
-                    }
-                }
-            }
-            else
-            {
-                characterBoundModels.Add(modelV1);
-
-                // Collections that were turned off must not start applying themselves on login.
-                // IsEnabled is always reset below, so RememberState can only be evaluated on the first migration.
-                if (policy == ProfileModelV1.ProfileStartupPolicy.AlwaysDisable ||
-                    (!legacyEnabled && !this.config.LegacyCollectionStateMigrated))
-                {
-                    modelV1.EnableForCharacters = false;
-                    changed                     = true;
-                }
-            }
-
-            if (modelV1.IsEnabled)
-            {
-                modelV1.IsEnabled = false;
-                changed           = true;
-            }
-
-            if (modelV1.StartupPolicy is not (null or ProfileModelV1.ProfileStartupPolicy.RememberState))
-            {
-                modelV1.StartupPolicy = ProfileModelV1.ProfileStartupPolicy.RememberState;
-                changed               = true;
-            }
+            this.config.PluginProfiles.Insert(0, defaultModel);
+            changed = true;
+        }
+        else if (defaultModel.Name != PluginProfile.DEFAULT_NAME)
+        {
+            defaultModel.Name = PluginProfile.DEFAULT_NAME;
+            changed           = true;
         }
 
-        // Initialize plugins that only belong to character-bound collections as disabled,
-        // without overriding entries already present in the store or enabled by non-character collections.
-        foreach (var modelV1 in characterBoundModels)
+        // 旧版本允许重名，而指令按名称查找，因此加载时为后出现的重名项追加序号。默认方案的名称固定，优先占用。
+        foreach (var model in this.config.PluginProfiles)
         {
-            foreach (var entry in modelV1.Plugins)
+            if (!ReferenceEquals(model, defaultModel))
             {
-                if (entry.WorkingPluginId == Guid.Empty || existingById.ContainsKey(entry.WorkingPluginId))
-                    continue;
+                var otherNames = this.profiles.Select(x => x.Name).Append(PluginProfile.DEFAULT_NAME);
+                var uniqueName = GenerateUniqueName(model.Name, otherNames);
+                changed    |= uniqueName != model.Name;
+                model.Name =  uniqueName;
+            }
 
-                var added = new ProfileModelV1.ProfileModelV1Plugin
-                {
-                    InternalName    = entry.InternalName,
-                    WorkingPluginId = entry.WorkingPluginId,
-                    IsEnabled       = false,
-                };
-                store.Plugins.Add(added);
-                existingById[entry.WorkingPluginId] = added;
-                migratedCount++;
+            this.profiles.Add(new PluginProfile(model));
+        }
+
+        foreach (var model in this.config.PluginFolders)
+        {
+            var uniqueName = GenerateUniqueName(model.Name, this.folders.Select(x => x.Name));
+            changed    |= uniqueName != model.Name;
+            model.Name =  uniqueName;
+            this.folders.Add(new PluginFolder(this, model));
+        }
+
+        var validProfileGUIDs = this.profiles.Select(x => x.GUID).ToHashSet();
+        var seenCharacters    = new HashSet<ulong>();
+
+        foreach (var binding in this.config.CharacterProfileBindings.ToArray())
+        {
+            if (binding.ContentID == 0 || !validProfileGUIDs.Contains(binding.ProfileGUID) || !seenCharacters.Add(binding.ContentID))
+            {
+                this.config.CharacterProfileBindings.Remove(binding);
                 changed = true;
+                continue;
             }
+
+            this.characterBindings.Add(binding);
         }
 
-        if (!this.config.LegacyCollectionStateMigrated)
+        var active = this.profiles.FirstOrDefault(x => x.GUID == this.config.ActiveProfileGUID) ??
+                     this.profiles.First(x => x.IsDefault);
+
+        if (this.config.ActiveProfileGUID != active.GUID)
         {
-            this.config.LegacyCollectionStateMigrated = true;
-            changed                                   = true;
+            this.config.ActiveProfileGUID = active.GUID;
+            changed                       = true;
         }
 
         if (changed)
-        {
-            Log.Information("Migrated/normalized legacy collections into plugin state store ({Count} plugin state update(s))", migratedCount);
             this.config.QueueSave();
-        }
 
         Interlocked.Increment(ref this.summaryGeneration);
-        return store;
+        return active;
     }
+
+    private void MigrateLegacyCollectionsLocked()
+    {
+        var defaultModel = new PluginProfileData
+        {
+            GUID = DefaultProfileGUID,
+            Name = PluginProfile.DEFAULT_NAME
+        };
+
+        var seenDefaultIDs = new HashSet<Guid>();
+
+        if (this.config.DefaultProfile is ProfileModelV1 legacyDefault)
+        {
+            foreach (var entry in legacyDefault.Plugins)
+            {
+                if (entry.WorkingPluginId == Guid.Empty || !seenDefaultIDs.Add(entry.WorkingPluginId))
+                    continue;
+
+                defaultModel.Plugins.Add
+                (
+                    new PluginProfileEntry
+                    {
+                        WorkingPluginID = entry.WorkingPluginId,
+                        InternalName    = entry.InternalName,
+                        IsEnabled       = entry.IsEnabled
+                    }
+                );
+            }
+        }
+
+        this.config.PluginProfiles.Add(defaultModel);
+
+        if (this.config.SavedProfiles != null)
+        {
+            foreach (var saved in this.config.SavedProfiles)
+            {
+                if (saved is not ProfileModelV1 modelV1)
+                    continue;
+
+                var name = string.IsNullOrWhiteSpace(modelV1.Name) ?
+                               "迁移的合集" :
+                               modelV1.Name.Trim();
+
+                if (modelV1.EnableForCharacters && modelV1.EnabledCharacters is { Count: > 0 })
+                {
+                    var migratedProfile = new PluginProfileData
+                    {
+                        GUID = modelV1.Guid == Guid.Empty || modelV1.Guid == DefaultProfileGUID ?
+                                   Guid.NewGuid() :
+                                   modelV1.Guid,
+                        Name = name
+                    };
+
+                    var byID = new Dictionary<Guid, PluginProfileEntry>();
+
+                    foreach (var baseEntry in defaultModel.Plugins)
+                    {
+                        var copy = new PluginProfileEntry
+                        {
+                            WorkingPluginID = baseEntry.WorkingPluginID,
+                            InternalName    = baseEntry.InternalName,
+                            IsEnabled       = baseEntry.IsEnabled
+                        };
+                        migratedProfile.Plugins.Add(copy);
+                        byID[copy.WorkingPluginID] = copy;
+                    }
+
+                    foreach (var entry in modelV1.Plugins)
+                    {
+                        if (entry.WorkingPluginId == Guid.Empty)
+                            continue;
+
+                        if (byID.TryGetValue(entry.WorkingPluginId, out var existing))
+                            existing.IsEnabled = entry.IsEnabled;
+                        else
+                        {
+                            var added = new PluginProfileEntry
+                            {
+                                WorkingPluginID = entry.WorkingPluginId,
+                                InternalName    = entry.InternalName,
+                                IsEnabled       = entry.IsEnabled
+                            };
+                            migratedProfile.Plugins.Add(added);
+                            byID[added.WorkingPluginID] = added;
+                        }
+                    }
+
+                    this.config.PluginProfiles.Add(migratedProfile);
+
+                    foreach (var ch in modelV1.EnabledCharacters)
+                    {
+                        if (ch.ContentId == 0)
+                            continue;
+
+                        this.config.CharacterProfileBindings.Add
+                        (
+                            new CharacterProfileBinding
+                            {
+                                ContentID   = ch.ContentId,
+                                DisplayName = ch.DisplayName,
+                                ServerName  = ch.ServerName,
+                                ProfileGUID = migratedProfile.GUID
+                            }
+                        );
+                    }
+                }
+                else
+                {
+                    var migratedFolder = new PluginFolderData
+                    {
+                        GUID = modelV1.Guid == Guid.Empty ?
+                                   Guid.NewGuid() :
+                                   modelV1.Guid,
+                        Name = name
+                    };
+
+                    foreach (var entry in modelV1.Plugins)
+                    {
+                        if (entry.WorkingPluginId == Guid.Empty && string.IsNullOrWhiteSpace(entry.InternalName))
+                            continue;
+
+                        migratedFolder.Plugins.Add
+                        (
+                            new PluginFolderEntry
+                            {
+                                WorkingPluginID = entry.WorkingPluginId,
+                                InternalName    = entry.InternalName ?? string.Empty
+                            }
+                        );
+                    }
+
+                    this.config.PluginFolders.Add(migratedFolder);
+                }
+            }
+        }
+
+        this.config.DefaultProfile = null;
+        this.config.SavedProfiles  = null;
+        Log.Information
+        (
+            "Migrated legacy collections: {Profiles} profile(s), {Folders} folder(s), {Bindings} character binding(s)",
+            this.config.PluginProfiles.Count,
+            this.config.PluginFolders.Count,
+            this.config.CharacterProfileBindings.Count
+        );
+    }
+
+    private void MigrateLegacyFavoritesLocked()
+    {
+        var seen    = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var entries = new List<PluginFolderEntry>();
+
+        foreach (var rawName in this.config.FavoritePluginInternalName!)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+                continue;
+
+            var name = rawName.Trim();
+            if (!seen.Add(name))
+                continue;
+
+            entries.Add
+            (
+                new PluginFolderEntry
+                {
+                    WorkingPluginID = Guid.Empty,
+                    InternalName    = name
+                }
+            );
+        }
+
+        if (entries.Count > 0)
+        {
+            var migratedFolder = new PluginFolderData
+            {
+                GUID    = Guid.NewGuid(),
+                Name    = "收藏",
+                Plugins = entries
+            };
+            this.config.PluginFolders.Insert(0, migratedFolder);
+            Log.Information("Migrated {Count} legacy favorite plugin(s) into folder '{Name}'", entries.Count, migratedFolder.Name);
+        }
+
+        this.config.FavoritePluginInternalName = null;
+    }
+
+    /// <summary>
+    /// 重命名方案或文件夹的结果。
+    /// </summary>
+    internal enum RenameResult
+    {
+        /// <summary>
+        /// 重命名成功。
+        /// </summary>
+        Success,
+
+        /// <summary>
+        /// 目标不存在、不可重命名或名称为空。
+        /// </summary>
+        Invalid,
+
+        /// <summary>
+        /// 名称已被其他方案或文件夹使用。
+        /// </summary>
+        NameInUse
+    }
+
+    /// <summary>
+    /// 批量应用或切换方案的执行结果摘要。
+    /// </summary>
+    /// <param name="Succeeded">成功变更运行状态的插件数。</param>
+    /// <param name="Skipped">因繁忙或不符合自动加载条件而跳过的插件数。</param>
+    /// <param name="Failed">变更运行状态失败的插件数。</param>
+    internal readonly record struct ApplyResult
+    (
+        int Succeeded,
+        int Skipped,
+        int Failed
+    );
+
+    /// <summary>
+    /// 角色与方案绑定的只读快照。
+    /// </summary>
+    /// <param name="ContentID">角色 Content ID。</param>
+    /// <param name="DisplayName">角色显示名。</param>
+    /// <param name="ServerName">服务器名称。</param>
+    /// <param name="ProfileGUID">绑定的方案 GUID。</param>
+    internal readonly record struct CharacterBinding
+    (
+        ulong  ContentID,
+        string DisplayName,
+        string ServerName,
+        Guid   ProfileGUID
+    );
+
+    private readonly record struct PendingPluginApply
+    (
+        LocalPlugin Plugin,
+        bool        WantThis,
+        Task<bool>  ApplyTask
+    );
+
+    private sealed record SummarySnapshot
+    (
+        long                                   Generation,
+        Dictionary<Guid, ProfilePluginSummary> Data
+    );
+
+    #region 常量
+
+    /// <summary>
+    /// 内置默认方案的固定哨兵 GUID。
+    /// </summary>
+    public static readonly Guid DefaultProfileGUID = new("00000000-0000-0000-0000-000000000001");
+
+    #endregion
 }

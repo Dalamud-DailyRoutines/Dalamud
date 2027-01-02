@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Data;
@@ -18,9 +17,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
-
 using Lumina.Data.Files;
-
 using TerraFX.Interop.DirectX;
 
 namespace Dalamud.Interface.ManagedFontAtlas.Internals;
@@ -32,81 +29,99 @@ namespace Dalamud.Interface.ManagedFontAtlas.Internals;
 internal sealed partial class FontAtlasFactory
     : IInternalDisposableService, GamePrebakedFontHandle.IGameFontTextureProvider
 {
-    private readonly DisposeSafety.ScopedFinalizer scopedFinalizer = new();
-    private readonly CancellationTokenSource cancellationTokenSource;
-    private readonly IReadOnlyDictionary<GameFontFamilyAndSize, Task<byte[]>> fdtFiles;
-    private readonly IReadOnlyDictionary<string, Task<Task<TexFile>[]>> texFiles;
+    private readonly DisposeSafety.ScopedFinalizer                             scopedFinalizer = new();
+    private readonly CancellationTokenSource                                   cancellationTokenSource;
+    private readonly IReadOnlyDictionary<GameFontFamilyAndSize, Task<byte[]>>  fdtFiles;
+    private readonly IReadOnlyDictionary<string, Task<Task<TexFile>[]>>        texFiles;
     private readonly IReadOnlyDictionary<string, Task<IDalamudTextureWrap?[]>> prebakedTextureWraps;
-    private readonly Task<ushort[]> defaultGlyphRanges;
-    private readonly DalamudAssetManager dalamudAssetManager;
+    private readonly Task<ushort[]>                                            defaultGlyphRanges;
+    private readonly DalamudAssetManager                                       dalamudAssetManager;
 
     [ServiceManager.ServiceConstructor]
-    private FontAtlasFactory(
-        DataManager dataManager,
-        Framework framework,
-        GameLifecycle gameLifecycle,
-        InterfaceManager interfaceManager,
-        DalamudAssetManager dalamudAssetManager)
+    private FontAtlasFactory
+    (
+        DataManager         dataManager,
+        Framework           framework,
+        GameLifecycle       gameLifecycle,
+        InterfaceManager    interfaceManager,
+        DalamudAssetManager dalamudAssetManager
+    )
     {
-        this.Framework = framework;
-        this.InterfaceManager = interfaceManager;
-        this.dalamudAssetManager = dalamudAssetManager;
+        this.Framework               = framework;
+        this.InterfaceManager        = interfaceManager;
+        this.dalamudAssetManager     = dalamudAssetManager;
         this.cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(gameLifecycle.GameShuttingDownToken);
         this.BackendTask = Service<InterfaceManager.InterfaceManagerWithScene>
-                         .GetAsync()
-                         .ContinueWith(r => r.Result.Manager.Backend);
+                           .GetAsync()
+                           .ContinueWith(r => r.Result.Manager.Backend);
 
         var gffasInfo = Enum.GetValues<GameFontFamilyAndSize>()
-                            .Select(
-                                x =>
-                                    (
-                                        Font: x,
-                                        Attr: x.GetAttribute<GameFontFamilyAndSizeAttribute>()))
+                            .Select
+                            (x =>
+                                 (
+                                     Font: x,
+                                     Attr: x.GetAttribute<GameFontFamilyAndSizeAttribute>())
+                            )
                             .Where(x => x.Attr is not null)
                             .ToArray();
         var texPaths = gffasInfo.Select(x => x.Attr.TexPathFormat).Distinct().ToArray();
 
-        this.fdtFiles = gffasInfo.ToImmutableDictionary(
+        this.fdtFiles = gffasInfo.ToImmutableDictionary
+        (
             x => x.Font,
-            x => Task.Run(() => dataManager.GetFile(x.Attr.Path)!.Data));
-        var channelCountsTask = texPaths.ToImmutableDictionary(
+            x => Task.Run(() => dataManager.GetFile(x.Attr.Path)!.Data)
+        );
+        var channelCountsTask = texPaths.ToImmutableDictionary
+        (
             x => x,
-            x => Task.WhenAll(
+            x => Task.WhenAll
+                     (
                          gffasInfo.Where(y => y.Attr.TexPathFormat == x)
-                                  .Select(y => this.fdtFiles[y.Font]))
-                     .ContinueWith(
-                         files => 1 + files.Result.Max(
-                                      file =>
-                                      {
-                                          unsafe
-                                          {
-                                              using var pin = file.AsMemory().Pin();
-                                              var fdt = new FdtFileView(pin.Pointer, file.Length);
-                                              return fdt.MaxTextureIndex;
-                                          }
-                                      })));
-        this.prebakedTextureWraps = channelCountsTask.ToImmutableDictionary(
+                                  .Select(y => this.fdtFiles[y.Font])
+                     )
+                     .ContinueWith
+                     (files => 1 +
+                               files.Result.Max
+                               (file =>
+                                   {
+                                       unsafe
+                                       {
+                                           using var pin = file.AsMemory().Pin();
+                                           var       fdt = new FdtFileView(pin.Pointer, file.Length);
+                                           return fdt.MaxTextureIndex;
+                                       }
+                                   }
+                               )
+                     )
+        );
+        this.prebakedTextureWraps = channelCountsTask.ToImmutableDictionary
+        (
             x => x.Key,
-            x => x.Value.ContinueWith(y => new IDalamudTextureWrap?[y.Result]));
-        this.texFiles = channelCountsTask.ToImmutableDictionary(
+            x => x.Value.ContinueWith(y => new IDalamudTextureWrap?[y.Result])
+        );
+        this.texFiles = channelCountsTask.ToImmutableDictionary
+        (
             x => x.Key,
-            x => x.Value.ContinueWith(
-                y => Enumerable
-                     .Range(1, 1 + ((y.Result - 1) / 4))
-                     .Select(z => Task.Run(() => dataManager.GetFile<TexFile>(string.Format(x.Key, z))!))
-                     .ToArray()));
+            x => x.Value.ContinueWith
+            (y => Enumerable
+                  .Range(1, 1 + ((y.Result - 1) / 4))
+                  .Select(z => Task.Run(() => dataManager.GetFile<TexFile>(string.Format(x.Key, z))!))
+                  .ToArray()
+            )
+        );
         this.defaultGlyphRanges =
             this.fdtFiles[GameFontFamilyAndSize.Axis12]
-                .ContinueWith(
-                    file =>
+                .ContinueWith
+                (file =>
                     {
                         unsafe
                         {
                             using var pin = file.Result.AsMemory().Pin();
-                            var fdt = new FdtFileView(pin.Pointer, file.Result.Length);
+                            var       fdt = new FdtFileView(pin.Pointer, file.Result.Length);
                             return fdt.ToGlyphRanges();
                         }
-                    });
+                    }
+                );
     }
 
     /// <summary>
@@ -115,16 +130,19 @@ internal sealed partial class FontAtlasFactory
     public IFontSpec? DefaultFontSpecOverride { get; set; } = null;
 
     /// <summary>
+    /// Gets the fallback default font specification used when no user font is configured.
+    /// </summary>
+    public static SingleFontSpec FallbackDefaultFontSpec => new()
+    {
+        FontId = new DalamudAssetFontAndFamilyId(DalamudAsset.HarmonyOSSansSCRegular),
+        SizePx = InterfaceManager.DefaultFontSizePx
+    };
+
+    /// <summary>
     /// Gets the default font ID.
     /// </summary>
     public IFontSpec DefaultFontSpec =>
-        this.DefaultFontSpecOverride
-        ?? Service<DalamudConfiguration>.Get().DefaultFontSpec
-        ?? new SingleFontSpec()
-        {
-            FontId = new GameFontAndFamilyId(GameFontFamily.Axis),
-            SizePx = InterfaceManager.DefaultFontSizePx,
-        };
+        this.DefaultFontSpecOverride ?? Service<DalamudConfiguration>.Get().DefaultFontSpec ?? FallbackDefaultFontSpec;
 
     /// <summary>
     /// Gets the service instance of <see cref="Framework"/>.
@@ -174,11 +192,13 @@ internal sealed partial class FontAtlasFactory
     /// <param name="isGlobalScaled">Whether the fonts in the atlas is global scaled.</param>
     /// <param name="ownerPlugin">The owner plugin, if any.</param>
     /// <returns>The new font atlas.</returns>
-    public IFontAtlas CreateFontAtlas(
-        string atlasName,
+    public IFontAtlas CreateFontAtlas
+    (
+        string                   atlasName,
         FontAtlasAutoRebuildMode autoRebuildMode,
-        bool isGlobalScaled = true,
-        LocalPlugin? ownerPlugin = null) =>
+        bool                     isGlobalScaled = true,
+        LocalPlugin?             ownerPlugin    = null
+    ) =>
         new DalamudFontAtlas(this, atlasName, autoRebuildMode, isGlobalScaled, ownerPlugin);
 
     /// <summary>
@@ -188,15 +208,19 @@ internal sealed partial class FontAtlasFactory
     /// <param name="asset">The font.</param>
     /// <param name="fontConfig">The font config.</param>
     /// <returns>The address and size.</returns>
-    public ImFontPtr AddFont(
+    public ImFontPtr AddFont
+    (
         IFontAtlasBuildToolkitPreBuild toolkitPreBuild,
-        DalamudAsset asset,
-        in SafeFontConfig fontConfig) =>
-        toolkitPreBuild.AddFontFromStream(
+        DalamudAsset                   asset,
+        in SafeFontConfig              fontConfig
+    ) =>
+        toolkitPreBuild.AddFontFromStream
+        (
             this.dalamudAssetManager.CreateStream(asset),
             fontConfig,
             false,
-            $"Asset({asset})");
+            $"Asset({asset})"
+        );
 
     /// <summary>
     /// Gets the <see cref="FdtReader"/> for the <see cref="GameFontFamilyAndSize"/>.
@@ -208,8 +232,9 @@ internal sealed partial class FontAtlasFactory
     /// <inheritdoc/>
     public unsafe MemoryHandle CreateFdtFileView(GameFontFamilyAndSize gffas, out FdtFileView fdtFileView)
     {
-        var arr = ExtractResult(this.fdtFiles[gffas]);
+        var arr    = ExtractResult(this.fdtFiles[gffas]);
         var handle = arr.AsMemory().Pin();
+
         try
         {
             fdtFileView = new(handle.Pointer, arr.Length);
@@ -235,32 +260,45 @@ internal sealed partial class FontAtlasFactory
     {
         lock (this.prebakedTextureWraps[texPathFormat])
         {
-            var wraps = ExtractResult(this.prebakedTextureWraps[texPathFormat]);
-            var fileIndex = textureIndex / 4;
+            var wraps        = ExtractResult(this.prebakedTextureWraps[texPathFormat]);
+            var fileIndex    = textureIndex / 4;
             var channelIndex = FdtReader.FontTableEntry.TextureChannelOrder[textureIndex % 4];
             wraps[textureIndex] ??= this.GetChannelTexture(texPathFormat, fileIndex, channelIndex);
             return wraps[textureIndex].CreateWrapSharingLowLevelResource();
         }
     }
 
-    private static T ExtractResult<T>(Task<T> t) => t.IsCompleted ? t.Result : t.GetAwaiter().GetResult();
+    private static T ExtractResult<T>(Task<T> t) => t.IsCompleted ?
+                                                        t.Result :
+                                                        t.GetAwaiter().GetResult();
 
-    private static unsafe void ExtractChannelFromB8G8R8A8(
-        Span<byte> target,
+    private static unsafe void ExtractChannelFromB8G8R8A8
+    (
+        Span<byte>         target,
         ReadOnlySpan<byte> source,
-        int channelIndex,
-        bool targetIsB4G4R4A4)
+        int                channelIndex,
+        bool               targetIsB4G4R4A4
+    )
     {
-        var numPixels = Math.Min(source.Length / 4, target.Length / (targetIsB4G4R4A4 ? 2 : 4));
+        var numPixels = Math.Min
+        (
+            source.Length / 4,
+            target.Length /
+            (targetIsB4G4R4A4 ?
+                 2 :
+                 4)
+        );
 
         fixed (byte* sourcePtrImmutable = source)
         {
             var rptr = sourcePtrImmutable + channelIndex;
+
             fixed (void* targetPtr = target)
             {
                 if (targetIsB4G4R4A4)
                 {
                     var wptr = (ushort*)targetPtr;
+
                     while (numPixels-- > 0)
                     {
                         *wptr = (ushort)((*rptr << 8) | 0x0FFF);
@@ -271,6 +309,7 @@ internal sealed partial class FontAtlasFactory
                 else
                 {
                     var wptr = (uint*)targetPtr;
+
                     while (numPixels-- > 0)
                     {
                         *wptr = (uint)((*rptr << 24) | 0x00FFFFFF);
@@ -282,22 +321,36 @@ internal sealed partial class FontAtlasFactory
         }
     }
 
-    private static unsafe void ExtractChannelFromB4G4R4A4(
-        Span<byte> target,
+    private static unsafe void ExtractChannelFromB4G4R4A4
+    (
+        Span<byte>         target,
         ReadOnlySpan<byte> source,
-        int channelIndex,
-        bool targetIsB4G4R4A4)
+        int                channelIndex,
+        bool               targetIsB4G4R4A4
+    )
     {
-        var numPixels = Math.Min(source.Length / 2, target.Length / (targetIsB4G4R4A4 ? 2 : 4));
+        var numPixels = Math.Min
+        (
+            source.Length / 2,
+            target.Length /
+            (targetIsB4G4R4A4 ?
+                 2 :
+                 4)
+        );
+
         fixed (byte* sourcePtrImmutable = source)
         {
             var rptr = sourcePtrImmutable + (channelIndex / 2);
-            var rshift = (channelIndex & 1) == 0 ? 0 : 4;
+            var rshift = (channelIndex & 1) == 0 ?
+                             0 :
+                             4;
+
             fixed (void* targetPtr = target)
             {
                 if (targetIsB4G4R4A4)
                 {
                     var wptr = (ushort*)targetPtr;
+
                     while (numPixels-- > 0)
                     {
                         *wptr = (ushort)(((*rptr >> rshift) << 12) | 0x0FFF);
@@ -308,11 +361,12 @@ internal sealed partial class FontAtlasFactory
                 else
                 {
                     var wptr = (uint*)targetPtr;
+
                     while (numPixels-- > 0)
                     {
                         var v = (*rptr >> rshift) & 0xF;
-                        v |= v << 4;
-                        *wptr = (uint)((v << 24) | 0x00FFFFFF);
+                        v     |= v << 4;
+                        *wptr =  (uint)((v << 24) | 0x00FFFFFF);
                         wptr++;
                         rptr += 2;
                     }
@@ -323,16 +377,20 @@ internal sealed partial class FontAtlasFactory
 
     private IDalamudTextureWrap GetChannelTexture(string texPathFormat, int fileIndex, int channelIndex)
     {
-        var texFile = ExtractResult(ExtractResult(this.texFiles[texPathFormat])[fileIndex]);
+        var texFile   = ExtractResult(ExtractResult(this.texFiles[texPathFormat])[fileIndex]);
         var numPixels = texFile.Header.Width * texFile.Header.Height;
 
         _ = Service<InterfaceManager.InterfaceManagerWithScene>.Get();
         var targetIsB4G4R4A4 = this.TextureManager.IsDxgiFormatSupported(DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM);
-        var bpp = targetIsB4G4R4A4 ? 2 : 4;
+        var bpp = targetIsB4G4R4A4 ?
+                      2 :
+                      4;
         var buffer = ArrayPool<byte>.Shared.Rent(numPixels * bpp);
+
         try
         {
             var sliceSpan = texFile.SliceSpan(0, 0, out _, out _, out _);
+
             switch (texFile.Header.Format)
             {
                 case TexFile.TextureFormat.B4G4R4A4:
@@ -349,17 +407,23 @@ internal sealed partial class FontAtlasFactory
                     break;
             }
 
-            return this.scopedFinalizer.Add(
-                this.TextureManager.CreateFromRaw(
-                    new(
+            return this.scopedFinalizer.Add
+            (
+                this.TextureManager.CreateFromRaw
+                (
+                    new
+                    (
                         texFile.Header.Width,
                         texFile.Header.Height,
-                        (int)(targetIsB4G4R4A4
-                                  ? DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM
-                                  : DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM),
-                        texFile.Header.Width * bpp),
+                        (int)(targetIsB4G4R4A4 ?
+                                  DXGI_FORMAT.DXGI_FORMAT_B4G4R4A4_UNORM :
+                                  DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM),
+                        texFile.Header.Width * bpp
+                    ),
                     buffer,
-                    $"{nameof(FontAtlasFactory)}[{texPathFormat.Format(fileIndex)}][{channelIndex}]"));
+                    $"{nameof(FontAtlasFactory)}[{texPathFormat.Format(fileIndex)}][{channelIndex}]"
+                )
+            );
         }
         finally
         {

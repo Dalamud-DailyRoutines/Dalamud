@@ -8,8 +8,6 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
 /// </summary>
 internal static class PluginSearchText
 {
-    public const int DefaultChineseSplitMaxGap = 8;
-
     /// <summary>
     /// 保留词边界的归一化：FormKD 去变音符、字母数字转小写，其余连续非字母数字字符折叠为单个空格并去除首尾空格。
     /// </summary>
@@ -18,8 +16,10 @@ internal static class PluginSearchText
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
 
-        var source  = raw.IsNormalized(NormalizationForm.FormKD) ? raw : raw.Normalize(NormalizationForm.FormKD);
-        var builder = new StringBuilder(source.Length);
+        var source = raw.IsNormalized(NormalizationForm.FormKD) ?
+                         raw :
+                         raw.Normalize(NormalizationForm.FormKD);
+        var        builder    = new StringBuilder(source.Length);
         Span<char> lowerChars = stackalloc char[2];
 
         foreach (var rune in source.EnumerateRunes())
@@ -52,8 +52,10 @@ internal static class PluginSearchText
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
 
-        var source  = raw.IsNormalized(NormalizationForm.FormKD) ? raw : raw.Normalize(NormalizationForm.FormKD);
-        var builder = new StringBuilder(source.Length);
+        var source = raw.IsNormalized(NormalizationForm.FormKD) ?
+                         raw :
+                         raw.Normalize(NormalizationForm.FormKD);
+        var        builder    = new StringBuilder(source.Length);
         Span<char> lowerChars = stackalloc char[2];
 
         foreach (var rune in source.EnumerateRunes())
@@ -80,15 +82,17 @@ internal static class PluginSearchText
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
 
-        var text    = raw.IsNormalized(NormalizationForm.FormKC) ? raw : raw.Normalize(NormalizationForm.FormKC);
+        var text = raw.IsNormalized(NormalizationForm.FormKC) ?
+                       raw :
+                       raw.Normalize(NormalizationForm.FormKC);
         var builder = new StringBuilder(text.Length + 4);
 
         for (var i = 0; i < text.Length; i++)
         {
             var ch = text[i];
-            if (i > 0 &&
+            if (i > 0                  &&
                 char.IsAsciiLetter(ch) &&
-                char.IsUpper(ch) &&
+                char.IsUpper(ch)       &&
                 (char.IsLower(text[i - 1]) || (i + 1 < text.Length && char.IsLower(text[i + 1]))))
                 builder.Append(' ');
 
@@ -106,7 +110,9 @@ internal static class PluginSearchText
         if (string.IsNullOrWhiteSpace(raw))
             return string.Empty;
 
-        var text    = raw.IsNormalized(NormalizationForm.FormKC) ? raw : raw.Normalize(NormalizationForm.FormKC);
+        var text = raw.IsNormalized(NormalizationForm.FormKC) ?
+                       raw :
+                       raw.Normalize(NormalizationForm.FormKC);
         var builder = new StringBuilder();
 
         for (var i = 0; i < text.Length; i++)
@@ -115,7 +121,7 @@ internal static class PluginSearchText
             if (!char.IsAsciiLetter(ch))
                 continue;
 
-            var isBoundary = i == 0 ||
+            var isBoundary = i == 0                             ||
                              !char.IsLetterOrDigit(text[i - 1]) ||
                              (char.IsUpper(ch) &&
                               (char.IsLower(text[i - 1]) ||
@@ -182,6 +188,7 @@ internal static class PluginSearchText
             return -1;
 
         var offset = 0;
+
         while (offset <= text.Length - needle.Length)
         {
             var found = text[offset..].IndexOf(needle, StringComparison.Ordinal);
@@ -189,7 +196,7 @@ internal static class PluginSearchText
                 return -1;
 
             var start = offset + found;
-            var end   = start + needle.Length;
+            var end   = start  + needle.Length;
             if (IsAsciiWordBoundaryBefore(text, start) && IsAsciiWordBoundaryAfter(text, end))
                 return start;
 
@@ -208,6 +215,7 @@ internal static class PluginSearchText
             return -1;
 
         var offset = 0;
+
         while (offset <= text.Length - needle.Length)
         {
             var found = text[offset..].IndexOf(needle, StringComparison.Ordinal);
@@ -236,6 +244,7 @@ internal static class PluginSearchText
         var requireAfter  = char.IsAsciiLetterOrDigit(needle[^1]);
 
         var offset = 0;
+
         while (offset <= text.Length - needle.Length)
         {
             var found = text[offset..].IndexOf(needle, StringComparison.Ordinal);
@@ -243,7 +252,7 @@ internal static class PluginSearchText
                 return -1;
 
             var start = offset + found;
-            var end   = start + needle.Length;
+            var end   = start  + needle.Length;
 
             var okBefore = !requireBefore || IsAsciiWordBoundaryBefore(text, start);
             var okAfter  = !requireAfter  || IsAsciiWordBoundaryAfter(text, end);
@@ -259,7 +268,7 @@ internal static class PluginSearchText
     /// <summary>
     /// 纯中文二段跳字匹配：枚举切分点（每段至少 2 字），并对左段每一次出现检查前后窗口是否包含右段（支持倒序）。
     /// </summary>
-    public static bool MatchesChineseSplit(ReadOnlySpan<char> text, ReadOnlySpan<char> term, int maxGap = DefaultChineseSplitMaxGap)
+    public static bool MatchesChineseSplit(ReadOnlySpan<char> text, ReadOnlySpan<char> term, int maxGap = DEFAULT_CHINESE_SPLIT_MAX_GAP)
     {
         if (term.Length < 4 || text.Length < 4)
             return false;
@@ -270,6 +279,7 @@ internal static class PluginSearchText
             var right = term[split..];
 
             var offset = 0;
+
             while (offset <= text.Length - left.Length)
             {
                 var found = text[offset..].IndexOf(left, StringComparison.Ordinal);
@@ -277,7 +287,7 @@ internal static class PluginSearchText
                     break;
 
                 var start = offset + found;
-                var end   = start + left.Length;
+                var end   = start  + left.Length;
 
                 var rightWindowLen = Math.Min(text.Length - end, right.Length + maxGap);
                 if (rightWindowLen >= right.Length &&
@@ -296,4 +306,10 @@ internal static class PluginSearchText
 
         return false;
     }
+
+    #region 常量
+
+    public const int DEFAULT_CHINESE_SPLIT_MAX_GAP = 8;
+
+    #endregion
 }

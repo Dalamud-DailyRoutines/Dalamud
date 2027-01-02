@@ -32,10 +32,9 @@ internal readonly record struct PluginSearchScore
             return cmp;
 
         cmp = other.Total.CompareTo(this.Total);
-        if (cmp != 0)
-            return cmp;
-
-        return this.NameLength.CompareTo(other.NameLength);
+        return cmp != 0 ?
+                   cmp :
+                   this.NameLength.CompareTo(other.NameLength);
     }
 }
 
@@ -147,6 +146,7 @@ internal static class PluginSearchMatcher
         foreach (var term in query.PositiveTerms)
         {
             var best = 0;
+
             foreach (var field in entry.Fields)
             {
                 var score = ScoreField(field, term);
@@ -163,16 +163,14 @@ internal static class PluginSearchMatcher
             total += best;
         }
 
-        var phrase         = 0;
-        var exactNameMatch = false;
-        if (query.PositiveTerms.Length >= 2 && entry.NameField != null)
-            (phrase, exactNameMatch) = ScorePhraseOnName(entry.NameField, query.PhraseLiteral, query.PhraseCompact);
-        else if (query.PositiveTerms.Length == 1 && entry.NameField != null)
+        var (phrase, exactNameMatch) = query.PositiveTerms.Length switch
         {
-            var single = query.PositiveTerms[0];
-            exactNameMatch = string.Equals(entry.NameField.LiteralText, single.Literal, StringComparison.Ordinal) ||
-                             (!single.Exact && string.Equals(entry.NameField.Text, single.Compact, StringComparison.Ordinal));
-        }
+            >= 2 when entry.NameField != null => ScorePhraseOnName(entry.NameField, query.PhraseLiteral, query.PhraseCompact),
+            1 when entry.NameField != null =>
+                (0, string.Equals(entry.NameField.LiteralText, query.PositiveTerms[0].Literal, StringComparison.Ordinal) ||
+                    (!query.PositiveTerms[0].Exact && string.Equals(entry.NameField.Text, query.PositiveTerms[0].Compact, StringComparison.Ordinal))),
+            _ => (0, false)
+        };
 
         return new PluginSearchScore(exactNameMatch, weakest, phrase, total, entry.NameLength);
     }
@@ -196,8 +194,8 @@ internal static class PluginSearchMatcher
         if (term.Excluded)
             return 0;
 
-        if (field.AllowChineseSplit &&
-            term.IsPureChinese      &&
+        if (field.AllowChineseSplit  &&
+            term.IsPureChinese       &&
             term.Compact.Length >= 4 &&
             PluginSearchText.MatchesChineseSplit(field.Text, term.Compact))
             return Math.Max(1, field.Weight - 100);
@@ -237,7 +235,9 @@ internal static class PluginSearchMatcher
         if (term.IsAsciiAlphanumeric)
         {
             if (term.Excluded)
-                return PluginSearchText.IndexOfWholeAsciiWord(field.LiteralText, term.Compact) >= 0 ? 1 : 0;
+                return PluginSearchText.IndexOfWholeAsciiWord(field.LiteralText, term.Compact) >= 0 ?
+                           1 :
+                           0;
 
             if (!field.AllowAsciiSingleCharPrefix)
                 return 0;
@@ -249,7 +249,9 @@ internal static class PluginSearchMatcher
             if (field.LiteralText.Length == 1)
                 return field.Weight + 90;
 
-            return pos == 0 ? field.Weight + 60 : field.Weight + 40;
+            return pos == 0 ?
+                       field.Weight + 60 :
+                       field.Weight + 40;
         }
 
         var idx = field.Text.IndexOf(term.Compact, StringComparison.Ordinal);
@@ -259,7 +261,9 @@ internal static class PluginSearchMatcher
         if (field.Text.Length == 1)
             return field.Weight + 90;
 
-        return idx == 0 ? field.Weight + 60 : field.Weight + 30;
+        return idx == 0 ?
+                   field.Weight + 60 :
+                   field.Weight + 30;
     }
 
     private static int ScoreLiteral(IndexedSearchField field, PluginSearchTerm term)
@@ -268,11 +272,13 @@ internal static class PluginSearchMatcher
         {
             if (field.EnforceShortAsciiWordBoundary && term.Compact.Length <= 3)
             {
-                var pos = term.Compact.Length == 2
-                              ? PluginSearchText.IndexOfWholeAsciiWord(field.LiteralText, term.Compact)
-                              : PluginSearchText.IndexOfAsciiWordPrefix(field.LiteralText, term.Compact);
+                var pos = term.Compact.Length == 2 ?
+                              PluginSearchText.IndexOfWholeAsciiWord(field.LiteralText, term.Compact) :
+                              PluginSearchText.IndexOfAsciiWordPrefix(field.LiteralText, term.Compact);
 
-                return pos >= 0 ? Math.Max(1, field.Weight - field.ShortMatchPenalty) : 0;
+                return pos >= 0 ?
+                           Math.Max(1, field.Weight - field.ShortMatchPenalty) :
+                           0;
             }
 
             if (field.AllowAcronym && term.Compact.Length <= 3)
@@ -281,21 +287,27 @@ internal static class PluginSearchMatcher
                     return field.Weight + 90;
 
                 var wholeWordPos = PluginSearchText.IndexOfWholeAsciiWord(field.WordText, term.Compact);
+
                 if (wholeWordPos >= 0)
                 {
                     if (field.ShortMatchPenalty > 0)
                         return Math.Max(1, field.Weight - field.ShortMatchPenalty);
 
-                    return wholeWordPos == 0 ? field.Weight + 60 : field.Weight + 45;
+                    return wholeWordPos == 0 ?
+                               field.Weight + 60 :
+                               field.Weight + 45;
                 }
 
                 var prefixPos = PluginSearchText.IndexOfAsciiWordPrefix(field.WordText, term.Compact);
+
                 if (prefixPos >= 0)
                 {
                     if (field.ShortMatchPenalty > 0)
                         return Math.Max(1, field.Weight - field.ShortMatchPenalty);
 
-                    return prefixPos == 0 ? field.Weight + 55 : field.Weight + 40;
+                    return prefixPos == 0 ?
+                               field.Weight + 55 :
+                               field.Weight + 40;
                 }
 
                 // Fallback to literal ASCII word prefix so camel-cased acronyms like "PvPStats" match "pvp"
@@ -307,10 +319,13 @@ internal static class PluginSearchMatcher
                 if (field.ShortMatchPenalty > 0)
                     return Math.Max(1, field.Weight - field.ShortMatchPenalty);
 
-                return literalPrefixPos == 0 ? field.Weight + 50 : field.Weight + 35;
+                return literalPrefixPos == 0 ?
+                           field.Weight + 50 :
+                           field.Weight + 35;
             }
 
             var literalPos = field.LiteralText.IndexOf(term.Literal, StringComparison.Ordinal);
+
             if (literalPos >= 0)
             {
                 if (field.LiteralText.Length == term.Literal.Length)
@@ -330,6 +345,7 @@ internal static class PluginSearchMatcher
             }
 
             var compactPos = field.Text.IndexOf(term.Compact, StringComparison.Ordinal);
+
             if (compactPos >= 0)
             {
                 if (field.Text.Length == term.Compact.Length)
@@ -338,7 +354,9 @@ internal static class PluginSearchMatcher
                 if (field.ShortMatchPenalty > 0 && term.Compact.Length <= 3)
                     return Math.Max(1, field.Weight - field.ShortMatchPenalty);
 
-                return compactPos == 0 ? field.Weight + 45 : field.Weight + 20;
+                return compactPos == 0 ?
+                           field.Weight + 45 :
+                           field.Weight + 20;
             }
 
             return 0;
@@ -351,7 +369,9 @@ internal static class PluginSearchMatcher
         if (field.Text.Length == term.Compact.Length)
             return field.Weight + 90;
 
-        return posNonAscii == 0 ? field.Weight + 60 : field.Weight + 30;
+        return posNonAscii == 0 ?
+                   field.Weight + 60 :
+                   field.Weight + 30;
     }
 
     private static (int Score, bool ExactMatch) ScorePhraseOnName(IndexedSearchField nameField, string phraseLiteral, string phraseCompact)
@@ -359,24 +379,32 @@ internal static class PluginSearchMatcher
         if (phraseLiteral.Length > 0)
         {
             var literalPos = nameField.LiteralText.IndexOf(phraseLiteral, StringComparison.Ordinal);
+
             if (literalPos >= 0)
             {
                 if (nameField.LiteralText.Length == phraseLiteral.Length)
                     return (nameField.Weight + 90, true);
 
-                return (literalPos == 0 ? nameField.Weight + 60 : nameField.Weight + 30, false);
+                var score = literalPos == 0 ?
+                                nameField.Weight + 60 :
+                                nameField.Weight + 30;
+                return (score, false);
             }
         }
 
         if (phraseCompact.Length > 0)
         {
             var compactPos = nameField.Text.IndexOf(phraseCompact, StringComparison.Ordinal);
+
             if (compactPos >= 0)
             {
                 if (nameField.Text.Length == phraseCompact.Length)
                     return (nameField.Weight + 70, true);
 
-                return (compactPos == 0 ? nameField.Weight + 45 : nameField.Weight + 20, false);
+                var score = compactPos == 0 ?
+                                nameField.Weight + 45 :
+                                nameField.Weight + 20;
+                return (score, false);
             }
         }
 

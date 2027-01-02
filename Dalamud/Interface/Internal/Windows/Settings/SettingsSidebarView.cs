@@ -1,0 +1,394 @@
+using System.Collections.Generic;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Configuration.Internal;
+using Dalamud.Interface.Internal.DesignSystem;
+using Dalamud.Interface.Utility.Raii;
+
+namespace Dalamud.Interface.Internal.Windows.Settings;
+
+/// <summary>
+/// 设置窗口左侧导航栏，支持折叠为图标条与窄窗浮层导航。
+/// </summary>
+internal sealed class SettingsSidebarView
+{
+    private readonly DalamudConfiguration            configuration;
+    private readonly IReadOnlyList<SettingsPageBase> pages;
+    private readonly Action<SettingsPageKind>        onNavigate;
+    private readonly UITransition                    expansion       = new(0.18f, 1f);
+    private readonly UITransition                    flyoutExpansion = new(0.16f);
+
+    private bool   hasInitializedExpansion;
+    private bool   isFlyoutClosing;
+    private double shieldUntil;
+    private float  expandedWidth;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SettingsSidebarView"/> class.
+    /// </summary>
+    /// <param name="configuration">Dalamud 配置实例。</param>
+    /// <param name="pages">导航页面列表。</param>
+    /// <param name="onNavigate">切换页面回调。</param>
+    public SettingsSidebarView
+    (
+        DalamudConfiguration            configuration,
+        IReadOnlyList<SettingsPageBase> pages,
+        Action<SettingsPageKind>        onNavigate
+    )
+    {
+        this.configuration = configuration;
+        this.pages         = pages;
+        this.onNavigate    = onNavigate;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether 侧栏当前已完全收起为图标条。
+    /// </summary>
+    public bool IsCollapsed => this.expansion.Value <= 0f;
+
+    /// <summary>
+    /// 按当前字体与条目名称计算展开宽度。
+    /// </summary>
+    /// <returns>展开宽度（像素）。</returns>
+    public float MeasureExpandedWidth()
+    {
+        var width = MathF.Max
+        (
+            UIWidgets.GetNavItemWidth(INSTALLER_LABEL,        null),
+            UIWidgets.GetNavItemWidth(GetDensityLabel(false), null)
+        );
+        width = MathF.Max(width, UIWidgets.GetNavItemWidth("收起侧栏", null));
+
+        foreach (var page in this.pages)
+            width = MathF.Max(width, UIWidgets.GetNavItemWidth(page.Title, null));
+
+        this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * UITheme.Scale, width + (INSET * 2f * UITheme.Scale)));
+        return this.expandedWidth;
+    }
+
+    /// <summary>
+    /// 侧栏本帧是否展开。
+    /// </summary>
+    /// <param name="hasRoom">窗口是否放得下展开的侧栏。</param>
+    /// <returns>是否展开。</returns>
+    public bool IsExpanded(bool hasRoom) => hasRoom && this.configuration.SettingsSidebarExpanded;
+
+    /// <summary>
+    /// 获取过渡结束后的侧栏宽度，用于内容区排版。
+    /// </summary>
+    /// <param name="hasRoom">窗口是否放得下展开的侧栏。</param>
+    /// <returns>宽度（像素）。</returns>
+    public float GetSettledWidth(bool hasRoom) =>
+        this.GetVisibleWidth
+        (
+            this.IsExpanded(hasRoom) ?
+                1f :
+                0f
+        );
+
+    /// <summary>
+    /// 推进侧栏展开/收起过渡动画。
+    /// </summary>
+    /// <param name="hasRoom">窗口是否放得下展开的侧栏。</param>
+    /// <returns>本帧可见侧栏宽度（像素）。</returns>
+    public float UpdateVisibleWidth(bool hasRoom)
+    {
+        var target = this.IsExpanded(hasRoom) ?
+                         1f :
+                         0f;
+
+        if (!this.hasInitializedExpansion)
+        {
+            this.hasInitializedExpansion = true;
+            this.expansion.Snap(target);
+        }
+
+        return this.GetVisibleWidth(this.expansion.MoveTo(target));
+    }
+
+    /// <summary>
+    /// 在当前子窗口内绘制侧栏。
+    /// </summary>
+    /// <param name="context">侧栏上下文。</param>
+    public void Draw(in SidebarContext context)
+    {
+        var       expanded = this.IsExpanded(context.HasRoom);
+        using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, ITEM_GAP * UITheme.Scale));
+
+        this.DrawExpandButton(in context, expanded);
+        this.DrawFlyout(in context);
+        this.DrawShield(in context);
+
+        if (this.DrawItems(context.ActiveKind, this.expansion.Value))
+            this.RaiseShield();
+
+        this.DrawFooter(this.expansion.Value);
+    }
+
+    private static ImRaii.PopupDisposable BeginOverlay(string id, in SidebarContext context)
+    {
+        ImGui.SetNextWindowPos(context.BodyMin);
+        ImGui.SetNextWindowSize(context.BodySize);
+        using var background = ImRaii.PushColor(ImGuiCol.PopupBg, Vector4.Zero);
+        using var padding    = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding,   Vector2.Zero);
+        using var border     = ImRaii.PushStyle(ImGuiStyleVar.PopupBorderSize, 0f);
+        return ImRaii.Popup(id, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoMove);
+    }
+
+    private static string GetDensityLabel(bool isCompactLayout) =>
+        isCompactLayout ?
+            "切换至宽松视图" :
+            "切换至紧凑视图";
+
+    private float GetVisibleWidth(float amount) =>
+        MathF.Round(float.Lerp(COLLAPSED_WIDTH * UITheme.Scale, this.expandedWidth, amount));
+
+    private void DrawExpandButton(in SidebarContext context, bool expanded)
+    {
+        var label = expanded ?
+                        "收起侧栏" :
+                        "展开侧栏";
+
+        if (!UIWidgets.NavItem("##expand", FontAwesomeIcon.Bars, label, null, false, expansion: this.expansion.Value))
+            return;
+
+        if (context.HasRoom)
+        {
+            this.configuration.SettingsSidebarExpanded = !expanded;
+            this.configuration.QueueSave();
+        }
+        else
+        {
+            this.isFlyoutClosing = false;
+            this.flyoutExpansion.Snap(0f);
+            ImGui.OpenPopup(FLYOUT_POPUP_ID);
+        }
+    }
+
+    private void DrawFlyout(in SidebarContext context)
+    {
+        using var flyout = BeginOverlay(FLYOUT_POPUP_ID, in context);
+        if (!flyout)
+            return;
+
+        var amount = this.flyoutExpansion.MoveTo
+        (
+            this.isFlyoutClosing ?
+                0f :
+                1f
+        );
+
+        if (this.isFlyoutClosing && amount <= 0f)
+        {
+            ImGui.CloseCurrentPopup();
+            this.RaiseShield();
+            return;
+        }
+
+        var scale      = UITheme.Scale;
+        var inset      = INSET * scale;
+        var min        = context.BodyMin;
+        var max        = context.BodyMin + context.BodySize;
+        var panelRight = min.X           + this.GetVisibleWidth(amount);
+        var drawList   = ImGui.GetWindowDrawList();
+
+        drawList.AddRectFilled
+        (
+            min,
+            max,
+            UITheme.U32(new Vector4(0f, 0f, 0f, 0.4f * amount)),
+            ImGui.GetStyle().WindowRounding,
+            ImDrawFlags.RoundCornersBottom
+        );
+        drawList.AddRectFilled
+        (
+            min,
+            max with
+            {
+                X = panelRight
+            },
+            UITheme.U32(UITheme.Popup),
+            ImGui.GetStyle().WindowRounding,
+            ImDrawFlags.RoundCornersBottomLeft
+        );
+
+        ImGui.SetCursorScreenPos
+        (
+            min with
+            {
+                X = panelRight
+            }
+        );
+        var dismissed = ImGui.InvisibleButton
+        (
+            "##dismiss",
+            Vector2.Max
+            (
+                Vector2.One,
+                max -
+                min with
+                {
+                    X = panelRight
+                }
+            ),
+            ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight
+        );
+
+        ImGui.SetCursorScreenPos(min + new Vector2(inset, inset + scale));
+        ImGui.PushClipRect
+        (
+            min,
+            max with
+            {
+                X = panelRight
+            },
+            true
+        );
+
+        using (var panel = ImRaii.Child
+               (
+                   "##panel"u8,
+                   new Vector2(this.expandedWidth - (inset * 2f), context.BodySize.Y - (inset * 2f)),
+                   false,
+                   ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse
+               ))
+        {
+            if (panel)
+            {
+                dismissed |= UIWidgets.NavItem("##collapse", FontAwesomeIcon.Bars, "收起侧栏", null, false, expansion: amount);
+                dismissed |= this.DrawItems(context.ActiveKind, amount);
+                dismissed |= this.DrawFooter(amount);
+            }
+        }
+
+        ImGui.PopClipRect();
+        this.isFlyoutClosing |= dismissed;
+    }
+
+    private void RaiseShield() => this.shieldUntil = ImGui.GetTime() + SHIELD_SECONDS;
+
+    private void DrawShield(in SidebarContext context)
+    {
+        var isActive = ImGui.GetTime() < this.shieldUntil;
+        if (isActive && !ImGui.IsPopupOpen(SHIELD_POPUP_ID))
+            ImGui.OpenPopup(SHIELD_POPUP_ID);
+
+        using var shield = BeginOverlay(SHIELD_POPUP_ID, in context);
+        if (!shield)
+            return;
+
+        if (!isActive)
+            ImGui.CloseCurrentPopup();
+    }
+
+    private bool DrawItems(SettingsPageKind activeKind, float amount)
+    {
+        var scale    = UITheme.Scale;
+        var drawList = ImGui.GetWindowDrawList();
+        var start    = ImGui.GetCursorScreenPos();
+        var width    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var lineY    = MathF.Round(start.Y + (4f * scale));
+        drawList.AddRectFilled
+        (
+            new Vector2(start.X         + (6f * scale), lineY),
+            new Vector2(start.X + width - (6f * scale), lineY + 1f),
+            UITheme.U32(UITheme.Divider)
+        );
+        ImGui.Dummy(new Vector2(1f, 8f * scale));
+
+        var navigated = false;
+
+        foreach (var page in this.pages)
+        {
+            if (!UIWidgets.NavItem
+                (
+                    $"##nav_{page.Kind}",
+                    page.Icon,
+                    page.Title,
+                    null,
+                    page.Kind == activeKind,
+                    expansion: amount
+                ))
+                continue;
+
+            this.onNavigate(page.Kind);
+            navigated = true;
+        }
+
+        return navigated;
+    }
+
+    private bool DrawFooter(float amount)
+    {
+        var scale        = UITheme.Scale;
+        var dividerH     = FOOTER_DIVIDER_HEIGHT * scale;
+        var footerHeight = (UITheme.ControlHeight * 2f) + (ITEM_GAP * scale) + dividerH;
+        ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY(), ImGui.GetWindowHeight() - footerHeight));
+
+        var drawList = ImGui.GetWindowDrawList();
+        var start    = ImGui.GetCursorScreenPos();
+        var width    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var lineY    = MathF.Round(start.Y + (4f * scale));
+        drawList.AddRectFilled
+        (
+            new Vector2(start.X         + (6f * scale), lineY),
+            new Vector2(start.X + width - (6f * scale), lineY + 1f),
+            UITheme.U32(UITheme.Divider)
+        );
+        ImGui.Dummy(new Vector2(1f, dividerH));
+
+        var isCompactLayout = this.configuration.SettingsCompact;
+
+        if (UIWidgets.NavItem
+            (
+                "##density",
+                isCompactLayout ?
+                    FontAwesomeIcon.ExpandAlt :
+                    FontAwesomeIcon.CompressAlt,
+                GetDensityLabel(isCompactLayout),
+                null,
+                false,
+                expansion: amount
+            ))
+        {
+            this.configuration.SettingsCompact = !isCompactLayout;
+            this.configuration.QueueSave();
+        }
+
+        if (!UIWidgets.NavItem("##open_installer", FontAwesomeIcon.BoxOpen, INSTALLER_LABEL, null, false, expansion: amount))
+            return false;
+
+        Service<DalamudInterface>.Get().OpenPluginInstaller();
+        return true;
+    }
+
+    /// <summary>
+    /// 绘制侧栏所需的上下文参数。
+    /// </summary>
+    /// <param name="ActiveKind">当前激活的页面。</param>
+    /// <param name="HasRoom">窗口是否有空间展开侧栏。</param>
+    /// <param name="BodyMin">窗口主体左上角屏幕坐标。</param>
+    /// <param name="BodySize">窗口主体尺寸。</param>
+    internal readonly record struct SidebarContext
+    (
+        SettingsPageKind ActiveKind,
+        bool             HasRoom,
+        Vector2          BodyMin,
+        Vector2          BodySize
+    );
+
+    #region 常量
+
+    public const float COLLAPSED_WIDTH = 44f;
+
+    private const float  INSET                 = 6f;
+    private const float  ITEM_GAP              = 2f;
+    private const float  FOOTER_DIVIDER_HEIGHT = 10f;
+    private const float  MIN_EXPANDED_WIDTH    = 170f;
+    private const double SHIELD_SECONDS        = 0.12;
+    private const string INSTALLER_LABEL       = "插件安装器";
+    private const string FLYOUT_POPUP_ID       = "##XlSettingsSidebarFlyout";
+    private const string SHIELD_POPUP_ID       = "##XlSettingsSidebarShield";
+
+    #endregion
+}

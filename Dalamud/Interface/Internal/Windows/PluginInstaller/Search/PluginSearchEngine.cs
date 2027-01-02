@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Internal.Types.Manifest;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Search;
@@ -13,8 +12,8 @@ internal sealed class PluginSearchEngine
 {
     private static readonly ModuleLog Log = ModuleLog.Create<PluginSearchEngine>();
 
-    private readonly Dictionary<IPluginManifest, IndexedPluginManifest?> index = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<IPluginManifest, PluginSearchScore?>    scoreCache = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IPluginManifest, IndexedPluginManifest?> index      = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IPluginManifest, PluginSearchScore?>     scoreCache = new(ReferenceEqualityComparer.Instance);
 
     private ParsedPluginSearchQuery currentQuery = ParsedPluginSearchQuery.Empty;
 
@@ -44,13 +43,8 @@ internal sealed class PluginSearchEngine
         this.scoreCache.Clear();
     }
 
-    public bool IsMatch(IPluginManifest manifest)
-    {
-        if (!this.HasActiveSearch)
-            return true;
-
-        return this.GetOrEvaluateScore(manifest).HasValue;
-    }
+    public bool IsMatch(IPluginManifest manifest) =>
+        !this.HasActiveSearch || this.GetOrEvaluateScore(manifest).HasValue;
 
     public List<T> FilterAndSort<T>(IEnumerable<T> items, Func<T, IPluginManifest> manifestSelector)
     {
@@ -60,6 +54,7 @@ internal sealed class PluginSearchEngine
         if (this.currentQuery.IsPureExclusion)
         {
             var filtered = new List<T>();
+
             foreach (var item in items)
             {
                 if (this.GetOrEvaluateScore(manifestSelector(item)).HasValue)
@@ -70,6 +65,7 @@ internal sealed class PluginSearchEngine
         }
 
         var scored = new List<(T Item, PluginSearchScore Score)>();
+
         foreach (var item in items)
         {
             var score = this.GetOrEvaluateScore(manifestSelector(item));
@@ -86,6 +82,7 @@ internal sealed class PluginSearchEngine
             return matchedItems;
 
         var scored = new List<(T Item, PluginSearchScore Score)>(matchedItems.Count);
+
         foreach (var item in matchedItems)
         {
             var score = this.GetOrEvaluateScore(manifestSelector(item));
@@ -98,7 +95,7 @@ internal sealed class PluginSearchEngine
 
     private static IndexedPluginManifest BuildEntry(IPluginManifest manifest)
     {
-        var fields    = new List<IndexedSearchField>(8);
+        var fields = new List<IndexedSearchField>(8);
         var nameField = CreateField
         (
             manifest.Name,
@@ -127,9 +124,6 @@ internal sealed class PluginSearchEngine
 
         var tagSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddTags(fields, tagSeen, manifest.Tags);
-
-        if (manifest is PluginManifest pluginManifest)
-            AddTags(fields, tagSeen, pluginManifest.CategoryTags);
 
         AddField
         (
@@ -239,9 +233,13 @@ internal sealed class PluginSearchEngine
         if (compact.Length == 0)
             return null;
 
-        var literal  = PluginSearchText.NormalizeLiteral(rawText);
-        var wordText = allowAcronym ? PluginSearchText.NormalizeWordBoundaryText(rawText) : literal;
-        var acronym  = allowAcronym ? PluginSearchText.ExtractAcronym(rawText) : string.Empty;
+        var literal = PluginSearchText.NormalizeLiteral(rawText);
+        var wordText = allowAcronym ?
+                           PluginSearchText.NormalizeWordBoundaryText(rawText) :
+                           literal;
+        var acronym = allowAcronym ?
+                          PluginSearchText.ExtractAcronym(rawText) :
+                          string.Empty;
 
         return new IndexedSearchField
         (

@@ -1,12 +1,11 @@
 using System.Diagnostics;
-
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
+using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Logging.Internal;
-using Dalamud.Plugin.Internal;
 using Dalamud.Plugin.Internal.Types;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
@@ -16,28 +15,44 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 /// </summary>
 internal sealed class PluginActions
 {
-    private const string BusyTooltip = "操作进行中，请稍候";
-
     private static readonly ModuleLog Log = ModuleLog.Create<PluginActions>();
 
-    private readonly PluginInstallerBackend backend;
-    private readonly DalamudConfiguration configuration;
-    private readonly InstallerModalsView modalsView;
+    private readonly PluginOperationService     operations;
+    private readonly PluginPreferenceService    preferences;
+    private readonly PluginHostService          host;
+    private readonly ProfileService             profiles;
+    private readonly DalamudConfiguration       configuration;
+    private readonly InstallerModalsView        modalsView;
+    private readonly ProfileAndFolderModalsView profileModals;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginActions"/> class.
     /// </summary>
-    /// <param name="backend">安装器后端协调器。</param>
+    /// <param name="operations">插件操作服务。</param>
+    /// <param name="preferences">插件偏好服务。</param>
+    /// <param name="host">宿主交互服务。</param>
+    /// <param name="profiles">方案与文件夹服务。</param>
     /// <param name="configuration">Dalamud 配置实例。</param>
     /// <param name="modalsView">弹窗视图。</param>
-    public PluginActions(
-        PluginInstallerBackend backend,
-        DalamudConfiguration configuration,
-        InstallerModalsView modalsView)
+    /// <param name="profileModals">方案与文件夹弹窗视图。</param>
+    public PluginActions
+    (
+        PluginOperationService     operations,
+        PluginPreferenceService    preferences,
+        PluginHostService          host,
+        ProfileService             profiles,
+        DalamudConfiguration       configuration,
+        InstallerModalsView        modalsView,
+        ProfileAndFolderModalsView profileModals
+    )
     {
-        this.backend = backend;
+        this.operations    = operations  ?? throw new ArgumentNullException(nameof(operations));
+        this.preferences   = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        this.host          = host        ?? throw new ArgumentNullException(nameof(host));
+        this.profiles      = profiles    ?? throw new ArgumentNullException(nameof(profiles));
         this.configuration = configuration;
-        this.modalsView = modalsView;
+        this.modalsView    = modalsView;
+        this.profileModals = profileModals ?? throw new ArgumentNullException(nameof(profileModals));
     }
 
     /// <summary>
@@ -45,19 +60,21 @@ internal sealed class PluginActions
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
-    public void DrawToggle(PluginRowDto row, bool isBusy)
+    public void DrawToggle(PluginRow row, bool isBusy)
     {
-        var enabled = row.CanToggle && !isBusy;
+        var    enabled = row.CanToggle && !isBusy;
         string tooltip;
         if (isBusy)
-            tooltip = BusyTooltip;
+            tooltip = BUSY_TOOLTIP;
         else if (enabled)
-            tooltip = row.IsToggleChecked ? "禁用" : "启用";
+            tooltip = row.IsToggleChecked ?
+                          "禁用" :
+                          "启用";
         else
-            tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态";
+            tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态。";
 
-        if (InstallerWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
-            this.Report(this.backend.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
+        if (UIWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
+            this.Report(this.operations.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
     }
 
     /// <summary>
@@ -66,16 +83,20 @@ internal sealed class PluginActions
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="label">按钮文本。</param>
-    public void DrawUpdateButton(PluginRowDto row, bool isBusy, string label)
+    public void DrawUpdateButton(PluginRow row, bool isBusy, string label)
     {
-        if (InstallerWidgets.Button(
-            "##update",
-            label,
-            ButtonKind.Primary,
-            enabled: row.CanUpdate && !isBusy,
-            tooltip: isBusy ? BusyTooltip : $"更新至 {row.AvailableUpdateVersion}"))
+        if (UIWidgets.Button
+            (
+                "##update",
+                label,
+                ButtonKind.Primary,
+                enabled: row.CanUpdate && !isBusy,
+                tooltip: isBusy ?
+                             BUSY_TOOLTIP :
+                             $"更新至 {row.AvailableUpdateVersion}"
+            ))
         {
-            this.Report(this.backend.SubmitUpdate(row.PluginKey));
+            this.Report(this.operations.SubmitUpdate(row.PluginKey));
         }
     }
 
@@ -86,59 +107,64 @@ internal sealed class PluginActions
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="label">按钮文本。</param>
     /// <param name="kind">按钮层级。</param>
-    public void DrawInstallButton(PluginRowDto row, bool isBusy, string label, ButtonKind kind)
+    public void DrawInstallButton(PluginRow row, bool isBusy, string label, ButtonKind kind)
     {
-        var tooltip = isBusy
-            ? BusyTooltip
-            : row.CanInstall
-                ? $"安装 {row.VersionText}"
-                : FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件";
-        if (InstallerWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
-            this.Report(this.backend.SubmitInstall(row.RepoUrl, row.InternalName, row.IsTesting));
+        string tooltip;
+        if (isBusy)
+            tooltip = BUSY_TOOLTIP;
+        else if (row.CanInstall)
+            tooltip = $"安装 {row.VersionText}";
+        else
+            tooltip = FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件。";
+
+        if (UIWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
+            this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, row.IsTesting));
     }
 
     /// <summary>
     /// 安装测试版。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void InstallTesting(PluginRowDto row) =>
-        this.Report(this.backend.SubmitInstall(row.RepoUrl, row.InternalName, true));
+    public void InstallTesting(PluginRow row) =>
+        this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, true));
 
     /// <summary>
     /// 更新并启用插件。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void UpdateAndEnable(PluginRowDto row) =>
-        this.Report(this.backend.SubmitUpdateAndEnable(row.PluginKey));
+    public void UpdateAndEnable(PluginRow row) =>
+        this.Report(this.operations.SubmitUpdateAndEnable(row.PluginKey));
 
     /// <summary>
     /// 停止自动加载未能成功加载的插件。
     /// </summary>
     /// <param name="row">插件行数据。</param>
-    public void StopAutoLoad(PluginRowDto row)
-    {
-        var result = this.backend.StopAutoLoad(row.PluginKey);
-        if (result.Success)
-            this.modalsView.ShowSuccess($"{row.DisplayName} 已不再自动加载，重新启用即可恢复");
-        else
-            this.Report(result);
-    }
+    public void StopAutoLoad(PluginRow row) =>
+        this.Report(this.operations.StopAutoLoad(row.PluginKey));
 
     /// <summary>
     /// 绘制删除图标按钮。
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
-    public void DrawDeleteIconButton(PluginRowDto row, bool isBusy)
+    public void DrawDeleteIconButton(PluginRow row, bool isBusy)
     {
-        if (InstallerWidgets.IconButton(
-            "##delete",
-            row.ScheduledForDeletion ? FontAwesomeIcon.Undo : FontAwesomeIcon.TrashAlt,
-            isBusy ? BusyTooltip : GetDeleteLabel(row),
-            row.ScheduledForDeletion ? InstallerTheme.Warning : InstallerTheme.TextMuted,
-            !isBusy))
+        if (UIWidgets.IconButton
+            (
+                "##delete",
+                row.ScheduledForDeletion ?
+                    FontAwesomeIcon.Undo :
+                    FontAwesomeIcon.TrashAlt,
+                isBusy ?
+                    BUSY_TOOLTIP :
+                    GetDeleteLabel(row),
+                row.ScheduledForDeletion ?
+                    UITheme.Warning :
+                    UITheme.TextMuted,
+                !isBusy
+            ))
         {
-            this.Report(this.backend.SubmitUninstall(row.PluginKey));
+            this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
     }
 
@@ -148,37 +174,19 @@ internal sealed class PluginActions
     /// <param name="row">插件行数据。</param>
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     /// <param name="detail">插件详情；列表行中为空，避免覆写详情缓存。</param>
-    public void DrawMenuItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail = null)
+    public void DrawMenuItems(PluginRow row, bool isBusy, PluginDetail? detail = null)
     {
         if (row.IsInstalled)
             this.DrawInstalledStateItems(row, isBusy, detail);
         else
             this.DrawAvailableStateItems(row, isBusy);
 
-        if (!string.IsNullOrEmpty(detail?.RepoHomeUrl) && IsHttps(detail.RepoHomeUrl) && ImGui.MenuItem("打开插件主页"))
-            OpenUrl(detail.RepoHomeUrl);
-
-        if (ImGui.MenuItem("复制插件信息"))
+        if (!string.IsNullOrEmpty(detail?.RepoHomeURL) && IsHttps(detail.RepoHomeURL) && ImGui.MenuItem("打开插件主页"))
         {
-            var info = this.backend.BuildPluginInfoText(row.PluginKey);
-            if (!string.IsNullOrEmpty(info))
-                InstallerClipboard.Copy(info, "插件信息");
+            OpenURL(detail.RepoHomeURL);
+            ImGui.Separator();
         }
 
-        if (detail is { AcceptsFeedback: true } && !row.IsOutdated && ImGui.MenuItem("发送反馈"))
-        {
-            this.modalsView.ShowFeedbackModal(
-                row.PluginKey,
-                row.DisplayName,
-                detail.FeedbackMessage,
-                row.AvailableUpdateVersion != null,
-                row.IsTesting);
-        }
-
-        if (detail == null && ImGui.MenuItem("全部标记为已查看"))
-            this.backend.MarkAllSeen();
-
-        ImGui.Separator();
         this.DrawDataItems(row, isBusy, detail);
     }
 
@@ -197,9 +205,9 @@ internal sealed class PluginActions
     /// </summary>
     /// <param name="row">插件行数据。</param>
     /// <param name="optIn">是否接收。</param>
-    private void SetTestingOptIn(PluginRowDto row, bool optIn)
+    public void SetTestingOptIn(PluginRow row, bool optIn)
     {
-        var result = this.backend.SetTestingOptIn(row.PluginKey, optIn);
+        var result = this.preferences.SetTestingOptIn(row.PluginKey, optIn);
         if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
             this.modalsView.ShowError(result.ErrorMessage);
         else if (result.ShouldWarnDowngrade)
@@ -219,27 +227,30 @@ internal sealed class PluginActions
 
     private static bool IsHttps(string url) => url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
-    private static string GetDeleteLabel(PluginRowDto row)
+    private static string GetDeleteLabel(PluginRow row)
     {
         if (row.IsDev)
             return "移除本地插件";
         if (row.ScheduledForDeletion)
             return "取消计划删除";
 
-        return row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed
-            ? "删除插件"
-            : "下次重启时删除";
+        return row.RuntimeState is PluginState.Unloaded or PluginState.DependencyResolutionFailed ?
+                   "删除插件" :
+                   "下次重启时删除";
     }
 
-    private static void OpenUrl(string url)
+    private static void OpenURL(string url)
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true,
-            });
+            using var process = Process.Start
+            (
+                new ProcessStartInfo
+                {
+                    FileName        = url,
+                    UseShellExecute = true
+                }
+            );
         }
         catch (Exception ex)
         {
@@ -247,14 +258,14 @@ internal sealed class PluginActions
         }
     }
 
-    private void DrawInstalledStateItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail)
+    private void DrawInstalledStateItems(PluginRow row, bool isBusy, PluginDetail? detail)
     {
-        if (detail == null && row.IsLoaded && (row.HasMainUi || row.HasConfigUi))
+        if (detail == null && row.IsLoaded && (row.HasMainUI || row.HasConfigUI))
         {
-            if (row.HasMainUi && ImGui.MenuItem("打开主界面"))
-                this.backend.OpenPluginMainUi(row.PluginKey);
-            if (row.HasConfigUi && ImGui.MenuItem("打开设置"))
-                this.backend.OpenPluginConfigUi(row.PluginKey);
+            if (row.HasMainUI && ImGui.MenuItem("打开主界面"))
+                this.host.OpenMainUI(row.PluginKey);
+            if (row.HasConfigUI && ImGui.MenuItem("打开设置"))
+                this.host.OpenConfigUI(row.PluginKey);
             ImGui.Separator();
         }
 
@@ -267,92 +278,123 @@ internal sealed class PluginActions
         if (row.CanStopAutoLoad && ImGui.MenuItem("不再自动加载", false, !isBusy))
             this.StopAutoLoad(row);
 
-        if (ImGui.MenuItem("收藏", row.IsFavorite))
-            this.backend.SetPluginFavorite(row.PluginKey, !row.IsFavorite);
+        this.DrawFolderMenu(row, detail);
 
-        if (ImGui.MenuItem("置顶", row.IsPinned))
-            this.backend.SetPluginPinned(row.PluginKey, !row.IsPinned);
-
-        if (this.configuration.DoPluginTest && !row.IsDev)
-        {
-            var optIn = detail?.TestingOptIn ?? row.IsTestingOptIn;
-            if (ImGui.MenuItem("接收测试版", optIn, !row.IsTestingExclusive))
-                this.SetTestingOptIn(row, !optIn);
-        }
-
-        if (detail is { SupportsProfiles: true } && this.configuration.ProfilesEnabled)
-            this.DrawProfileMenu(detail);
+        if (this.profiles.GetProfileOverview().Profiles.Count > 1)
+            this.DrawAllProfilesSyncMenu(row, isBusy);
 
         ImGui.Separator();
     }
 
-    private void DrawAvailableStateItems(PluginRowDto row, bool isBusy)
+    private void DrawAvailableStateItems(PluginRow row, bool isBusy)
     {
-        if (this.configuration.DoPluginTest && row.HasTestingAvailable &&
+        if (this.configuration.DoPluginTest &&
+            row.HasTestingAvailable         &&
             ImGui.MenuItem("安装测试版", false, row.CanInstallTesting && !isBusy))
         {
             this.InstallTesting(row);
         }
 
-        if (ImGui.MenuItem(row.IsHidden ? "取消隐藏" : "隐藏"))
-            this.backend.SetPluginHidden(row.PluginKey, !row.IsHidden);
+        if (ImGui.MenuItem
+            (
+                row.IsHidden ?
+                    "取消隐藏" :
+                    "隐藏"
+            ))
+            this.preferences.SetHidden(row.PluginKey, !row.IsHidden);
 
         ImGui.Separator();
     }
 
-    private void DrawDataItems(PluginRowDto row, bool isBusy, PluginDetailDto? detail)
+    private void DrawDataItems(PluginRow row, bool isBusy, PluginDetail? detail)
     {
-        if (row.IsInstalled)
-        {
-            if (this.configuration.DevMode == true && ImGui.MenuItem("打开插件文件夹"))
-                this.backend.OpenPluginFolder(row.PluginKey, "plugin");
-
-            // 列表行不查询详情，无法预知配置是否存在，因此始终可点
-            if (ImGui.MenuItem("打开配置文件", false, detail?.HasConfigFile ?? true))
-                this.backend.OpenPluginFolder(row.PluginKey, "configFile");
-
-            if (ImGui.MenuItem("打开配置文件夹", false, detail?.HasConfigDir ?? true))
-                this.backend.OpenPluginFolder(row.PluginKey, "configDir");
-
-            ImGui.Separator();
-        }
-
-        if (ImGui.MenuItem(row.IsInstalled ? "重置数据并重载……" : "重置数据……"))
+        if (ImGui.MenuItem
+            (
+                row.IsInstalled ?
+                    "重置数据并重载……" :
+                    "重置数据……"
+            ))
             this.modalsView.ShowResetConfigModal(row.PluginKey, row.DisplayName, row.IsInstalled && (detail?.TestingOptIn ?? row.IsTesting));
 
         if (!row.IsInstalled)
             return;
 
         var canDelete = row.CanDelete && !isBusy;
-        using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error, canDelete && !row.ScheduledForDeletion))
+
+        using (ImRaii.PushColor(ImGuiCol.Text, UITheme.Error, canDelete && !row.ScheduledForDeletion))
         {
-            if (ImGui.MenuItem(row.CanDelete || row.IsDev ? GetDeleteLabel(row) : "删除插件（需先禁用）", false, canDelete))
-                this.Report(this.backend.SubmitUninstall(row.PluginKey));
+            if (ImGui.MenuItem
+                (
+                    row.CanDelete || row.IsDev ?
+                        GetDeleteLabel(row) :
+                        "删除插件（需先禁用）",
+                    false,
+                    canDelete
+                ))
+                this.Report(this.operations.SubmitUninstall(row.PluginKey));
         }
     }
 
-    private void DrawProfileMenu(PluginDetailDto detail)
+    private void DrawFolderMenu(PluginRow row, PluginDetail? detail)
     {
-        using var menu = ImRaii.Menu("插件合集");
+        using var menu = ImRaii.Menu("文件夹");
         if (!menu)
             return;
 
-        if (detail.Profiles.Count == 0)
+        var memberships = detail?.Folders ?? this.profiles.GetPluginFolderMemberships(row.WorkingPluginID, row.InternalName);
+        var hasAny      = false;
+
+        foreach (var folder in memberships)
         {
-            ImGui.MenuItem("还没有合集", false, false);
-            return;
+            using var id       = ImRaii.PushId(folder.FolderGUID.ToString("N"));
+            var       inFolder = folder.IsInFolder;
+            hasAny |= inFolder;
+            if (ImGui.Checkbox(folder.FolderName, ref inFolder))
+                this.Report(this.profiles.TogglePluginInFolder(row.PluginKey, folder.FolderGUID, inFolder));
         }
 
-        foreach (var profile in detail.Profiles)
+        if (memberships.Count > 0)
+            ImGui.Separator();
+
+        if (ImGui.MenuItem("新建文件夹……"))
         {
-            using var id = ImRaii.PushId(profile.ProfileGuid.ToString("N"));
-            var inProfile = profile.IsPluginEnabledInProfile;
-            if (ImGui.Checkbox(profile.ProfileName, ref inProfile))
-                this.backend.TogglePluginInProfile(detail.Summary.PluginKey, profile.ProfileGuid, inProfile);
+            var pluginKey = row.PluginKey;
+            this.profileModals.ShowTextPrompt
+            (
+                "新建文件夹",
+                string.Empty,
+                "创建",
+                name =>
+                {
+                    var created = this.profiles.CreateFolder(name);
+                    if (created.Success)
+                        this.Report(this.profiles.TogglePluginInFolder(pluginKey, created.Value, true));
+                    else if (!string.IsNullOrEmpty(created.ErrorMessage))
+                        this.modalsView.ShowError(created.ErrorMessage);
+                }
+            );
         }
 
-        ImGui.Separator();
-        if (ImGui.MenuItem("从所有合集中移除"))
-            this.backend.RemovePluginFromAllCustomProfiles(detail.Summary.PluginKey);
+        if (hasAny && ImGui.MenuItem("移出所有文件夹"))
+            this.Report(this.profiles.RemovePluginFromAllFolders(row.PluginKey));
     }
+
+    private void DrawAllProfilesSyncMenu(PluginRow row, bool isBusy)
+    {
+        using var menu = ImRaii.Menu("同步到所有方案");
+        if (!menu)
+            return;
+
+        if (ImGui.MenuItem("在所有方案中启用", false, !isBusy))
+            this.Report(this.profiles.SetPluginEnabledInAllProfiles(row.PluginKey, true));
+
+        if (ImGui.MenuItem("在所有方案中禁用", false, !isBusy))
+            this.Report(this.profiles.SetPluginEnabledInAllProfiles(row.PluginKey, false));
+    }
+
+    #region 常量
+
+    private const string BUSY_TOOLTIP = "操作进行中，请稍候。";
+
+    #endregion
 }

@@ -8,11 +8,9 @@ internal class AutoUpdatePreference
     /// <summary>
     /// Initializes a new instance of the <see cref="AutoUpdatePreference"/> class.
     /// </summary>
-    /// <param name="pluginId">The unique ID representing the plugin.</param>
-    public AutoUpdatePreference(Guid pluginId)
-    {
-        this.WorkingPluginId = pluginId;
-    }
+    /// <param name="workingPluginId">The unique ID representing the plugin.</param>
+    public AutoUpdatePreference(Guid workingPluginId) =>
+        this.WorkingPluginId = workingPluginId;
 
     /// <summary>
     /// The kind of opt-in.
@@ -27,7 +25,7 @@ internal class AutoUpdatePreference
         /// <summary>
         /// Always auto-update this plugin, regardless of the user's settings.
         /// </summary>
-        AlwaysUpdate,
+        AlwaysUpdate
     }
 
     /// <summary>

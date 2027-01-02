@@ -1,6 +1,5 @@
 using System.Collections.Generic;
-
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Dalamud.Game.Marketboard.Network.Internal.MarketBoardUploaders.Universalis.Types;
 
@@ -12,30 +11,30 @@ internal class UniversalisItemUploadRequest
     /// <summary>
     /// Gets or sets the world ID.
     /// </summary>
-    [JsonProperty("worldID")]
+    [JsonPropertyName("worldID")]
     public uint WorldId { get; set; }
 
     /// <summary>
     /// Gets or sets the item ID.
     /// </summary>
-    [JsonProperty("itemID")]
+    [JsonPropertyName("itemID")]
     public uint ItemId { get; set; }
 
     /// <summary>
     /// Gets or sets the list of available items.
     /// </summary>
-    [JsonProperty("listings")]
+    [JsonPropertyName("listings")]
     public List<UniversalisItemListingsEntry> Listings { get; set; }
 
     /// <summary>
     /// Gets or sets the list of available entries.
     /// </summary>
-    [JsonProperty("entries")]
+    [JsonPropertyName("entries")]
     public List<UniversalisHistoryEntry> Sales { get; set; }
 
     /// <summary>
     /// Gets or sets the uploader ID.
     /// </summary>
-    [JsonProperty("uploaderID")]
+    [JsonPropertyName("uploaderID")]
     public string UploaderId { get; set; }
 }
