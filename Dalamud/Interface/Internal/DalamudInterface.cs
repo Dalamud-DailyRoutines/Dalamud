@@ -159,7 +159,7 @@ internal class DalamudInterface : IInternalDisposableService
         {
             IsOpen = false
         };
-        styleEditorWindow = new StyleEditorWindow
+        styleEditorWindow = new StyleEditorWindow(configuration)
         {
             IsOpen = false
         };

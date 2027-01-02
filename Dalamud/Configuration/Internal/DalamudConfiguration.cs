@@ -129,6 +129,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool SettingsCompact { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether 样式编辑器侧栏显示文字标签。
+    /// </summary>
+    public bool StyleEditorSidebarExpanded { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether 样式编辑器使用紧凑布局。
+    /// </summary>
+    public bool StyleEditorCompact { get; set; }
+
+    /// <summary>
     /// Gets or sets the remembered base logical width of the plugin installer window without the detail pane.
     /// </summary>
     public float PluginInstallerBaseWidth { get; set; }

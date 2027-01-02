@@ -75,11 +75,11 @@ public abstract class StyleModel
     /// <exception cref="ArgumentException">Thrown in case the version of the model is not known.</exception>
     public static StyleModel? Deserialize(string model)
     {
-        var json = Util.DecompressString(Convert.FromBase64String(model[3..]));
+        if (string.IsNullOrEmpty(model) || !model.StartsWith(StyleModelV1.SerializedPrefix, StringComparison.Ordinal))
+            throw new ArgumentException("Was not a compressed style model.");
 
-        return model.StartsWith(StyleModelV1.SerializedPrefix) ?
-                   JsonSerializer.Deserialize<StyleModelV1>(json, InternalJSONOptions.Compact) :
-                   throw new ArgumentException("Was not a compressed style model.");
+        var json = Util.DecompressString(Convert.FromBase64String(model[StyleModelV1.SerializedPrefix.Length..]));
+        return JsonSerializer.Deserialize<StyleModelV1>(json, InternalJSONOptions.Compact);
     }
 
     /// <summary>

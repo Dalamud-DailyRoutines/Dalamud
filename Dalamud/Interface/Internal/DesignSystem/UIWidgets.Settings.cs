@@ -246,6 +246,66 @@ internal static partial class UIWidgets
     }
 
     /// <summary>
+    /// 绘制统一风格的双分量浮点滑块。
+    /// </summary>
+    /// <param name="id">控件标识。</param>
+    /// <param name="value">当前值。</param>
+    /// <param name="min">最小值。</param>
+    /// <param name="max">最大值。</param>
+    /// <param name="format">显示格式。</param>
+    /// <param name="width">宽度；为 0 时使用可用宽度。</param>
+    /// <param name="flags">滑块标志。</param>
+    /// <returns>值是否发生变化。</returns>
+    public static bool SliderFloat2
+    (
+        string           id,
+        ref Vector2      value,
+        float            min,
+        float            max,
+        string           format,
+        float            width = 0f,
+        ImGuiSliderFlags flags = ImGuiSliderFlags.AlwaysClamp
+    )
+    {
+        using var style  = PushInputStyle().Push(ImGuiStyleVar.FrameBorderSize, 0f);
+        using var colors = PushSliderColors();
+        ImGui.SetNextItemWidth
+        (
+            width > 0f ?
+                width :
+                -1f
+        );
+        return ImGui.SliderFloat2(id, ref value, min, max, format, flags);
+    }
+
+    /// <summary>
+    /// 绘制统一风格的 RGBA 颜色编辑控件。
+    /// </summary>
+    /// <param name="id">控件标识。</param>
+    /// <param name="color">当前颜色值。</param>
+    /// <param name="flags">颜色编辑器标志。</param>
+    /// <param name="width">宽度；为 0 时使用可用宽度。</param>
+    /// <returns>颜色是否发生变化。</returns>
+    public static bool ColorEdit4
+    (
+        string              id,
+        ref Vector4         color,
+        ImGuiColorEditFlags flags = ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf,
+        float               width = 0f
+    )
+    {
+        using var style  = PushInputStyle().Push(ImGuiStyleVar.FrameBorderSize, 0f);
+        using var colors = PushInputColors();
+        ImGui.SetNextItemWidth
+        (
+            width > 0f ?
+                width :
+                -1f
+        );
+        return ImGui.ColorEdit4(id, ref color, flags);
+    }
+
+    /// <summary>
     /// 绘制统一风格的整数滑块。
     /// </summary>
     /// <param name="id">控件标识。</param>
