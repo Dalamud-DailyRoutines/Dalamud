@@ -4,7 +4,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -168,8 +168,8 @@ internal sealed class ProfileAndFolderModalsView
         float                              width
     )
     {
-        var scale  = InstallerTheme.Scale;
-        var height = MathF.Min(220f * scale, (items.Count * (InstallerTheme.ControlHeight + (6f * scale))) + (12f * scale));
+        var scale  = UITheme.Scale;
+        var height = MathF.Min(220f * scale, (items.Count * (UITheme.ControlHeight + (6f * scale))) + (12f * scale));
 
         using var child = ImRaii.Child("##missing_list"u8, new Vector2(width, height), true);
         if (!child)
@@ -183,7 +183,7 @@ internal sealed class ProfileAndFolderModalsView
             switch (item.Candidates.Count)
             {
                 case 0:
-                    ImGui.TextColored(InstallerTheme.TextMuted, $"{item.InternalName}（暂无可用来源）");
+                    ImGui.TextColored(UITheme.TextMuted, $"{item.InternalName}（暂无可用来源）");
                     continue;
 
                 case 1:
@@ -191,7 +191,7 @@ internal sealed class ProfileAndFolderModalsView
                     var c = item.Candidates[0];
                     ImGui.TextUnformatted(c.DisplayName);
                     ImGui.SameLine();
-                    ImGui.TextColored(InstallerTheme.TextMuted, $"{c.RepoDisplayName} · {c.Version}");
+                    ImGui.TextColored(UITheme.TextMuted, $"{c.RepoDisplayName} · {c.Version}");
                     continue;
                 }
             }
@@ -204,8 +204,8 @@ internal sealed class ProfileAndFolderModalsView
 
             var current = item.Candidates.FirstOrDefault(c => c.PluginKey == selectedKey) ?? item.Candidates[0];
             ImGui.SetNextItemWidth(MathF.Max(140f * scale, ImGui.GetContentRegionAvail().X));
-            using var padding = InstallerWidgets.PushInputStyle();
-            using var colors  = InstallerWidgets.PushInputColors();
+            using var padding = UIWidgets.PushInputStyle();
+            using var colors  = UIWidgets.PushInputColors();
             using var combo   = ImRaii.Combo("##src", $"{current.RepoDisplayName} · {current.Version}");
             if (!combo)
                 continue;
@@ -234,7 +234,7 @@ internal sealed class ProfileAndFolderModalsView
         if (ImGui.BeginPopupModal
                 ($"{this.textPromptTitle}{TEXT_PROMPT_MODAL_ID}", ref this.textPromptOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var width = 320f * InstallerTheme.Scale;
+            var width = 320f * UITheme.Scale;
             ImGui.SetNextItemWidth(width);
 
             if (ImGui.IsWindowAppearing())
@@ -242,14 +242,14 @@ internal sealed class ProfileAndFolderModalsView
 
             bool submitted;
 
-            using (InstallerWidgets.PushInputStyle())
-            using (InstallerWidgets.PushInputColors())
+            using (UIWidgets.PushInputStyle())
+            using (UIWidgets.PushInputColors())
             {
                 submitted = ImGui.InputText("##prompt_input", ref this.textPromptValue, 128, ImGuiInputTextFlags.EnterReturnsTrue);
             }
 
             var canSubmit = !string.IsNullOrWhiteSpace(this.textPromptValue);
-            var confirmed = InstallerWidgets.ModalFooter(this.textPromptConfirmLabel, ButtonKind.Primary, out var cancelled, canSubmit);
+            var confirmed = UIWidgets.ModalFooter(this.textPromptConfirmLabel, ButtonKind.Primary, out var cancelled, canSubmit);
 
             if ((confirmed || (submitted && canSubmit)) && canSubmit)
             {
@@ -288,16 +288,16 @@ internal sealed class ProfileAndFolderModalsView
 
         if (ImGui.BeginPopupModal(IMPORT_MODAL_TITLE, ref this.importModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var scale     = InstallerTheme.Scale;
+            var scale     = UITheme.Scale;
             var width     = 420f * scale;
-            var pasteW    = InstallerWidgets.GetButtonWidth("粘贴");
+            var pasteW    = UIWidgets.GetButtonWidth("粘贴");
             var inputW    = MathF.Max(160f * scale, width - pasteW - (6f * scale));
             var codeDirty = false;
 
             ImGui.SetNextItemWidth(inputW);
 
-            using (InstallerWidgets.PushInputStyle())
-            using (InstallerWidgets.PushInputColors())
+            using (UIWidgets.PushInputStyle())
+            using (UIWidgets.PushInputColors())
             {
                 if (ImGui.InputTextWithHint("##share_code", "粘贴分享码", ref this.importShareCode, 32768))
                     codeDirty = true;
@@ -305,7 +305,7 @@ internal sealed class ProfileAndFolderModalsView
 
             ImGui.SameLine(0f, 6f * scale);
 
-            if (InstallerWidgets.Button("##paste_share", "粘贴"))
+            if (UIWidgets.Button("##paste_share", "粘贴"))
             {
                 this.importShareCode = ImGui.GetClipboardText() ?? string.Empty;
                 codeDirty            = true;
@@ -317,14 +317,14 @@ internal sealed class ProfileAndFolderModalsView
             if (!string.IsNullOrEmpty(this.importError))
             {
                 ImGuiHelpers.ScaledDummy(4f);
-                ImGui.TextColored(InstallerTheme.Error, this.importError);
+                ImGui.TextColored(UITheme.Error, this.importError);
             }
             else if (this.importPreview is { } preview)
             {
                 ImGuiHelpers.ScaledDummy(4f);
                 ImGui.SetNextItemWidth(width);
-                using (InstallerWidgets.PushInputStyle())
-                using (InstallerWidgets.PushInputColors())
+                using (UIWidgets.PushInputStyle())
+                using (UIWidgets.PushInputColors())
                     ImGui.InputTextWithHint("##folder_name", "文件夹名称", ref this.importFolderName, 128);
 
                 ImGuiHelpers.ScaledDummy(4f);
@@ -334,21 +334,21 @@ internal sealed class ProfileAndFolderModalsView
                     (0, _) => $"共{preview.TotalCount}个插件，均未安装。",
                     _      => $"共{preview.TotalCount}个插件，已安装{preview.InstalledCount}个，缺失{preview.MissingPlugins.Count}个。"
                 };
-                ImGui.TextColored(InstallerTheme.TextSecondary, summaryText);
+                ImGui.TextColored(UITheme.TextSecondary, summaryText);
 
                 if (preview.MissingPlugins.Count > 0)
                 {
                     ImGuiHelpers.ScaledDummy(4f);
                     DrawMissingPluginsList(preview.MissingPlugins, this.importSelectedSources, width);
                     ImGuiHelpers.ScaledDummy(4f);
-                    using (InstallerWidgets.PushInputColors())
+                    using (UIWidgets.PushInputColors())
                         ImGui.Checkbox("同时安装缺失插件", ref this.importInstallMissing);
                 }
             }
 
             var canImport = this.importPreview != null;
 
-            if (InstallerWidgets.ModalFooter("导入", ButtonKind.Primary, out var cancelled, canImport))
+            if (UIWidgets.ModalFooter("导入", ButtonKind.Primary, out var cancelled, canImport))
             {
                 var result = this.profiles.ConfirmImportShareCode
                 (
@@ -389,7 +389,7 @@ internal sealed class ProfileAndFolderModalsView
 
         if (ImGui.BeginPopupModal(MISSING_MODAL_TITLE, ref this.missingModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var width = 420f * InstallerTheme.Scale;
+            var width = 420f * UITheme.Scale;
 
             if (this.missingPlugins.Count > 0)
             {
@@ -399,12 +399,12 @@ internal sealed class ProfileAndFolderModalsView
             }
             else
             {
-                ImGui.TextColored(InstallerTheme.TextSecondary, "该文件夹没有缺失的插件。");
+                ImGui.TextColored(UITheme.TextSecondary, "该文件夹没有缺失的插件。");
             }
 
             var hasInstallable = this.missingPlugins.Any(m => m.Candidates.Count > 0);
 
-            if (InstallerWidgets.ModalFooter("全部安装", ButtonKind.Primary, out var cancelled, hasInstallable))
+            if (UIWidgets.ModalFooter("全部安装", ButtonKind.Primary, out var cancelled, hasInstallable))
             {
                 var result = this.profiles.InstallFolderMissingPlugins(this.missingFolderGUID, this.missingSelectedSources);
                 this.missingModalOpen = false;
@@ -438,7 +438,7 @@ internal sealed class ProfileAndFolderModalsView
 
         if (ImGui.BeginPopupModal(FOLDER_ORDER_MODAL_TITLE, ref this.folderOrderModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var scale   = InstallerTheme.Scale;
+            var scale   = UITheme.Scale;
             var width   = 360f * scale;
             var folders = this.profiles.GetFolders();
 
@@ -448,13 +448,13 @@ internal sealed class ProfileAndFolderModalsView
             if (folders.Count == 0)
             {
                 ImGui.Dummy(new Vector2(width, 1f));
-                ImGui.TextColored(InstallerTheme.TextSecondary, "尚未创建文件夹");
+                ImGui.TextColored(UITheme.TextSecondary, "尚未创建文件夹");
                 ImGuiHelpers.ScaledDummy(4f);
             }
             else
             {
-                var rowHeight   = InstallerTheme.ByDensity(36f, 32f) * scale;
-                var rowGap      = 2f                                 * scale;
+                var rowHeight   = UITheme.ByDensity(36f, 32f) * scale;
+                var rowGap      = 2f                          * scale;
                 var padY        = ImGui.GetStyle().WindowPadding.Y;
                 var contentH    = (folders.Count * rowHeight) + (Math.Max(0, folders.Count - 1) * rowGap);
                 var fullH       = contentH                    + (padY                           * 2f) + (2f * scale);
@@ -473,7 +473,7 @@ internal sealed class ProfileAndFolderModalsView
                 {
                     using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, rowGap));
                     var       drawList = ImGui.GetWindowDrawList();
-                    var       btnSize  = InstallerWidgets.IconButtonSize;
+                    var       btnSize  = UIWidgets.IconButtonSize;
                     var       btnGap   = 2f * scale;
                     var       mouseY   = ImGui.GetMousePos().Y;
 
@@ -499,13 +499,13 @@ internal sealed class ProfileAndFolderModalsView
                             (
                                 rowMin,
                                 rowMax,
-                                InstallerTheme.U32
+                                UITheme.U32
                                 (
                                     isDragging ?
-                                        InstallerTheme.Selected :
-                                        InstallerTheme.RowHover
+                                        UITheme.Selected :
+                                        UITheme.RowHover
                                 ),
-                                InstallerTheme.Rounding
+                                UITheme.Rounding
                             );
                         }
 
@@ -521,46 +521,46 @@ internal sealed class ProfileAndFolderModalsView
                             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
 
                         var x = rowMin.X + (8f * scale);
-                        InstallerWidgets.DrawIcon
+                        UIWidgets.DrawIcon
                         (
                             drawList,
                             FontAwesomeIcon.GripVertical,
-                            new Vector2(x + (5f * InstallerTheme.GlyphScale), centerY),
+                            new Vector2(x + (5f * UITheme.GlyphScale), centerY),
                             isDragging || dragHovered ?
-                                InstallerTheme.Text :
-                                InstallerTheme.TextMuted,
+                                UITheme.Text :
+                                UITheme.TextMuted,
                             0.72f
                         );
-                        x += 18f * InstallerTheme.GlyphScale;
+                        x += 18f * UITheme.GlyphScale;
 
-                        InstallerWidgets.DrawIcon
+                        UIWidgets.DrawIcon
                         (
                             drawList,
                             FontAwesomeIcon.Folder,
-                            new Vector2(x + (6f * InstallerTheme.GlyphScale), centerY),
-                            InstallerTheme.AccentText,
+                            new Vector2(x + (6f * UITheme.GlyphScale), centerY),
+                            UITheme.AccentText,
                             0.76f
                         );
-                        x += 20f * InstallerTheme.GlyphScale;
+                        x += 20f * UITheme.GlyphScale;
 
                         var countText = $"{folder.InstalledCount + folder.MissingCount}";
                         var countW    = ImGui.CalcTextSize(countText).X;
                         var textY     = centerY - (ImGui.GetTextLineHeight() * 0.5f);
                         var nameMaxW  = MathF.Max(20f * scale, upX - x - countW - (14f * scale));
-                        var fitted    = InstallerText.Fit(folder.Name, nameMaxW);
+                        var fitted    = UIText.Fit(folder.Name, nameMaxW);
 
-                        drawList.AddText(new Vector2(x, textY), InstallerTheme.U32(InstallerTheme.Text), fitted.Text ?? string.Empty);
+                        drawList.AddText(new Vector2(x, textY), UITheme.U32(UITheme.Text), fitted.Text ?? string.Empty);
                         drawList.AddText
                         (
                             new Vector2(x + fitted.Width + (8f * scale), textY),
-                            InstallerTheme.U32(InstallerTheme.TextMuted),
+                            UITheme.U32(UITheme.TextMuted),
                             countText
                         );
 
                         var ctrlY = centerY - (btnSize * 0.5f);
                         ImGui.SetCursorScreenPos(new Vector2(upX, ctrlY));
 
-                        if (InstallerWidgets.IconButton("##move_up", FontAwesomeIcon.ArrowUp, "上移", enabled: i > 0))
+                        if (UIWidgets.IconButton("##move_up", FontAwesomeIcon.ArrowUp, "上移", enabled: i > 0))
                         {
                             var result = this.profiles.MoveFolder(folder.GUID, i - 1);
                             if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
@@ -569,7 +569,7 @@ internal sealed class ProfileAndFolderModalsView
 
                         ImGui.SetCursorScreenPos(new Vector2(downX, ctrlY));
 
-                        if (InstallerWidgets.IconButton("##move_down", FontAwesomeIcon.ArrowDown, "下移", enabled: i < folders.Count - 1))
+                        if (UIWidgets.IconButton("##move_down", FontAwesomeIcon.ArrowDown, "下移", enabled: i < folders.Count - 1))
                         {
                             var result = this.profiles.MoveFolder(folder.GUID, i + 1);
                             if (!result.Success && !string.IsNullOrEmpty(result.ErrorMessage))
@@ -591,11 +591,11 @@ internal sealed class ProfileAndFolderModalsView
             }
 
             ImGuiHelpers.ScaledDummy(6f);
-            var doneW = InstallerWidgets.GetButtonWidth("完成");
+            var doneW = UIWidgets.GetButtonWidth("完成");
             var curX  = ImGui.GetCursorPosX() + MathF.Max(0f, ImGui.GetContentRegionAvail().X - doneW);
             ImGui.SetCursorPosX(curX);
 
-            if (InstallerWidgets.Button("##folder_order_done", "完成", ButtonKind.Primary))
+            if (UIWidgets.Button("##folder_order_done", "完成", ButtonKind.Primary))
             {
                 this.draggingFolderGUID   = Guid.Empty;
                 this.folderOrderModalOpen = false;
@@ -625,15 +625,15 @@ internal sealed class ProfileAndFolderModalsView
 
         if (ImGui.BeginPopupModal(DELETE_FOLDER_MODAL_TITLE, ref this.deleteFolderModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var width = 360f * InstallerTheme.Scale;
+            var width = 360f * UITheme.Scale;
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
             ImGui.TextUnformatted($"确定要删除文件夹“{this.deleteFolderName}”吗？");
             ImGuiHelpers.ScaledDummy(2f);
-            ImGui.TextColored(InstallerTheme.TextSecondary, "此操作仅删除文件夹分组，不会卸载或禁用其中的插件。");
+            ImGui.TextColored(UITheme.TextSecondary, "此操作仅删除文件夹分组，不会卸载或禁用其中的插件。");
             ImGui.PopTextWrapPos();
             ImGui.Dummy(new Vector2(width, 1f));
 
-            if (InstallerWidgets.ModalFooter("删除", ButtonKind.Danger, out var cancelled))
+            if (UIWidgets.ModalFooter("删除", ButtonKind.Danger, out var cancelled))
             {
                 var targetGUID = this.deleteFolderGUID;
                 this.deleteFolderGUID = Guid.Empty;

@@ -5,7 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal.Profiles;
@@ -33,8 +33,8 @@ internal sealed class SidebarView
     private readonly Action                                         onOpenCreateProfile;
     private readonly List<(GroupKind Group, CategoryKind Category)> collapsedItems = [];
 
-    private readonly InstallerTransition expansion       = new(0.18f);
-    private readonly InstallerTransition flyoutExpansion = new(0.18f);
+    private readonly UITransition expansion       = new(0.18f);
+    private readonly UITransition flyoutExpansion = new(0.18f);
 
     private bool   hasInitializedExpansion;
     private bool   isFlyoutClosing;
@@ -118,13 +118,13 @@ internal sealed class SidebarView
     /// <returns>展开宽度（像素）。</returns>
     public float MeasureExpandedWidth(PluginListResult result)
     {
-        var width = MathF.Max(InstallerWidgets.GetNavItemWidth(SETTINGS_LABEL, null), InstallerWidgets.GetNavItemWidth(GetDensityLabel(false), null));
+        var width = MathF.Max(UIWidgets.GetNavItemWidth(SETTINGS_LABEL, null), UIWidgets.GetNavItemWidth(GetDensityLabel(false), null));
         width = MathF.Max(width, this.MeasureLabels(result, [(GroupKind.Available, CategoryKind.All)]));
         width = MathF.Max(width, this.MeasureLabels(result, LibraryExtraItems));
         width = MathF.Max(width, this.MeasureLabels(result, MyPluginItems));
         width = MathF.Max(width, this.MeasureLabels(result, ManagementItems));
 
-        this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * InstallerTheme.Scale, width + (INSET * 2f * InstallerTheme.Scale)));
+        this.expandedWidth = MathF.Ceiling(MathF.Max(MIN_EXPANDED_WIDTH * UITheme.Scale, width + (INSET * 2f * UITheme.Scale)));
         return this.expandedWidth;
     }
 
@@ -174,7 +174,7 @@ internal sealed class SidebarView
     public void Draw(in SidebarContext context)
     {
         var       expanded = this.IsExpanded(context.HasRoom);
-        using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, ITEM_GAP * InstallerTheme.Scale));
+        using var spacing  = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0f, ITEM_GAP * UITheme.Scale));
 
         this.DrawExpandButton(in context, expanded);
         this.DrawFlyout(in context);
@@ -207,28 +207,28 @@ internal sealed class SidebarView
     /// </summary>
     private static void DrawSection(string title, float expansion)
     {
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var start    = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
 
         if (expansion < 1f)
         {
-            using var alpha = InstallerWidgets.PushAlpha(1f - expansion);
+            using var alpha = UIWidgets.PushAlpha(1f - expansion);
             var       width = ImGui.GetContentRegionAvail().X;
             var       y     = MathF.Round(start.Y + (4f * scale));
             drawList.AddRectFilled
             (
                 new Vector2(start.X         + (6f * scale), y),
                 new Vector2(start.X + width - (6f * scale), y + 1f),
-                InstallerTheme.U32(InstallerTheme.Divider)
+                UITheme.U32(UITheme.Divider)
             );
         }
 
         if (expansion > 0f)
         {
             // 间隔高度不足时标题会与下方条目重叠，因此先慢后快地淡入
-            using var alpha = InstallerWidgets.PushAlpha(expansion * expansion * expansion);
-            drawList.AddText(start + new Vector2(10f * scale, 9f * scale), InstallerTheme.U32(InstallerTheme.TextMuted), title);
+            using var alpha = UIWidgets.PushAlpha(expansion * expansion * expansion);
+            drawList.AddText(start + new Vector2(10f * scale, 9f * scale), UITheme.U32(UITheme.TextMuted), title);
         }
 
         ImGui.Dummy(new Vector2(1f, GetSectionHeight(expansion)));
@@ -252,17 +252,17 @@ internal sealed class SidebarView
             "切换至紧凑视图";
 
     private static float GetSectionHeight(float expansion) =>
-        float.Lerp(9f * InstallerTheme.Scale, ImGui.GetTextLineHeight() + (12f * InstallerTheme.Scale), expansion);
+        float.Lerp(9f * UITheme.Scale, ImGui.GetTextLineHeight() + (12f * UITheme.Scale), expansion);
 
     private float GetVisibleWidth(float amount) =>
-        MathF.Round(float.Lerp(COLLAPSED_WIDTH * InstallerTheme.Scale, this.expandedWidth, amount));
+        MathF.Round(float.Lerp(COLLAPSED_WIDTH * UITheme.Scale, this.expandedWidth, amount));
 
     private void DrawExpandButton(in SidebarContext context, bool expanded)
     {
         var label = expanded ?
                         "收起侧栏" :
                         "展开侧栏";
-        if (!InstallerWidgets.NavItem("##expand", FontAwesomeIcon.Bars, label, null, false, expansion: this.expansion.Value))
+        if (!UIWidgets.NavItem("##expand", FontAwesomeIcon.Bars, label, null, false, expansion: this.expansion.Value))
             return;
 
         if (context.HasRoom)
@@ -302,14 +302,14 @@ internal sealed class SidebarView
             return;
         }
 
-        var scale      = InstallerTheme.Scale;
+        var scale      = UITheme.Scale;
         var inset      = INSET * scale;
         var min        = context.BodyMin;
         var max        = context.BodyMin + context.BodySize;
         var panelRight = min.X           + this.GetVisibleWidth(amount);
         var drawList   = ImGui.GetWindowDrawList();
         drawList.AddRectFilled
-            (min, max, InstallerTheme.U32(new Vector4(0f, 0f, 0f, 0.4f * amount)), ImGui.GetStyle().WindowRounding, ImDrawFlags.RoundCornersBottom);
+            (min, max, UITheme.U32(new Vector4(0f, 0f, 0f, 0.4f * amount)), ImGui.GetStyle().WindowRounding, ImDrawFlags.RoundCornersBottom);
         drawList.AddRectFilled
         (
             min,
@@ -317,7 +317,7 @@ internal sealed class SidebarView
             {
                 X = panelRight
             },
-            InstallerTheme.U32(InstallerTheme.Popup),
+            UITheme.U32(UITheme.Popup),
             ImGui.GetStyle().WindowRounding,
             ImDrawFlags.RoundCornersBottomLeft
         );
@@ -366,7 +366,7 @@ internal sealed class SidebarView
         {
             if (panel)
             {
-                dismissed |= InstallerWidgets.NavItem("##collapse", FontAwesomeIcon.Bars, "收起侧栏", null, false, expansion: amount);
+                dismissed |= UIWidgets.NavItem("##collapse", FontAwesomeIcon.Bars, "收起侧栏", null, false, expansion: amount);
                 dismissed |= this.DrawItems(in context, amount);
                 dismissed |= this.DrawFooter(amount);
             }
@@ -399,16 +399,16 @@ internal sealed class SidebarView
     /// <returns>是否离开了安装器或触发了页面跳转，浮层应随之关闭。</returns>
     private bool DrawFooter(float amount)
     {
-        var scale        = InstallerTheme.Scale;
+        var scale        = UITheme.Scale;
         var dividerH     = PROFILE_DIVIDER_HEIGHT * scale;
-        var footerHeight = (InstallerTheme.ControlHeight * 3f) + (ITEM_GAP * 2f * scale) + dividerH;
-        ImGui.SetCursorPosY(ImGui.GetWindowHeight()            - footerHeight);
+        var footerHeight = (UITheme.ControlHeight * 3f) + (ITEM_GAP * 2f * scale) + dividerH;
+        ImGui.SetCursorPosY(ImGui.GetWindowHeight()     - footerHeight);
 
         var dismissed = this.DrawProfileSwitcherCard(amount);
 
         var isCompactLayout = this.configuration.PluginInstallerCompact;
 
-        if (InstallerWidgets.NavItem
+        if (UIWidgets.NavItem
             (
                 "##density",
                 isCompactLayout ?
@@ -424,7 +424,7 @@ internal sealed class SidebarView
             this.configuration.QueueSave();
         }
 
-        if (!InstallerWidgets.NavItem("##settings", FontAwesomeIcon.Cog, SETTINGS_LABEL, null, false, expansion: amount))
+        if (!UIWidgets.NavItem("##settings", FontAwesomeIcon.Cog, SETTINGS_LABEL, null, false, expansion: amount))
             return dismissed;
 
         Service<DalamudInterface>.Get().OpenSettings();
@@ -433,7 +433,7 @@ internal sealed class SidebarView
 
     private bool DrawProfileSwitcherCard(float amount)
     {
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var drawList = ImGui.GetWindowDrawList();
         var start    = ImGui.GetCursorScreenPos();
         var width    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
@@ -442,7 +442,7 @@ internal sealed class SidebarView
         (
             new Vector2(start.X         + (6f * scale), lineY),
             new Vector2(start.X + width - (6f * scale), lineY + 1f),
-            InstallerTheme.U32(InstallerTheme.Divider)
+            UITheme.U32(UITheme.Divider)
         );
         ImGui.Dummy(new Vector2(1f, PROFILE_DIVIDER_HEIGHT * scale));
 
@@ -451,7 +451,7 @@ internal sealed class SidebarView
         var activeItem   = overview.Profiles.FirstOrDefault(p => p.IsActive);
         var isBoundHere  = activeItem?.IsBoundToCurrentCharacter == true;
 
-        var size    = new Vector2(width, InstallerTheme.ControlHeight);
+        var size    = new Vector2(width, UITheme.ControlHeight);
         var min     = ImGui.GetCursorScreenPos();
         var max     = min + size;
         var clicked = ImGui.InvisibleButton("##sidebar_profile_card", size);
@@ -460,17 +460,17 @@ internal sealed class SidebarView
 
         Vector4 bgColor;
         if (held)
-            bgColor = InstallerTheme.Pressed;
+            bgColor = UITheme.Pressed;
         else if (hovered)
             bgColor = isNonDefault ?
-                          InstallerTheme.Selected :
-                          InstallerTheme.Hover;
+                          UITheme.Selected :
+                          UITheme.Hover;
         else
             bgColor = isNonDefault ?
-                          InstallerTheme.Selected :
-                          InstallerTheme.Control;
+                          UITheme.Selected :
+                          UITheme.Control;
 
-        drawList.AddRectFilled(min, max, InstallerTheme.U32(bgColor), InstallerTheme.Rounding);
+        drawList.AddRectFilled(min, max, UITheme.U32(bgColor), UITheme.Rounding);
 
         if (isNonDefault)
         {
@@ -478,14 +478,14 @@ internal sealed class SidebarView
             (
                 min,
                 max,
-                InstallerTheme.U32
+                UITheme.U32
                 (
-                    InstallerTheme.AccentText with
+                    UITheme.AccentText with
                     {
                         W = 0.45f
                     }
                 ),
-                InstallerTheme.Rounding,
+                UITheme.Rounding,
                 ImDrawFlags.None,
                 1f
             );
@@ -493,11 +493,11 @@ internal sealed class SidebarView
 
         var centerY = min.Y   + (size.Y                    * 0.5f);
         var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
-        var iconX   = min.X   + InstallerWidgets.GetNavIconCenter(amount);
+        var iconX   = min.X   + UIWidgets.GetNavIconCenter(amount);
         var iconColor = isNonDefault ?
-                            InstallerTheme.AccentText :
-                            InstallerTheme.TextSecondary;
-        InstallerWidgets.DrawIcon
+                            UITheme.AccentText :
+                            UITheme.TextSecondary;
+        UIWidgets.DrawIcon
         (
             drawList,
             overview.IsBusy ?
@@ -511,16 +511,16 @@ internal sealed class SidebarView
         // 收起态用主题强调色小圆点提示当前角色已绑定
         if (amount < 1f && isBoundHere)
         {
-            var dotOffset = MathF.Min(9f * InstallerTheme.GlyphScale, 12f * scale);
+            var dotOffset = MathF.Min(9f * UITheme.GlyphScale, 12f * scale);
             drawList.AddCircleFilled
             (
-                new Vector2(iconX + dotOffset, centerY - (7f * InstallerTheme.GlyphScale)),
+                new Vector2(iconX + dotOffset, centerY - (7f * UITheme.GlyphScale)),
                 3f * scale,
-                InstallerTheme.U32
+                UITheme.U32
                 (
-                    InstallerTheme.AccentText with
+                    UITheme.AccentText with
                     {
-                        W = InstallerTheme.AccentText.W * (1f - amount)
+                        W = UITheme.AccentText.W * (1f - amount)
                     }
                 ),
                 16
@@ -532,35 +532,35 @@ internal sealed class SidebarView
             var tooltip = overview.IsBusy ?
                               $"{overview.ActiveProfileName}（切换中）" :
                               overview.ActiveProfileName;
-            InstallerWidgets.Tooltip(tooltip);
+            UIWidgets.Tooltip(tooltip);
         }
         else
         {
-            using var alpha          = InstallerWidgets.PushAlpha(amount);
-            var       chevronCenterX = max.X - (13f * InstallerTheme.GlyphScale);
-            InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.ChevronUp, new Vector2(chevronCenterX, centerY), InstallerTheme.TextMuted, 0.65f);
-            var right = chevronCenterX - (10f * InstallerTheme.GlyphScale);
+            using var alpha          = UIWidgets.PushAlpha(amount);
+            var       chevronCenterX = max.X - (13f * UITheme.GlyphScale);
+            UIWidgets.DrawIcon(drawList, FontAwesomeIcon.ChevronUp, new Vector2(chevronCenterX, centerY), UITheme.TextMuted, 0.65f);
+            var right = chevronCenterX - (10f * UITheme.GlyphScale);
 
             if (isBoundHere)
             {
-                var userCenterX = right - (5f * InstallerTheme.GlyphScale);
-                InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userCenterX, centerY), InstallerTheme.AccentText, 0.72f);
-                right = userCenterX - (10f * InstallerTheme.GlyphScale);
+                var userCenterX = right - (5f * UITheme.GlyphScale);
+                UIWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userCenterX, centerY), UITheme.AccentText, 0.72f);
+                right = userCenterX - (10f * UITheme.GlyphScale);
             }
 
-            var textX  = min.X + (36f * InstallerTheme.GlyphScale);
-            var fitted = InstallerText.Fit(overview.ActiveProfileName, MathF.Max(16f * scale, right - textX));
+            var textX  = min.X + (36f * UITheme.GlyphScale);
+            var fitted = UIText.Fit(overview.ActiveProfileName, MathF.Max(16f * scale, right - textX));
 
             if (fitted.Text != null)
             {
                 drawList.AddText
                 (
                     new Vector2(textX, textY),
-                    InstallerTheme.U32
+                    UITheme.U32
                     (
                         overview.IsBusy ?
-                            InstallerTheme.TextMuted :
-                            InstallerTheme.Text
+                            UITheme.TextMuted :
+                            UITheme.Text
                     ),
                     fitted.Text
                 );
@@ -568,7 +568,7 @@ internal sealed class SidebarView
 
             if (fitted.IsTruncated || overview.IsBusy)
             {
-                InstallerWidgets.Tooltip
+                UIWidgets.Tooltip
                 (
                     overview.IsBusy ?
                         $"{overview.ActiveProfileName}（切换中）" :
@@ -585,7 +585,7 @@ internal sealed class SidebarView
 
     private bool DrawProfilePopover(ProfileOverview overview, Vector2 anchorMax)
     {
-        var scale = InstallerTheme.Scale;
+        var scale = UITheme.Scale;
         var width = 236f * scale;
         ImGui.SetNextWindowPos
         (
@@ -606,7 +606,7 @@ internal sealed class SidebarView
 
         var dismissed = false;
         var listWidth = ImGui.GetContentRegionAvail().X;
-        var rowH      = InstallerTheme.ControlHeight;
+        var rowH      = UITheme.ControlHeight;
         var rowStep   = rowH + (2f * scale);
 
         if (overview.Profiles.Count > MAX_VISIBLE_POPOVER_PROFILES)
@@ -628,7 +628,7 @@ internal sealed class SidebarView
         (
             new Vector2(sepStart.X             + (4f * scale), sepY),
             new Vector2(sepStart.X + listWidth - (4f * scale), sepY + 1f),
-            InstallerTheme.U32(InstallerTheme.Divider)
+            UITheme.U32(UITheme.Divider)
         );
         ImGui.Dummy(new Vector2(1f, 9f * scale));
 
@@ -651,10 +651,10 @@ internal sealed class SidebarView
 
     private bool DrawProfilePopoverItems(ProfileOverview overview)
     {
-        var scale     = InstallerTheme.Scale;
+        var scale     = UITheme.Scale;
         var drawList  = ImGui.GetWindowDrawList();
         var rowWidth  = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var rowHeight = InstallerTheme.ControlHeight;
+        var rowHeight = UITheme.ControlHeight;
         var dismissed = false;
 
         foreach (var profile in overview.Profiles)
@@ -670,21 +670,21 @@ internal sealed class SidebarView
             var hovered = ImGui.IsItemHovered();
 
             if (profile.IsActive)
-                drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.Selected), InstallerTheme.Rounding);
+                drawList.AddRectFilled(min, max, UITheme.U32(UITheme.Selected), UITheme.Rounding);
             else if (hovered && !overview.IsBusy)
-                drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+                drawList.AddRectFilled(min, max, UITheme.U32(UITheme.RowHover), UITheme.Rounding);
 
             var centerY = min.Y   + (rowHeight                 * 0.5f);
             var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
 
             if (profile.IsActive)
             {
-                InstallerWidgets.DrawIcon
+                UIWidgets.DrawIcon
                 (
                     drawList,
                     FontAwesomeIcon.Check,
-                    new Vector2(min.X + (14f * InstallerTheme.GlyphScale), centerY),
-                    InstallerTheme.AccentText,
+                    new Vector2(min.X + (14f * UITheme.GlyphScale), centerY),
+                    UITheme.AccentText,
                     0.75f
                 );
             }
@@ -693,36 +693,36 @@ internal sealed class SidebarView
             var countText = profile.EnabledPluginCount.ToString();
             var countW    = ImGui.CalcTextSize(countText).X;
             right -= countW;
-            drawList.AddText(new Vector2(right, textY), InstallerTheme.U32(InstallerTheme.TextMuted), countText);
+            drawList.AddText(new Vector2(right, textY), UITheme.U32(UITheme.TextMuted), countText);
             right -= 8f * scale;
 
             if (profile.IsBoundToCurrentCharacter)
             {
-                var userX = right - (5f * InstallerTheme.GlyphScale);
-                InstallerWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userX, centerY), InstallerTheme.AccentText, 0.72f);
-                right = userX - (10f * InstallerTheme.GlyphScale);
+                var userX = right - (5f * UITheme.GlyphScale);
+                UIWidgets.DrawIcon(drawList, FontAwesomeIcon.User, new Vector2(userX, centerY), UITheme.AccentText, 0.72f);
+                right = userX - (10f * UITheme.GlyphScale);
             }
 
-            var textX  = min.X + (28f * InstallerTheme.GlyphScale);
-            var fitted = InstallerText.Fit(profile.Name, MathF.Max(20f * scale, right - textX));
+            var textX  = min.X + (28f * UITheme.GlyphScale);
+            var fitted = UIText.Fit(profile.Name, MathF.Max(20f * scale, right - textX));
 
             if (fitted.Text != null)
             {
                 drawList.AddText
                 (
                     new Vector2(textX, textY),
-                    InstallerTheme.U32
+                    UITheme.U32
                     (
                         profile.IsActive ?
-                            InstallerTheme.Text :
-                            InstallerTheme.TextSecondary
+                            UITheme.Text :
+                            UITheme.TextSecondary
                     ),
                     fitted.Text
                 );
             }
 
             if (fitted.IsTruncated)
-                InstallerWidgets.Tooltip(profile.Name);
+                UIWidgets.Tooltip(profile.Name);
 
             if (clicked && !overview.IsBusy)
             {
@@ -739,7 +739,7 @@ internal sealed class SidebarView
     private static bool DrawPopoverAction(string id, FontAwesomeIcon icon, string label, bool enabled)
     {
         var  drawList = ImGui.GetWindowDrawList();
-        var  size     = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), InstallerTheme.ControlHeight);
+        var  size     = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), UITheme.ControlHeight);
         var  min      = ImGui.GetCursorScreenPos();
         var  max      = min + size;
         bool clicked;
@@ -748,19 +748,19 @@ internal sealed class SidebarView
             clicked = ImGui.InvisibleButton(id, size);
 
         if (enabled && ImGui.IsItemHovered())
-            drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+            drawList.AddRectFilled(min, max, UITheme.U32(UITheme.RowHover), UITheme.Rounding);
 
         var centerY = min.Y   + (size.Y                    * 0.5f);
         var textY   = centerY - (ImGui.GetTextLineHeight() * 0.5f);
-        InstallerWidgets.DrawIcon
+        UIWidgets.DrawIcon
         (
             drawList,
             icon,
-            new Vector2(min.X + (14f * InstallerTheme.GlyphScale), centerY),
-            InstallerTheme.TextMuted,
+            new Vector2(min.X + (14f * UITheme.GlyphScale), centerY),
+            UITheme.TextMuted,
             0.78f
         );
-        drawList.AddText(new Vector2(min.X + (28f * InstallerTheme.GlyphScale), textY), InstallerTheme.U32(InstallerTheme.TextSecondary), label);
+        drawList.AddText(new Vector2(min.X + (28f * UITheme.GlyphScale), textY), UITheme.U32(UITheme.TextSecondary), label);
         return clicked && enabled;
     }
 
@@ -810,17 +810,17 @@ internal sealed class SidebarView
     private void CollapseToFit(in SidebarContext context, bool compact)
     {
         this.collapsedItems.Clear();
-        var itemHeight = InstallerTheme.ControlHeight + (ITEM_GAP * InstallerTheme.Scale);
+        var itemHeight = UITheme.ControlHeight + (ITEM_GAP * UITheme.Scale);
         var sectionHeight = GetSectionHeight
                             (
                                 compact ?
                                     0f :
                                     1f
                             ) +
-                            (ITEM_GAP * InstallerTheme.Scale);
+                            (ITEM_GAP * UITheme.Scale);
 
         // 顶部的展开按钮、“全部插件”与底部的方案切换卡、布局切换、设置始终保留
-        var available = context.ItemsHeight - (itemHeight * 5f) - ((FOOTER_GAP + PROFILE_DIVIDER_HEIGHT) * InstallerTheme.Scale);
+        var available = context.ItemsHeight - (itemHeight * 5f) - ((FOOTER_GAP + PROFILE_DIVIDER_HEIGHT) * UITheme.Scale);
         var required = this.MeasureGroup(in context, MyPluginItems,   itemHeight, sectionHeight) +
                        this.MeasureGroup(in context, ManagementItems, itemHeight, sectionHeight);
 
@@ -833,7 +833,7 @@ internal sealed class SidebarView
         if (required <= available)
             return;
 
-        required += itemHeight + GetSectionHeight(0f) + (ITEM_GAP * InstallerTheme.Scale);
+        required += itemHeight + GetSectionHeight(0f) + (ITEM_GAP * UITheme.Scale);
 
         foreach (var category in CollapseOrder)
         {
@@ -868,7 +868,7 @@ internal sealed class SidebarView
             var trailing = category == CategoryKind.Repositories ?
                                FormatFailedCount(9) :
                                GetCount(result, group, category)?.ToString();
-            width = MathF.Max(width, InstallerWidgets.GetNavItemWidth(title, trailing));
+            width = MathF.Max(width, UIWidgets.GetNavItemWidth(title, trailing));
         }
 
         return width;
@@ -913,7 +913,7 @@ internal sealed class SidebarView
         else
             label = this.GetTitle(context.Group, context.Category) ?? NAME;
 
-        if (InstallerWidgets.NavItem
+        if (UIWidgets.NavItem
             (
                 "##more",
                 icon,
@@ -927,7 +927,7 @@ internal sealed class SidebarView
             ImGui.OpenPopup(MORE_POPUP_ID);
         }
 
-        var scale = InstallerTheme.Scale;
+        var scale = UITheme.Scale;
         var min   = ImGui.GetItemRectMin();
         var max   = ImGui.GetItemRectMax();
 
@@ -976,18 +976,18 @@ internal sealed class SidebarView
         switch (category)
         {
             case CategoryKind.UpdateablePlugins when count > 0:
-                trailingColor = InstallerTheme.AccentText;
+                trailingColor = UITheme.AccentText;
                 break;
             case CategoryKind.IncompatiblePlugins:
-                trailingColor = InstallerTheme.Error;
+                trailingColor = UITheme.Error;
                 break;
             case CategoryKind.Repositories when context.FailedRepoCount > 0:
                 trailing      = FormatFailedCount(context.FailedRepoCount);
-                trailingColor = InstallerTheme.Error;
+                trailingColor = UITheme.Error;
                 break;
         }
 
-        if (!InstallerWidgets.NavItem
+        if (!UIWidgets.NavItem
             (
                 $"##nav_{(int)group}_{(int)category}",
                 GetIcon(group, category),

@@ -5,7 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 
@@ -129,12 +129,12 @@ internal sealed class ProfileManagerView
 
     private static void DrawStatusDot(ImDrawListPtr drawList, Vector2 center, Vector4 color, bool filled)
     {
-        var radius = 3.5f * InstallerTheme.Scale;
+        var radius = 3.5f * UITheme.Scale;
 
         if (filled)
-            drawList.AddCircleFilled(center, radius, InstallerTheme.U32(color), 16);
+            drawList.AddCircleFilled(center, radius, UITheme.U32(color), 16);
         else
-            drawList.AddCircle(center, radius, InstallerTheme.U32(color), 16, 1.5f * InstallerTheme.Scale);
+            drawList.AddCircle(center, radius, UITheme.U32(color), 16, 1.5f * UITheme.Scale);
     }
 
     private void DrawTitle(ProfileOverview overview)
@@ -144,7 +144,7 @@ internal sealed class ProfileManagerView
         var x     = start.X + width;
 
         const string NEW_LABEL = "新建方案";
-        var          btnWidth  = InstallerWidgets.GetButtonWidth(NEW_LABEL, FontAwesomeIcon.Plus);
+        var          btnWidth  = UIWidgets.GetButtonWidth(NEW_LABEL, FontAwesomeIcon.Plus);
         x -= btnWidth;
         ImGui.SetCursorScreenPos
         (
@@ -154,7 +154,7 @@ internal sealed class ProfileManagerView
             }
         );
 
-        if (InstallerWidgets.Button("##open_create_profile", NEW_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus, !overview.IsBusy))
+        if (UIWidgets.Button("##open_create_profile", NEW_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus, !overview.IsBusy))
         {
             if (createBarOpen)
                 createBarOpen = false;
@@ -163,30 +163,30 @@ internal sealed class ProfileManagerView
         }
 
         ImGui.SetCursorScreenPos(start);
-        InstallerWidgets.PageTitle("插件方案", overview.Profiles.Count.ToString(), MathF.Max(1f, x - start.X - (8f * InstallerTheme.Scale)));
+        UIWidgets.PageTitle("插件方案", overview.Profiles.Count.ToString(), MathF.Max(1f, x - start.X - (8f * UITheme.Scale)));
         ImGuiHelpers.ScaledDummy(2f);
     }
 
     private void DrawCreateBar(ProfileOverview overview)
     {
-        var scale      = InstallerTheme.Scale;
+        var scale      = UITheme.Scale;
         var gap        = 6f  * scale;
         var padding    = 10f * scale;
         var availWidth = ImGui.GetContentRegionAvail().X;
-        var barHeight  = InstallerTheme.ControlHeight + (padding * 2f);
+        var barHeight  = UITheme.ControlHeight + (padding * 2f);
         var min        = ImGui.GetCursorScreenPos();
         var max        = min + new Vector2(availWidth, barHeight);
         var drawList   = ImGui.GetWindowDrawList();
 
-        drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.Raised), InstallerTheme.Rounding);
+        drawList.AddRectFilled(min, max, UITheme.U32(UITheme.Raised), UITheme.Rounding);
 
         var innerY     = min.Y + padding;
         var innerLeft  = min.X + padding;
         var innerRight = max.X - padding;
 
         const string CREATE_LABEL = "创建";
-        var          closeW       = InstallerWidgets.IconButtonSize;
-        var          createW      = InstallerWidgets.GetButtonWidth(CREATE_LABEL);
+        var          closeW       = UIWidgets.IconButtonSize;
+        var          createW      = UIWidgets.GetButtonWidth(CREATE_LABEL);
         var          sourceW      = MathF.Min(170f * scale, MathF.Max(110f * scale, availWidth * 0.28f));
         var          inputW       = MathF.Max(100f * scale, innerRight - innerLeft - sourceW - createW - closeW - (gap * 3f));
 
@@ -200,8 +200,8 @@ internal sealed class ProfileManagerView
         }
 
         bool submitted;
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
             submitted = ImGui.InputTextWithHint("##create_profile_name", "方案名称", ref createName, 128, ImGuiInputTextFlags.EnterReturnsTrue);
 
         if (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape))
@@ -220,8 +220,8 @@ internal sealed class ProfileManagerView
                 createSourceGUID = null;
         }
 
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
         using (var combo = ImRaii.Combo("##create_source", sourceLabel))
         {
             if (combo)
@@ -239,7 +239,7 @@ internal sealed class ProfileManagerView
 
         var canSubmit = !string.IsNullOrWhiteSpace(createName) && !overview.IsBusy;
         ImGui.SetCursorScreenPos(new Vector2(innerLeft + inputW + sourceW + (gap * 2f), innerY));
-        submitted |= InstallerWidgets.Button
+        submitted |= UIWidgets.Button
         (
             "##confirm_create_profile",
             CREATE_LABEL,
@@ -250,7 +250,7 @@ internal sealed class ProfileManagerView
         );
 
         ImGui.SetCursorScreenPos(new Vector2(innerRight - closeW, innerY));
-        if (InstallerWidgets.IconButton("##cancel_create_profile", FontAwesomeIcon.Times, "取消", InstallerTheme.TextMuted))
+        if (UIWidgets.IconButton("##cancel_create_profile", FontAwesomeIcon.Times, "取消", UITheme.TextMuted))
             createBarOpen = false;
 
         if (submitted && canSubmit)
@@ -296,35 +296,35 @@ internal sealed class ProfileManagerView
 
     private void DrawProfileRow(ProfileItem profile, bool isBusy, IReadOnlyList<string>? boundCharacters)
     {
-        var scale     = InstallerTheme.Scale;
+        var scale     = UITheme.Scale;
         var drawList  = ImGui.GetWindowDrawList();
         var min       = ImGui.GetCursorScreenPos();
-        var rowHeight = MathF.Round(MathF.Max(InstallerTheme.ByDensity(50f, 38f) * scale, InstallerTheme.ControlHeight + (12f * scale)));
+        var rowHeight = MathF.Round(MathF.Max(UITheme.ByDensity(50f, 38f) * scale, UITheme.ControlHeight + (12f * scale)));
         var size      = new Vector2(ImGui.GetContentRegionAvail().X, rowHeight);
         var max       = min + size;
         var centerY   = MathF.Round(min.Y + (size.Y * 0.5f));
-        var controlY  = centerY - (InstallerTheme.ControlHeight * 0.5f);
-        var textY     = centerY - (ImGui.GetTextLineHeight()    * 0.5f);
+        var controlY  = centerY - (UITheme.ControlHeight     * 0.5f);
+        var textY     = centerY - (ImGui.GetTextLineHeight() * 0.5f);
 
         var isHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) &&
                         ImGui.IsMouseHoveringRect(min, max);
 
         if (profile.IsActive)
         {
-            drawList.AddRectFilled(min + new Vector2(0f, scale), max - new Vector2(0f, scale), InstallerTheme.U32(InstallerTheme.Selected), InstallerTheme.Rounding);
+            drawList.AddRectFilled(min + new Vector2(0f, scale), max - new Vector2(0f, scale), UITheme.U32(UITheme.Selected), UITheme.Rounding);
             drawList.AddRectFilled
             (
                 min + new Vector2(0f, 5f * scale),
                 new Vector2(min.X + (3f * scale), max.Y - (5f * scale)),
-                InstallerTheme.U32(InstallerTheme.AccentText),
+                UITheme.U32(UITheme.AccentText),
                 1.5f * scale
             );
         }
         else if (isHovered)
-            drawList.AddRectFilled(min + new Vector2(0f, scale), max - new Vector2(0f, scale), InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+            drawList.AddRectFilled(min + new Vector2(0f, scale), max - new Vector2(0f, scale), UITheme.U32(UITheme.RowHover), UITheme.Rounding);
 
         // 右侧固定列宽操作区：更多 / 删除 / 重命名 / 复制 / 切换
-        var btnSize = InstallerWidgets.IconButtonSize;
+        var btnSize = UIWidgets.IconButtonSize;
         var gap     = 4f * scale;
         var x       = max.X - (10f * scale);
 
@@ -341,7 +341,7 @@ internal sealed class ProfileManagerView
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
             var isConfirming = confirmDeleteGUID == profile.GUID;
 
-            if (InstallerWidgets.IconButton
+            if (UIWidgets.IconButton
                 (
                     "##delete",
                     isConfirming ?
@@ -350,7 +350,7 @@ internal sealed class ProfileManagerView
                     isConfirming ?
                         "再次点击确认删除" :
                         "删除方案",
-                    InstallerTheme.Error,
+                    UITheme.Error,
                     !isBusy,
                     isConfirming,
                     isConfirming
@@ -377,14 +377,14 @@ internal sealed class ProfileManagerView
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
             var isRenamingThis = renamingProfileGUID == profile.GUID;
 
-            if (InstallerWidgets.IconButton
+            if (UIWidgets.IconButton
                 (
                     "##rename",
                     FontAwesomeIcon.Pen,
                     "重命名",
                     isRenamingThis ?
-                        InstallerTheme.AccentText :
-                        InstallerTheme.TextMuted,
+                        UITheme.AccentText :
+                        UITheme.TextMuted,
                     selected: isRenamingThis
                 ))
             {
@@ -403,18 +403,18 @@ internal sealed class ProfileManagerView
         // 槽位 2：复制
         x -= btnSize + gap;
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
-        if (InstallerWidgets.IconButton("##clone", FontAwesomeIcon.Copy, "复制方案", InstallerTheme.TextMuted, !isBusy))
+        if (UIWidgets.IconButton("##clone", FontAwesomeIcon.Copy, "复制方案", UITheme.TextMuted, !isBusy))
             OpenCreate(profile.GUID, $"{profile.Name} 副本");
 
         // 槽位 1：切换按钮（激活项留空占位，由左侧“当前”徽章表达）
         const string SWITCH_LABEL = "切换";
-        var          switchW      = InstallerWidgets.GetButtonWidth(SWITCH_LABEL);
+        var          switchW      = UIWidgets.GetButtonWidth(SWITCH_LABEL);
         x -= switchW + (8f * scale);
 
         if (!profile.IsActive)
         {
             ImGui.SetCursorScreenPos(new Vector2(x, controlY));
-            if (InstallerWidgets.Button("##switch", SWITCH_LABEL, enabled: !isBusy, width: switchW))
+            if (UIWidgets.Button("##switch", SWITCH_LABEL, enabled: !isBusy, width: switchW))
                 Report(profiles.SwitchProfile(profile.GUID));
         }
 
@@ -442,9 +442,9 @@ internal sealed class ProfileManagerView
 
     private void DrawInlineRename(ProfileItem profile, float left, float right, float controlY)
     {
-        var scale  = InstallerTheme.Scale;
+        var scale  = UITheme.Scale;
         var gap    = 4f * scale;
-        var btnW   = InstallerWidgets.IconButtonSize;
+        var btnW   = UIWidgets.IconButtonSize;
         var inputW = MathF.Max(80f * scale, right - left - (btnW * 2f) - (gap * 2f));
 
         ImGui.SetCursorScreenPos(new Vector2(left, controlY));
@@ -457,8 +457,8 @@ internal sealed class ProfileManagerView
         }
 
         bool submitted;
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
             submitted = ImGui.InputText("##rename_input", ref renamingName, 128, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
 
         if (ImGui.IsItemFocused() && ImGui.IsKeyPressed(ImGuiKey.Escape))
@@ -469,11 +469,11 @@ internal sealed class ProfileManagerView
 
         var canSave = !string.IsNullOrWhiteSpace(renamingName);
         ImGui.SetCursorScreenPos(new Vector2(left + inputW + gap, controlY));
-        submitted |= InstallerWidgets.IconButton("##save_rename", FontAwesomeIcon.Check, "保存", InstallerTheme.AccentText, canSave);
+        submitted |= UIWidgets.IconButton("##save_rename", FontAwesomeIcon.Check, "保存", UITheme.AccentText, canSave);
 
         ImGui.SetCursorScreenPos(new Vector2(left + inputW + btnW + (gap * 2f), controlY));
 
-        if (InstallerWidgets.IconButton("##cancel_rename", FontAwesomeIcon.Times, "取消", InstallerTheme.TextMuted))
+        if (UIWidgets.IconButton("##cancel_rename", FontAwesomeIcon.Times, "取消", UITheme.TextMuted))
         {
             renamingProfileGUID = null;
             return;
@@ -498,13 +498,13 @@ internal sealed class ProfileManagerView
         ImDrawListPtr          drawList
     )
     {
-        var scale     = InstallerTheme.Scale;
+        var scale     = UITheme.Scale;
         var cursorX   = left;
         var countText = $"{profile.EnabledPluginCount}个已启用";
         var countW    = ImGui.CalcTextSize(countText).X;
 
         var activeBadgeWidth = profile.IsActive ?
-                                   InstallerWidgets.GetBadgeWidth("当前") :
+                                   UIWidgets.GetBadgeWidth("当前") :
                                    0f;
         var activeBadgeW = profile.IsActive ?
                                activeBadgeWidth + (8f * scale) :
@@ -519,7 +519,7 @@ internal sealed class ProfileManagerView
             charChipText = boundCharacters.Count == 1 ?
                                boundCharacters[0] :
                                $"{boundCharacters[0]} +{boundCharacters.Count - 1}";
-            charChipWidth = InstallerWidgets.GetBadgeWidth(charChipText);
+            charChipWidth = UIWidgets.GetBadgeWidth(charChipText);
             charChipW     = charChipWidth + (8f * scale);
         }
 
@@ -528,15 +528,15 @@ internal sealed class ProfileManagerView
         if (showChip)
             reservedW += charChipW;
 
-        var name = InstallerText.Fit(profile.Name, MathF.Max(40f * scale, right - cursorX - reservedW));
+        var name = UIText.Fit(profile.Name, MathF.Max(40f * scale, right - cursorX - reservedW));
         drawList.AddText
         (
             new Vector2(cursorX, textY),
-            InstallerTheme.U32
+            UITheme.U32
             (
                 profile.IsActive ?
-                    InstallerTheme.Text :
-                    InstallerTheme.TextSecondary
+                    UITheme.Text :
+                    UITheme.TextSecondary
             ),
             name.Text ?? string.Empty
         );
@@ -544,17 +544,17 @@ internal sealed class ProfileManagerView
 
         if (profile.IsActive)
         {
-            InstallerWidgets.DrawBadge(drawList, "当前", InstallerTheme.AccentText, new Vector2(cursorX, textY));
+            UIWidgets.DrawBadge(drawList, "当前", UITheme.AccentText, new Vector2(cursorX, textY));
             cursorX += activeBadgeWidth + (8f * scale);
         }
 
-        drawList.AddText(new Vector2(cursorX, textY), InstallerTheme.U32(InstallerTheme.TextMuted), countText);
+        drawList.AddText(new Vector2(cursorX, textY), UITheme.U32(UITheme.TextMuted), countText);
         cursorX += countW + (8f * scale);
 
         if (showChip && charChipText != null)
         {
             var chipPos = new Vector2(cursorX, textY);
-            InstallerWidgets.DrawBadge(drawList, charChipText, InstallerTheme.TextSecondary, chipPos);
+            UIWidgets.DrawBadge(drawList, charChipText, UITheme.TextSecondary, chipPos);
             var chipMin = chipPos - new Vector2(0f,            scale);
             var chipMax = chipPos + new Vector2(charChipWidth, ImGui.GetTextLineHeight() + scale);
 
@@ -572,10 +572,10 @@ internal sealed class ProfileManagerView
         if (!profile.IsActive)
             return;
 
-        if (InstallerWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作", InstallerTheme.TextMuted, !isBusy))
+        if (UIWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作", UITheme.TextMuted, !isBusy))
             ImGui.OpenPopup(POPUP_ID);
 
-        using var menuStyle = InstallerWidgets.PushMenuStyle();
+        using var menuStyle = UIWidgets.PushMenuStyle();
         using var popup     = ImRaii.Popup(POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize);
         if (!popup)
             return;
@@ -613,11 +613,11 @@ internal sealed class ProfileManagerView
         (
             new Vector2(ImGui.GetCursorScreenPos().X,         lineY),
             new Vector2(ImGui.GetCursorScreenPos().X + width, lineY + 1f),
-            InstallerTheme.U32(InstallerTheme.Divider)
+            UITheme.U32(UITheme.Divider)
         );
         ImGuiHelpers.ScaledDummy(8f);
 
-        InstallerWidgets.SectionTitle("角色自动切换");
+        UIWidgets.SectionTitle("角色自动切换");
         ImGuiHelpers.ScaledDummy(4f);
 
         if (overview.CurrentCharacterContentID != 0)
@@ -699,20 +699,20 @@ internal sealed class ProfileManagerView
         bool                       showUnbindButton
     )
     {
-        var scale     = InstallerTheme.Scale;
+        var scale     = UITheme.Scale;
         var drawList  = ImGui.GetWindowDrawList();
         var min       = ImGui.GetCursorScreenPos();
-        var rowHeight = InstallerTheme.ControlHeight + (8f * scale);
+        var rowHeight = UITheme.ControlHeight + (8f * scale);
         var size      = new Vector2(ImGui.GetContentRegionAvail().X, rowHeight);
         var max       = min + size;
         var centerY   = MathF.Round(min.Y + (size.Y * 0.5f));
-        var controlY  = centerY - (InstallerTheme.ControlHeight * 0.5f);
-        var textY     = centerY - (ImGui.GetTextLineHeight()    * 0.5f);
+        var controlY  = centerY - (UITheme.ControlHeight     * 0.5f);
+        var textY     = centerY - (ImGui.GetTextLineHeight() * 0.5f);
 
         if (ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(min, max))
-            drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+            drawList.AddRectFilled(min, max, UITheme.U32(UITheme.RowHover), UITheme.Rounding);
 
-        var unbindW = InstallerWidgets.IconButtonSize;
+        var unbindW = UIWidgets.IconButtonSize;
         var gap     = 6f * scale;
         var comboW  = MathF.Min(200f * scale, MathF.Max(140f * scale, size.X * 0.34f));
         var rightX  = max.X - (10f * scale);
@@ -723,7 +723,7 @@ internal sealed class ProfileManagerView
         if (showUnbindButton)
         {
             ImGui.SetCursorScreenPos(new Vector2(rightX, controlY));
-            if (InstallerWidgets.IconButton("##unbind", FontAwesomeIcon.Times, "解除绑定", InstallerTheme.TextMuted))
+            if (UIWidgets.IconButton("##unbind", FontAwesomeIcon.Times, "解除绑定", UITheme.TextMuted))
                 onChanged(null);
         }
 
@@ -731,8 +731,8 @@ internal sealed class ProfileManagerView
         ImGui.SetCursorScreenPos(new Vector2(rightX, controlY));
         ImGui.SetNextItemWidth(comboW);
 
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
         using (var combo = ImRaii.Combo("##char_profile_combo", currentComboLabel))
         {
             if (combo)
@@ -755,21 +755,21 @@ internal sealed class ProfileManagerView
             drawList,
             new Vector2(dotX, centerY),
             isOnline ?
-                InstallerTheme.Success :
-                InstallerTheme.TextMuted,
+                UITheme.Success :
+                UITheme.TextMuted,
             isOnline
         );
 
         var textLeft = dotX + (12f * scale);
-        var fitted   = InstallerText.Fit(characterLabel, MathF.Max(40f * scale, rightX - textLeft - (12f * scale)));
+        var fitted   = UIText.Fit(characterLabel, MathF.Max(40f * scale, rightX - textLeft - (12f * scale)));
         drawList.AddText
         (
             new Vector2(textLeft, textY),
-            InstallerTheme.U32
+            UITheme.U32
             (
                 isOnline ?
-                    InstallerTheme.Text :
-                    InstallerTheme.TextSecondary
+                    UITheme.Text :
+                    UITheme.TextSecondary
             ),
             fitted.Text ?? string.Empty
         );

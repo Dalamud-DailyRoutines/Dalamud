@@ -119,6 +119,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool PluginInstallerCompact { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the sidebar of the settings window shows labels instead of icons only.
+    /// </summary>
+    public bool SettingsSidebarExpanded { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the settings window uses its compact layout.
+    /// </summary>
+    public bool SettingsCompact { get; set; }
+
+    /// <summary>
     /// Gets or sets the remembered base logical width of the plugin installer window without the detail pane.
     /// </summary>
     public float PluginInstallerBaseWidth { get; set; }

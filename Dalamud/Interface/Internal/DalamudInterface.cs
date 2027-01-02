@@ -18,7 +18,6 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.Gui;
 using Dalamud.Hooking;
-using Dalamud.Interface.Animation.EasingFunctions;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows;
@@ -54,8 +53,6 @@ namespace Dalamud.Interface.Internal;
 [ServiceManager.EarlyLoadedService]
 internal class DalamudInterface : IInternalDisposableService
 {
-    private const float CreditsDarkeningMaxAlpha = 0.8f;
-
     private static readonly ModuleLog Log                             = ModuleLog.Create<DalamudInterface>();
     private static readonly long      DevBarStatsRefreshIntervalTicks = Stopwatch.Frequency / 4;
     private static readonly string    DevBarBranchText                = $"分支：{Versioning.GetGitBranch() ?? "???"}";
@@ -79,9 +76,6 @@ internal class DalamudInterface : IInternalDisposableService
     private readonly TitleScreenMenuWindow titleScreenMenuWindow;
     private readonly ProfilerWindow        profilerWindow;
     private readonly HitchSettingsWindow   hitchSettingsWindow;
-
-    private readonly OutCubic creditsDarkeningAnimation = new(TimeSpan.FromSeconds(10));
-    private          bool     isCreditsDarkening;
 
     private bool       hasDrawError;
     private Exception? lastDrawError;
@@ -157,7 +151,7 @@ internal class DalamudInterface : IInternalDisposableService
         {
             IsOpen = false
         };
-        settingsWindow = new SettingsWindow
+        settingsWindow = new SettingsWindow(configuration, pluginImageCache)
         {
             IsOpen = false
         };
@@ -235,9 +229,6 @@ internal class DalamudInterface : IInternalDisposableService
                 );
             }
         );
-
-        creditsDarkeningAnimation.Point1 = Vector2.Zero;
-        creditsDarkeningAnimation.Point2 = new Vector2(CreditsDarkeningMaxAlpha);
 
         // This is temporary, until we know the repercussions of vtable hooking mode
         consoleManager.AddCommand
@@ -524,18 +515,6 @@ internal class DalamudInterface : IInternalDisposableService
     public void SetSettingsSearchText(string text) =>
         settingsWindow.SetSearchText(text);
 
-    /// <summary>
-    ///     Toggle the screen darkening effect used for the credits.
-    /// </summary>
-    /// <param name="status">Whether to turn the effect on.</param>
-    public void SetCreditsDarkeningAnimation(bool status)
-    {
-        isCreditsDarkening = status;
-
-        if (status)
-            creditsDarkeningAnimation.Restart();
-    }
-
     /// <inheritdoc cref="DataWindow.GetWidget{T}" />
     public T GetDataWindowWidget<T>() where T : IDataWindowWidget => dataWindow.GetWidget<T>();
 
@@ -588,9 +567,6 @@ internal class DalamudInterface : IInternalDisposableService
 
                 if (isImGuiTestWindowsInMonospace)
                     ImGui.PopFont();
-
-                if (isCreditsDarkening)
-                    DrawCreditsDarkeningAnimation();
             }
             catch (Exception ex)
             {
@@ -665,34 +641,6 @@ internal class DalamudInterface : IInternalDisposableService
             ]
         );
 
-        ImGui.End();
-    }
-
-    private void DrawCreditsDarkeningAnimation()
-    {
-        using var style1 = ImRaii.PushStyle(ImGuiStyleVar.WindowRounding,   0f);
-        using var style2 = ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f);
-        using var color  = ImRaii.PushColor(ImGuiCol.WindowBg, new Vector4(0, 0, 0, 0));
-
-        ImGui.SetNextWindowPos(ImGuiHelpers.MainViewport.Pos);
-        ImGui.SetNextWindowSize(ImGuiHelpers.MainViewport.Size);
-        ImGuiHelpers.ForceNextWindowMainViewport();
-
-        creditsDarkeningAnimation.Update();
-        ImGui.SetNextWindowBgAlpha(Math.Min(creditsDarkeningAnimation.EasedPoint.X, CreditsDarkeningMaxAlpha));
-
-        ImGui.Begin
-        (
-            "###CreditsDarkenWindow"u8,
-            ImGuiWindowFlags.NoInputs              |
-            ImGuiWindowFlags.NoDocking             |
-            ImGuiWindowFlags.NoTitleBar            |
-            ImGuiWindowFlags.NoMove                |
-            ImGuiWindowFlags.NoResize              |
-            ImGuiWindowFlags.NoFocusOnAppearing    |
-            ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav
-        );
         ImGui.End();
     }
 

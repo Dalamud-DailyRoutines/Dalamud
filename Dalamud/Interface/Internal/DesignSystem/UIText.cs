@@ -2,12 +2,12 @@ using System.Collections.Generic;
 using System.Text;
 using Dalamud.Bindings.ImGui;
 
-namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+namespace Dalamud.Interface.Internal.DesignSystem;
 
 /// <summary>
 /// 单行文本测量与省略工具。结果按文本、宽度与字号缓存，避免列表每帧重复二分测量。
 /// </summary>
-internal static class InstallerText
+internal static class UIText
 {
     private static readonly Dictionary<CacheKey, FittedText> Cache = [];
 

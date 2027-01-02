@@ -6,7 +6,7 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
@@ -92,7 +92,7 @@ internal sealed class PluginDetailPane
 
         if (isNarrowMode)
         {
-            if (InstallerWidgets.Button("##detail_back", "返回列表", ButtonKind.Ghost, FontAwesomeIcon.ArrowLeft))
+            if (UIWidgets.Button("##detail_back", "返回列表", ButtonKind.Ghost, FontAwesomeIcon.ArrowLeft))
                 onCloseRequested();
             ImGuiHelpers.ScaledDummy(2f);
         }
@@ -101,7 +101,7 @@ internal sealed class PluginDetailPane
 
         if (detail == null)
         {
-            if (InstallerWidgets.EmptyState(FontAwesomeIcon.QuestionCircle, "找不到此插件", "插件可能被删除了，或所属仓库尚未加载。", "关闭详情"))
+            if (UIWidgets.EmptyState(FontAwesomeIcon.QuestionCircle, "找不到此插件", "插件可能被删除了，或所属仓库尚未加载。", "关闭详情"))
                 onCloseRequested();
             return;
         }
@@ -170,10 +170,10 @@ internal sealed class PluginDetailPane
 
     private void DrawTabs(PluginDetail detail)
     {
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var start    = ImGui.GetCursorScreenPos();
         var width    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var height   = InstallerTheme.ControlHeight;
+        var height   = UITheme.ControlHeight;
         var drawList = ImGui.GetWindowDrawList();
 
         drawList.AddRectFilled
@@ -183,7 +183,7 @@ internal sealed class PluginDetailPane
                 Y = start.Y + height - 1f
             },
             start + new Vector2(width, height),
-            InstallerTheme.U32(InstallerTheme.Divider)
+            UITheme.U32(UITheme.Divider)
         );
 
         var x = start.X;
@@ -234,24 +234,24 @@ internal sealed class PluginDetailPane
                     (
                         tabMin + new Vector2(0f, 2f * scale),
                         tabMax - new Vector2(0f, 3f * scale),
-                        InstallerTheme.U32(InstallerTheme.RowHover),
-                        InstallerTheme.Rounding
+                        UITheme.U32(UITheme.RowHover),
+                        UITheme.Rounding
                     );
                 }
             }
 
             var textY = tabMin.Y + ((height - ImGui.GetTextLineHeight()) * 0.5f);
             var textColor = isSelected || isHovered ?
-                                InstallerTheme.Text :
-                                InstallerTheme.TextSecondary;
-            drawList.AddText(new Vector2(tabMin.X + padX, textY), InstallerTheme.U32(textColor), label);
+                                UITheme.Text :
+                                UITheme.TextSecondary;
+            drawList.AddText(new Vector2(tabMin.X + padX, textY), UITheme.U32(textColor), label);
 
             if (count != null)
             {
                 var countColor = isSelected ?
-                                     InstallerTheme.AccentText :
-                                     InstallerTheme.TextMuted;
-                drawList.AddText(new Vector2(tabMin.X + padX + labelW + (5f * scale), textY), InstallerTheme.U32(countColor), count);
+                                     UITheme.AccentText :
+                                     UITheme.TextMuted;
+                drawList.AddText(new Vector2(tabMin.X + padX + labelW + (5f * scale), textY), UITheme.U32(countColor), count);
             }
 
             if (isSelected)
@@ -264,7 +264,7 @@ internal sealed class PluginDetailPane
                     {
                         X = tabMax.X - (4f * scale)
                     },
-                    InstallerTheme.U32(InstallerTheme.AccentText),
+                    UITheme.U32(UITheme.AccentText),
                     barH * 0.5f
                 );
             }
@@ -306,7 +306,7 @@ internal sealed class PluginDetailPane
         }
 
         if (!hasContent)
-            InstallerWidgets.EmptyState(FontAwesomeIcon.FileAlt, "暂无简介");
+            UIWidgets.EmptyState(FontAwesomeIcon.FileAlt, "暂无简介");
     }
 
     private static string? GetStatusText(PluginRow row) => row.RuntimeState switch
@@ -323,12 +323,12 @@ internal sealed class PluginDetailPane
         if (detail.Commands.Count == 0)
             return;
 
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var availW   = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
         var drawList = ImGui.GetWindowDrawList();
         var padX     = 6f * scale;
         var padY     = 2f * scale;
-        var rounding = MathF.Min(InstallerTheme.Rounding, 4f * scale);
+        var rounding = MathF.Min(UITheme.Rounding, 4f * scale);
 
         for (var i = 0; i < detail.Commands.Count; i++)
         {
@@ -338,7 +338,7 @@ internal sealed class PluginDetailPane
 
             using var id = ImRaii.PushId(i);
 
-            var fitted   = InstallerText.Fit(command.Command, MathF.Max(1f, availW - (padX * 2f)));
+            var fitted   = UIText.Fit(command.Command, MathF.Max(1f, availW - (padX * 2f)));
             var chipPos  = ImGui.GetCursorScreenPos();
             var chipSize = new Vector2(fitted.Width + (padX * 2f), ImGui.GetTextLineHeight() + (padY * 2f));
             var clicked  = ImGui.InvisibleButton("##cmd", chipSize);
@@ -348,9 +348,9 @@ internal sealed class PluginDetailPane
             (
                 chipPos,
                 chipPos + chipSize,
-                InstallerTheme.U32
+                UITheme.U32
                 (
-                    InstallerTheme.AccentText with
+                    UITheme.AccentText with
                     {
                         W = hovered ?
                                 0.22f :
@@ -359,7 +359,7 @@ internal sealed class PluginDetailPane
                 ),
                 rounding
             );
-            drawList.AddText(chipPos + new Vector2(padX, padY), InstallerTheme.U32(InstallerTheme.AccentText), fitted.Text ?? string.Empty);
+            drawList.AddText(chipPos + new Vector2(padX, padY), UITheme.U32(UITheme.AccentText), fitted.Text ?? string.Empty);
 
             if (hovered)
             {
@@ -373,11 +373,11 @@ internal sealed class PluginDetailPane
             }
 
             if (clicked)
-                InstallerClipboard.Copy(command.Command, $"指令“{command.Command}”");
+                UIClipboard.Copy(command.Command, $"指令“{command.Command}”");
 
             if (!string.IsNullOrWhiteSpace(command.HelpMessage))
             {
-                using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.TextSecondary))
+                using (ImRaii.PushColor(ImGuiCol.Text, UITheme.TextSecondary))
                 {
                     ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + availW);
                     ImGui.TextUnformatted(command.HelpMessage.Trim());
@@ -398,11 +398,11 @@ internal sealed class PluginDetailPane
 
         if (!row.IsDev)
         {
-            InstallerWidgets.SectionTitle("更新与频道");
+            UIWidgets.SectionTitle("更新与频道");
 
             if (row.WorkingPluginID != Guid.Empty)
             {
-                ImGui.TextColored(InstallerTheme.TextSecondary, "自动更新");
+                ImGui.TextColored(UITheme.TextSecondary, "自动更新");
                 ImGuiHelpers.ScaledDummy(2f);
 
                 var policyIndex = row.AutoUpdateOverride switch
@@ -412,7 +412,7 @@ internal sealed class PluginDetailPane
                     _                                         => 0
                 };
 
-                if (InstallerWidgets.SegmentedControl("##plugin_auto_update", policyIndex, AutoUpdateLabels, out var nextPolicy, ImGui.GetContentRegionAvail().X))
+                if (UIWidgets.SegmentedControl("##plugin_auto_update", policyIndex, AutoUpdateLabels, out var nextPolicy, ImGui.GetContentRegionAvail().X))
                 {
                     AutoUpdatePreference.OptKind? nextKind = nextPolicy switch
                     {
@@ -435,7 +435,7 @@ internal sealed class PluginDetailPane
                 testingTooltip = "优先获取该插件的测试版本。";
 
             var canToggleTesting = configuration.DoPluginTest && !row.IsTestingExclusive;
-            if (InstallerWidgets.ToggleRow("##plugin_testing_opt_in", "接收测试版", detail.TestingOptIn, canToggleTesting, testingTooltip))
+            if (UIWidgets.ToggleRow("##plugin_testing_opt_in", "接收测试版", detail.TestingOptIn, canToggleTesting, testingTooltip))
                 actions.SetTestingOptIn(row, !detail.TestingOptIn);
 
             ImGuiHelpers.ScaledDummy(10f);
@@ -445,7 +445,7 @@ internal sealed class PluginDetailPane
             DrawDevSection(detail);
         }
 
-        InstallerWidgets.SectionTitle("文件与目录");
+        UIWidgets.SectionTitle("文件与目录");
         ImGuiHelpers.ScaledDummy(2f);
 
         var items = new List<DirectoryActionItem>(3);
@@ -480,15 +480,15 @@ internal sealed class PluginDetailPane
         if (items.Count == 0)
             return;
 
-        var scale     = InstallerTheme.Scale;
+        var scale     = UITheme.Scale;
         var start     = ImGui.GetCursorScreenPos();
         var availW    = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var rowHeight = InstallerTheme.ByDensity(34f, 30f) * scale;
-        var totalH    = items.Count                        * rowHeight;
-        var rounding  = InstallerTheme.Rounding;
+        var rowHeight = UITheme.ByDensity(34f, 30f) * scale;
+        var totalH    = items.Count                 * rowHeight;
+        var rounding  = UITheme.Rounding;
         var drawList  = ImGui.GetWindowDrawList();
 
-        drawList.AddRectFilled(start, start + new Vector2(availW, totalH), InstallerTheme.U32(InstallerTheme.Control), rounding);
+        drawList.AddRectFilled(start, start + new Vector2(availW, totalH), UITheme.U32(UITheme.Control), rounding);
 
         for (var i = 0; i < items.Count; i++)
         {
@@ -511,7 +511,7 @@ internal sealed class PluginDetailPane
                     {
                         X = rowMax.X - (10f * scale)
                     },
-                    InstallerTheme.U32(InstallerTheme.Divider),
+                    UITheme.U32(UITheme.Divider),
                     1f
                 );
             }
@@ -538,11 +538,11 @@ internal sealed class PluginDetailPane
                 (
                     rowMin,
                     rowMax,
-                    InstallerTheme.U32
+                    UITheme.U32
                     (
                         held ?
-                            InstallerTheme.Pressed :
-                            InstallerTheme.Hover
+                            UITheme.Pressed :
+                            UITheme.Hover
                     ),
                     rounding,
                     flags
@@ -556,38 +556,38 @@ internal sealed class PluginDetailPane
             var     iconX   = rowMin.X + (16f * scale);
             Vector4 iconColor;
             if (!item.Enabled)
-                iconColor = InstallerTheme.TextMuted;
+                iconColor = UITheme.TextMuted;
             else if (hovered)
-                iconColor = InstallerTheme.Text;
+                iconColor = UITheme.Text;
             else
-                iconColor = InstallerTheme.TextSecondary;
-            InstallerWidgets.DrawIcon(drawList, item.Icon, new Vector2(iconX, centerY), iconColor, 0.78f);
+                iconColor = UITheme.TextSecondary;
+            UIWidgets.DrawIcon(drawList, item.Icon, new Vector2(iconX, centerY), iconColor, 0.78f);
 
             var textX = rowMin.X + (30f                       * scale);
             var textY = centerY  - (ImGui.GetTextLineHeight() * 0.5f);
             var textColor = item.Enabled ?
-                                InstallerTheme.Text :
-                                InstallerTheme.TextMuted;
-            drawList.AddText(new Vector2(textX, textY), InstallerTheme.U32(textColor), item.Label);
+                                UITheme.Text :
+                                UITheme.TextMuted;
+            drawList.AddText(new Vector2(textX, textY), UITheme.U32(textColor), item.Label);
 
             if (item.Enabled)
             {
                 var openIconX = rowMax.X - (16f * scale);
-                InstallerWidgets.DrawIcon
+                UIWidgets.DrawIcon
                 (
                     drawList,
                     FontAwesomeIcon.ArrowUpRightFromSquare,
                     new Vector2(openIconX, centerY),
                     hovered ?
-                        InstallerTheme.Text :
-                        InstallerTheme.TextMuted,
+                        UITheme.Text :
+                        UITheme.TextMuted,
                     0.72f
                 );
             }
             else if (!string.IsNullOrEmpty(item.DisabledStatus))
             {
                 var statusW = ImGui.CalcTextSize(item.DisabledStatus).X;
-                drawList.AddText(new Vector2(rowMax.X - statusW - (10f * scale), textY), InstallerTheme.U32(InstallerTheme.TextMuted), item.DisabledStatus);
+                drawList.AddText(new Vector2(rowMax.X - statusW - (10f * scale), textY), UITheme.U32(UITheme.TextMuted), item.DisabledStatus);
             }
         }
 
@@ -602,40 +602,40 @@ internal sealed class PluginDetailPane
         var channel = string.IsNullOrEmpty(detail.ChannelLabel) ?
                           null :
                           $"（{detail.ChannelLabel}）";
-        InstallerWidgets.KeyValue("版本", $"{row.VersionText}{channel}");
+        UIWidgets.KeyValue("版本", $"{row.VersionText}{channel}");
 
         if (row.IsDev)
         {
-            if (!string.IsNullOrEmpty(detail.DLLPath) && InstallerWidgets.KeyValue("路径", detail.DLLPath, "点击复制"))
-                InstallerClipboard.Copy(detail.DLLPath, "插件路径");
+            if (!string.IsNullOrEmpty(detail.DLLPath) && UIWidgets.KeyValue("路径", detail.DLLPath, "点击复制"))
+                UIClipboard.Copy(detail.DLLPath, "插件路径");
         }
         else
         {
-            if (InstallerWidgets.KeyValue("来源仓库", detail.RepoDisplayName, $"{row.RepoURL}\n点击复制链接"))
-                InstallerClipboard.Copy(row.RepoURL, "仓库链接");
+            if (UIWidgets.KeyValue("来源仓库", detail.RepoDisplayName, $"{row.RepoURL}\n点击复制链接"))
+                UIClipboard.Copy(row.RepoURL, "仓库链接");
         }
 
-        if (!string.IsNullOrEmpty(row.InternalName) && InstallerWidgets.KeyValue("内部名", row.InternalName, "点击复制"))
-            InstallerClipboard.Copy(row.InternalName, "内部名");
+        if (!string.IsNullOrEmpty(row.InternalName) && UIWidgets.KeyValue("内部名", row.InternalName, "点击复制"))
+            UIClipboard.Copy(row.InternalName, "内部名");
 
         var memberFolders = detail.Folders.Where(f => f.IsInFolder).Select(f => f.FolderName).ToArray();
         if (memberFolders.Length > 0)
-            InstallerWidgets.KeyValue("所属文件夹", string.Join("、", memberFolders));
+            UIWidgets.KeyValue("所属文件夹", string.Join("、", memberFolders));
 
         if (detail.Tags is { Count: > 0 })
-            InstallerWidgets.KeyValue("分类", string.Join("、", detail.Tags));
+            UIWidgets.KeyValue("分类", string.Join("、", detail.Tags));
 
-        if (!string.IsNullOrEmpty(detail.WorkingPluginIDText) && InstallerWidgets.KeyValue("标识符", detail.WorkingPluginIDText, "点击复制"))
-            InstallerClipboard.Copy(detail.WorkingPluginIDText, "插件标识符");
+        if (!string.IsNullOrEmpty(detail.WorkingPluginIDText) && UIWidgets.KeyValue("标识符", detail.WorkingPluginIDText, "点击复制"))
+            UIClipboard.Copy(detail.WorkingPluginIDText, "插件标识符");
 
-        if (!string.IsNullOrEmpty(detail.SanitizedNamespace) && InstallerWidgets.KeyValue("命名空间", detail.SanitizedNamespace, "点击复制"))
-            InstallerClipboard.Copy(detail.SanitizedNamespace, "命名空间");
+        if (!string.IsNullOrEmpty(detail.SanitizedNamespace) && UIWidgets.KeyValue("命名空间", detail.SanitizedNamespace, "点击复制"))
+            UIClipboard.Copy(detail.SanitizedNamespace, "命名空间");
     }
 
     private void DrawHeader(PluginDetail detail, bool isBusy, Action? onCloseRequested)
     {
         var row      = detail.Summary;
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var start    = ImGui.GetCursorScreenPos();
         var width    = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
@@ -660,12 +660,12 @@ internal sealed class PluginDetailPane
             start + new Vector2(iconSize),
             Vector2.Zero,
             Vector2.One,
-            InstallerTheme.U32(Vector4.One),
-            MathF.Min(InstallerTheme.Rounding * 1.5f, iconSize * 0.25f)
+            UITheme.U32(Vector4.One),
+            MathF.Min(UITheme.Rounding * 1.5f, iconSize * 0.25f)
         );
 
         // 右上角：更多、关闭
-        var buttonSize = InstallerWidgets.IconButtonSize;
+        var buttonSize = UIWidgets.IconButtonSize;
         var buttonGap  = 2f * scale;
         var x          = start.X + width;
 
@@ -679,7 +679,7 @@ internal sealed class PluginDetailPane
                     X = x
                 }
             );
-            if (InstallerWidgets.IconButton("##detail_close", FontAwesomeIcon.Times, "关闭详情"))
+            if (UIWidgets.IconButton("##detail_close", FontAwesomeIcon.Times, "关闭详情"))
                 onCloseRequested();
             x -= buttonGap;
         }
@@ -692,11 +692,11 @@ internal sealed class PluginDetailPane
                 X = x
             }
         );
-        if (InstallerWidgets.IconButton("##detail_more", FontAwesomeIcon.EllipsisH, "更多操作"))
+        if (UIWidgets.IconButton("##detail_more", FontAwesomeIcon.EllipsisH, "更多操作"))
             ImGui.OpenPopup(MENU_POPUP_ID);
         ImGui.SetNextWindowPos(new Vector2(x + buttonSize, start.Y + buttonSize + (2f * scale)), ImGuiCond.Appearing, new Vector2(1f, 0f));
 
-        using (InstallerWidgets.PushMenuStyle())
+        using (UIWidgets.PushMenuStyle())
         using (var menu = ImRaii.Popup(MENU_POPUP_ID))
         {
             if (menu)
@@ -711,7 +711,7 @@ internal sealed class PluginDetailPane
                 X = textX
             }
         );
-        InstallerWidgets.PageTitle(row.DisplayName, null, MathF.Max(1f, x - textX - (6f * scale)));
+        UIWidgets.PageTitle(row.DisplayName, null, MathF.Max(1f, x - textX - (6f * scale)));
 
         var author = string.IsNullOrWhiteSpace(row.Author) ?
                          "未知作者" :
@@ -719,7 +719,7 @@ internal sealed class PluginDetailPane
         if (!string.IsNullOrWhiteSpace(row.DevNickname))
             author = $"{author}（{row.DevNickname}）";
 
-        var textY      = start.Y + InstallerTheme.ControlHeight + (4f * scale);
+        var textY      = start.Y + UITheme.ControlHeight + (4f * scale);
         var metaAvailW = MathF.Max(1f, start.X + width - textX);
         var downloadText = !row.IsDev && row.DownloadCount > 0 ?
                                $"{row.DownloadCount:N0}次下载" :
@@ -731,8 +731,8 @@ internal sealed class PluginDetailPane
         var authorMaxW = showDownload ?
                              metaAvailW - downloadW - (10f * scale) :
                              metaAvailW;
-        var authorText = InstallerText.Fit(author, authorMaxW);
-        drawList.AddText(new Vector2(textX, textY), InstallerTheme.U32(InstallerTheme.TextSecondary), authorText.Text ?? string.Empty);
+        var authorText = UIText.Fit(author, authorMaxW);
+        drawList.AddText(new Vector2(textX, textY), UITheme.U32(UITheme.TextSecondary), authorText.Text ?? string.Empty);
 
         if (authorText.IsTruncated)
         {
@@ -746,7 +746,7 @@ internal sealed class PluginDetailPane
             drawList.AddText
             (
                 new Vector2(textX + authorText.Width + (10f * scale), textY),
-                InstallerTheme.U32(InstallerTheme.TextMuted),
+                UITheme.U32(UITheme.TextMuted),
                 downloadText!
             );
         }
@@ -758,14 +758,14 @@ internal sealed class PluginDetailPane
     private void DrawPrimaryActions(PluginDetail detail, bool isBusy)
     {
         var row   = detail.Summary;
-        var scale = InstallerTheme.Scale;
+        var scale = UITheme.Scale;
         var gap   = 6f * scale;
 
         if (!row.IsInstalled)
         {
             if (!string.IsNullOrEmpty(detail.InstalledFromOtherRepoName))
             {
-                InstallerWidgets.Notice("##other_repo", NoticeTone.Info, $"此插件从 {detail.InstalledFromOtherRepoName} 安装，卸载后才能改用当前来源。");
+                UIWidgets.Notice("##other_repo", NoticeTone.Info, $"此插件从 {detail.InstalledFromOtherRepoName} 安装，卸载后才能改用当前来源。");
                 return;
             }
 
@@ -774,7 +774,7 @@ internal sealed class PluginDetailPane
             if (configuration.DoPluginTest && row is { HasTestingAvailable: true, IsTesting: false })
             {
                 ImGui.SameLine(0f, gap);
-                if (InstallerWidgets.Button("##install_testing", "安装测试版", enabled: row.CanInstallTesting && !isBusy))
+                if (UIWidgets.Button("##install_testing", "安装测试版", enabled: row.CanInstallTesting && !isBusy))
                     actions.InstallTesting(row);
             }
 
@@ -794,7 +794,7 @@ internal sealed class PluginDetailPane
         var updateLabel = $"更新至 {row.AvailableUpdateVersion}";
 
         // 从完整布局开始，空间不足时依次省略按钮图标、版本号、状态文字与次要更新按钮
-        var              available    = width - InstallerWidgets.ToggleWidth - gap;
+        var              available    = width - UIWidgets.ToggleWidth - gap;
         FontAwesomeIcon? openIcon     = FontAwesomeIcon.ArrowUpRightFromSquare;
         FontAwesomeIcon? settingsIcon = FontAwesomeIcon.Cog;
 
@@ -813,7 +813,7 @@ internal sealed class PluginDetailPane
 
             if (showUpdateEnable)
             {
-                if (InstallerWidgets.Button("##update_enable", "更新并启用", enabled: row.CanUpdate && !isBusy))
+                if (UIWidgets.Button("##update_enable", "更新并启用", enabled: row.CanUpdate && !isBusy))
                     actions.UpdateAndEnable(row);
                 ImGui.SameLine(0f, gap);
             }
@@ -821,22 +821,22 @@ internal sealed class PluginDetailPane
 
         if (showOpen)
         {
-            if (InstallerWidgets.Button("##open", "打开", icon: openIcon))
+            if (UIWidgets.Button("##open", "打开", icon: openIcon))
                 host.OpenMainUI(row.PluginKey);
             ImGui.SameLine(0f, gap);
         }
 
-        if (showSettings && InstallerWidgets.Button("##settings", "设置", icon: settingsIcon))
+        if (showSettings && UIWidgets.Button("##settings", "设置", icon: settingsIcon))
             host.OpenConfigUI(row.PluginKey);
 
-        var toggleX = start.X + width - InstallerWidgets.ToggleWidth;
+        var toggleX = start.X + width - UIWidgets.ToggleWidth;
 
         if (showStatus)
         {
             ImGui.GetWindowDrawList().AddText
             (
-                new Vector2(toggleX - statusWidth, start.Y + ((InstallerTheme.ControlHeight - ImGui.GetTextLineHeight()) * 0.5f)),
-                InstallerTheme.U32(InstallerTheme.TextSecondary),
+                new Vector2(toggleX - statusWidth, start.Y + ((UITheme.ControlHeight - ImGui.GetTextLineHeight()) * 0.5f)),
+                UITheme.U32(UITheme.TextSecondary),
                 status!
             );
         }
@@ -854,16 +854,16 @@ internal sealed class PluginDetailPane
 
         float Measure() =>
             (hasUpdate ?
-                 InstallerWidgets.GetButtonWidth(updateLabel) + gap :
+                 UIWidgets.GetButtonWidth(updateLabel) + gap :
                  0f) +
             (showUpdateEnable ?
-                 InstallerWidgets.GetButtonWidth("更新并启用") + gap :
+                 UIWidgets.GetButtonWidth("更新并启用") + gap :
                  0f) +
             (showOpen ?
-                 InstallerWidgets.GetButtonWidth("打开", openIcon) + gap :
+                 UIWidgets.GetButtonWidth("打开", openIcon) + gap :
                  0f) +
             (showSettings ?
-                 InstallerWidgets.GetButtonWidth("设置", settingsIcon) + gap :
+                 UIWidgets.GetButtonWidth("设置", settingsIcon) + gap :
                  0f);
     }
 
@@ -878,7 +878,7 @@ internal sealed class PluginDetailPane
             var message = string.IsNullOrWhiteSpace(operation.ErrorMessage) ?
                               "请查看日志了解详情。" :
                               operation.ErrorMessage;
-            var clicked = InstallerWidgets.Notice
+            var clicked = UIWidgets.Notice
             (
                 "##operation_failed",
                 NoticeTone.Error,
@@ -910,7 +910,7 @@ internal sealed class PluginDetailPane
             return;
 
         var progressText = PluginInstallerFormatting.FormatOperationProgressText(operation.Stage, operation.Download);
-        if (InstallerWidgets.Notice
+        if (UIWidgets.Notice
             (
                 "##operation_active",
                 NoticeTone.Info,
@@ -929,8 +929,8 @@ internal sealed class PluginDetailPane
         {
             var max    = ImGui.GetItemRectMax();
             var min    = ImGui.GetItemRectMin();
-            var height = 2f * InstallerTheme.Scale;
-            InstallerWidgets.DrawProgressLine
+            var height = 2f * UITheme.Scale;
+            UIWidgets.DrawProgressLine
             (
                 ImGui.GetWindowDrawList(),
                 min with
@@ -957,7 +957,7 @@ internal sealed class PluginDetailPane
                        $"{row.WarningText}\n不再自动加载，重新启用即可恢复。" :
                        row.WarningText;
 
-        var clicked = InstallerWidgets.Notice
+        var clicked = UIWidgets.Notice
         (
             "##warning",
             NoticeTone.Error,
@@ -996,11 +996,11 @@ internal sealed class PluginDetailPane
 
         if (!string.IsNullOrWhiteSpace(detail.AvailableUpdateChangelog))
         {
-            InstallerWidgets.TextPanel
+            UIWidgets.TextPanel
             (
                 $"{row.AvailableUpdateVersion} 更新内容",
                 detail.AvailableUpdateChangelog.Trim(),
-                InstallerTheme.AccentText with
+                UITheme.AccentText with
                 {
                     W = 0.09f
                 }
@@ -1010,19 +1010,19 @@ internal sealed class PluginDetailPane
 
         if (!string.IsNullOrWhiteSpace(detail.Description))
         {
-            using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.TextSecondary))
+            using (ImRaii.PushColor(ImGuiCol.Text, UITheme.TextSecondary))
                 ImGui.TextWrapped(detail.Description.Trim());
             ImGuiHelpers.ScaledDummy(10f);
         }
 
         if (!string.IsNullOrWhiteSpace(detail.InstalledChangelog))
         {
-            using (ImRaii.PushColor(ImGuiCol.HeaderHovered, InstallerTheme.Hover).Push(ImGuiCol.HeaderActive, InstallerTheme.Pressed))
+            using (ImRaii.PushColor(ImGuiCol.HeaderHovered, UITheme.Hover).Push(ImGuiCol.HeaderActive, UITheme.Pressed))
             using (var tree = ImRaii.TreeNode($"当前版本（{row.VersionText}）更新内容###installed_changelog", ImGuiTreeNodeFlags.NoTreePushOnOpen))
             {
                 if (tree)
                 {
-                    using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.TextSecondary))
+                    using (ImRaii.PushColor(ImGuiCol.Text, UITheme.TextSecondary))
                         ImGui.TextWrapped(detail.InstalledChangelog.Trim());
                 }
             }
@@ -1034,13 +1034,13 @@ internal sealed class PluginDetailPane
     private void DrawDevSection(PluginDetail detail)
     {
         var key = detail.Summary.PluginKey;
-        InstallerWidgets.SectionTitle("本地插件选项");
+        UIWidgets.SectionTitle("本地插件选项");
 
-        if (InstallerWidgets.ToggleRow("##start_on_boot", "启动时自动加载", detail.DevStartOnBoot))
+        if (UIWidgets.ToggleRow("##start_on_boot", "启动时自动加载", detail.DevStartOnBoot))
             preferences.SetDevPluginOptions(key, !detail.DevStartOnBoot);
-        if (InstallerWidgets.ToggleRow("##auto_reload", "文件变动时自动重载", detail.DevAutoReload))
+        if (UIWidgets.ToggleRow("##auto_reload", "文件变动时自动重载", detail.DevAutoReload))
             preferences.SetDevPluginOptions(key, autoReload: !detail.DevAutoReload);
-        if (InstallerWidgets.ToggleRow("##notify_errors", "报错时自动通知", detail.DevNotifyErrors))
+        if (UIWidgets.ToggleRow("##notify_errors", "报错时自动通知", detail.DevNotifyErrors))
             preferences.SetDevPluginOptions(key, notifyErrors: !detail.DevNotifyErrors);
 
         ImGuiHelpers.ScaledDummy(10f);

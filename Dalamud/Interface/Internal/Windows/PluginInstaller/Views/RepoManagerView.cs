@@ -4,7 +4,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal.Types;
@@ -98,12 +98,12 @@ internal sealed class RepoManagerView : IDisposable
 
     private static (string Text, Vector4 Color) GetStatus(RepoManagementItem repo) => repo switch
     {
-        { IsEnabled: false }                        => ("已禁用", InstallerTheme.TextMuted),
-        { State: PluginRepositoryState.Fail }       => ("刷新失败", InstallerTheme.Error),
-        { State: PluginRepositoryState.InProgress } => ("正在刷新", InstallerTheme.AccentText),
+        { IsEnabled: false }                        => ("已禁用", UITheme.TextMuted),
+        { State: PluginRepositoryState.Fail }       => ("刷新失败", UITheme.Error),
+        { State: PluginRepositoryState.InProgress } => ("正在刷新", UITheme.AccentText),
         { State: PluginRepositoryState.Success } =>
-            ($"{PluginInstallerFormatting.FormatRelativeTime(repo.LastSuccessfulRefresh)}刷新", InstallerTheme.TextMuted),
-        _ => ("等待刷新", InstallerTheme.TextMuted)
+            ($"{PluginInstallerFormatting.FormatRelativeTime(repo.LastSuccessfulRefresh)}刷新", UITheme.TextMuted),
+        _ => ("等待刷新", UITheme.TextMuted)
     };
 
     /// <summary>
@@ -111,7 +111,7 @@ internal sealed class RepoManagerView : IDisposable
     /// </summary>
     private static float DrawCopyableText(string text, float x, float y, float maxWidth, Vector4 color, string tooltip, string copyLabel)
     {
-        var fitted = InstallerText.Fit(text, maxWidth);
+        var fitted = UIText.Fit(text, maxWidth);
         ImGui.SetCursorScreenPos(new Vector2(x, y));
         ImGui.TextColored(color, fitted.Text ?? string.Empty);
 
@@ -122,23 +122,23 @@ internal sealed class RepoManagerView : IDisposable
         }
 
         if (ImGui.IsItemClicked())
-            InstallerClipboard.Copy(text, copyLabel);
+            UIClipboard.Copy(text, copyLabel);
 
         return fitted.Width;
     }
 
     private static void DrawRepoText(RepoManagementItem repo, float left, float right, float line1Y, float line2Y, ImDrawListPtr drawList)
     {
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var hasError = repo is { IsEnabled: true, State: PluginRepositoryState.Fail } && !string.IsNullOrWhiteSpace(repo.LastError);
         var (statusText, statusColor) = GetStatus(repo);
         var isPinned = repo.IsPinnedTop || repo.IsPinnedBottom;
         var pinWidth = isPinned ?
-                           16f * InstallerTheme.GlyphScale :
+                           16f * UITheme.GlyphScale :
                            0f;
         var nameColor = repo.IsEnabled ?
-                            InstallerTheme.Text :
-                            InstallerTheme.TextSecondary;
+                            UITheme.Text :
+                            UITheme.TextSecondary;
 
         // 未设置名称时第一行就是链接，整行留给它，状态移到第二行，避免同一链接出现两次
         var   hasName = repo.CustomName != null;
@@ -146,8 +146,8 @@ internal sealed class RepoManagerView : IDisposable
 
         if (hasName)
         {
-            var name = InstallerText.Fit(repo.DisplayName, (right - left) * 0.6f);
-            drawList.AddText(new Vector2(left, line1Y), InstallerTheme.U32(nameColor), name.Text ?? string.Empty);
+            var name = UIText.Fit(repo.DisplayName, (right - left) * 0.6f);
+            drawList.AddText(new Vector2(left, line1Y), UITheme.U32(nameColor), name.Text ?? string.Empty);
             x = left + name.Width + (8f * scale);
         }
         else
@@ -158,14 +158,14 @@ internal sealed class RepoManagerView : IDisposable
 
         if (isPinned)
         {
-            InstallerWidgets.DrawIcon
+            UIWidgets.DrawIcon
             (
                 drawList,
                 repo.IsPinnedTop ?
                     FontAwesomeIcon.Thumbtack :
                     FontAwesomeIcon.ArrowDown,
-                new Vector2(x + (4f * InstallerTheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
-                InstallerTheme.TextMuted,
+                new Vector2(x + (4f * UITheme.GlyphScale), line1Y + (ImGui.GetTextLineHeight() * 0.5f)),
+                UITheme.TextMuted,
                 0.72f
             );
             x += pinWidth;
@@ -173,9 +173,9 @@ internal sealed class RepoManagerView : IDisposable
 
         // 刷新失败时第二行显示原因
         if (hasError)
-            DrawCopyableText(repo.LastError!, left, line2Y, right - left, InstallerTheme.Error, $"{repo.URL}\n{repo.LastError}\n点击复制错误信息", "错误信息");
+            DrawCopyableText(repo.LastError!, left, line2Y, right - left, UITheme.Error, $"{repo.URL}\n{repo.LastError}\n点击复制错误信息", "错误信息");
         else if (hasName)
-            DrawCopyableText(repo.URL, left, line2Y, right - left, InstallerTheme.TextMuted, $"{repo.URL}\n点击复制链接", "仓库链接");
+            DrawCopyableText(repo.URL, left, line2Y, right - left, UITheme.TextMuted, $"{repo.URL}\n点击复制链接", "仓库链接");
 
         if (!hasName && hasError)
             return;
@@ -189,13 +189,13 @@ internal sealed class RepoManagerView : IDisposable
 
         if (repo.UpdatablePluginCount > 0)
         {
-            var updates = InstallerText.Fit($"{repo.UpdatablePluginCount}个可更新", right - statusX);
-            drawList.AddText(new Vector2(statusX, statusY), InstallerTheme.U32(InstallerTheme.AccentText), updates.Text ?? string.Empty);
+            var updates = UIText.Fit($"{repo.UpdatablePluginCount}个可更新", right - statusX);
+            drawList.AddText(new Vector2(statusX, statusY), UITheme.U32(UITheme.AccentText), updates.Text ?? string.Empty);
             statusX += updates.Width + (8f * scale);
         }
 
-        var status = InstallerText.Fit(statusText, right - statusX);
-        drawList.AddText(new Vector2(statusX, statusY), InstallerTheme.U32(statusColor), status.Text ?? string.Empty);
+        var status = UIText.Fit(statusText, right - statusX);
+        drawList.AddText(new Vector2(statusX, statusY), UITheme.U32(statusColor), status.Text ?? string.Empty);
     }
 
     private void OnOverviewChanged() => this.overviewDirty = true;
@@ -227,7 +227,7 @@ internal sealed class RepoManagerView : IDisposable
                                $"正在刷新{overview.RefreshingRepos}个" :
                                "全部刷新";
 
-        x -= InstallerWidgets.GetButtonWidth(refreshLabel, FontAwesomeIcon.Sync);
+        x -= UIWidgets.GetButtonWidth(refreshLabel, FontAwesomeIcon.Sync);
         ImGui.SetCursorScreenPos
         (
             start with
@@ -236,7 +236,7 @@ internal sealed class RepoManagerView : IDisposable
             }
         );
 
-        if (InstallerWidgets.Button("##refresh_all", refreshLabel, icon: FontAwesomeIcon.Sync, enabled: !isRefreshing))
+        if (UIWidgets.Button("##refresh_all", refreshLabel, icon: FontAwesomeIcon.Sync, enabled: !isRefreshing))
         {
             this.repos.RefreshAllRepos();
             this.overviewDirty = true;
@@ -245,7 +245,7 @@ internal sealed class RepoManagerView : IDisposable
         if (overview.MissingPresetRepoCount > 0)
         {
             var restoreLabel = $"补充预置仓库（{overview.MissingPresetRepoCount}）";
-            x -= InstallerWidgets.GetButtonWidth(restoreLabel) + (6f * InstallerTheme.Scale);
+            x -= UIWidgets.GetButtonWidth(restoreLabel) + (6f * UITheme.Scale);
             ImGui.SetCursorScreenPos
             (
                 start with
@@ -254,7 +254,7 @@ internal sealed class RepoManagerView : IDisposable
                 }
             );
 
-            if (InstallerWidgets.Button("##restore_presets", restoreLabel, ButtonKind.Ghost))
+            if (UIWidgets.Button("##restore_presets", restoreLabel, ButtonKind.Ghost))
             {
                 this.repos.RestoreMissingPresetRepos();
                 this.overviewDirty = true;
@@ -265,23 +265,23 @@ internal sealed class RepoManagerView : IDisposable
         var detail = overview.DisabledRepos > 0 ?
                          $"共{overview.TotalRepos}个（{overview.DisabledRepos}个已禁用）" :
                          $"{overview.TotalRepos}";
-        InstallerWidgets.PageTitle("插件仓库", detail, x - start.X - (8f * InstallerTheme.Scale));
+        UIWidgets.PageTitle("插件仓库", detail, x - start.X - (8f * UITheme.Scale));
         ImGuiHelpers.ScaledDummy(2f);
     }
 
     private void DrawAddRepo()
     {
         const string ADD_LABEL = "添加";
-        var          gap       = 6f * InstallerTheme.Scale;
+        var          gap       = 6f * UITheme.Scale;
         bool         submit;
-        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - InstallerWidgets.GetButtonWidth(ADD_LABEL) - gap);
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - UIWidgets.GetButtonWidth(ADD_LABEL) - gap);
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
             submit = ImGui.InputTextWithHint("##add_repo_url", "粘贴插件仓库链接", ref this.addRepoURL, 1024, ImGuiInputTextFlags.EnterReturnsTrue);
 
         ImGui.SameLine(0f, gap);
         var hasURL = !string.IsNullOrWhiteSpace(this.addRepoURL);
-        submit |= InstallerWidgets.Button
+        submit |= UIWidgets.Button
         (
             "##add_repo",
             ADD_LABEL,
@@ -306,20 +306,20 @@ internal sealed class RepoManagerView : IDisposable
         }
 
         if (!string.IsNullOrEmpty(this.addRepoError))
-            ImGui.TextColoredWrapped(InstallerTheme.Error, this.addRepoError);
+            ImGui.TextColoredWrapped(UITheme.Error, this.addRepoError);
     }
 
     private void DrawToolbar()
     {
-        var gap       = 6f * InstallerTheme.Scale;
+        var gap       = 6f * UITheme.Scale;
         var sortWidth = GetSortSelectorWidth();
-        if (InstallerWidgets.SearchBox("##repo_search", "按名称或链接筛选", ref this.searchFilter, ImGui.GetContentRegionAvail().X - sortWidth - gap))
+        if (UIWidgets.SearchBox("##repo_search", "按名称或链接筛选", ref this.searchFilter, ImGui.GetContentRegionAvail().X - sortWidth - gap))
             this.visibleReposDirty = true;
 
         ImGui.SameLine(0f, gap);
         ImGui.SetNextItemWidth(sortWidth);
-        using var padding = InstallerWidgets.PushInputStyle();
-        using var colors  = InstallerWidgets.PushInputColors();
+        using var padding = UIWidgets.PushInputStyle();
+        using var colors  = UIWidgets.PushInputColors();
         using var combo   = ImRaii.Combo("##repo_sort", Array.Find(SortOptions, option => option.Kind == this.sortKind).Label);
         if (!combo)
             return;
@@ -339,7 +339,7 @@ internal sealed class RepoManagerView : IDisposable
         var textWidth = 0f;
         foreach (var option in SortOptions)
             textWidth = MathF.Max(textWidth, ImGui.CalcTextSize(option.Label).X);
-        return textWidth + InstallerTheme.ControlHeight + (14f * InstallerTheme.Scale);
+        return textWidth + UITheme.ControlHeight + (14f * UITheme.Scale);
     }
 
     private void DrawFailureNotice(RepoManagementOverview overview)
@@ -347,7 +347,7 @@ internal sealed class RepoManagerView : IDisposable
         if (overview.FailedRepos == 0)
             return;
 
-        if (InstallerWidgets.Notice
+        if (UIWidgets.Notice
             (
                 "##failed",
                 NoticeTone.Error,
@@ -413,9 +413,9 @@ internal sealed class RepoManagerView : IDisposable
         if (this.visibleRepos.Count == 0)
         {
             if (overview.TotalRepos == 0)
-                InstallerWidgets.EmptyState(FontAwesomeIcon.Database, "尚未添加插件仓库", "在上方粘贴仓库链接，即可浏览其中的插件。");
+                UIWidgets.EmptyState(FontAwesomeIcon.Database, "尚未添加插件仓库", "在上方粘贴仓库链接，即可浏览其中的插件。");
             else
-                InstallerWidgets.EmptyState(FontAwesomeIcon.Search, "没有匹配的仓库", "请更换关键词后重试。");
+                UIWidgets.EmptyState(FontAwesomeIcon.Search, "没有匹配的仓库", "请更换关键词后重试。");
             return;
         }
 
@@ -427,24 +427,24 @@ internal sealed class RepoManagerView : IDisposable
     private void DrawRepoRow(RepoManagementItem repo)
     {
         using var id       = ImRaii.PushId(repo.URL);
-        var       scale    = InstallerTheme.Scale;
+        var       scale    = UITheme.Scale;
         var       drawList = ImGui.GetWindowDrawList();
         var       min      = ImGui.GetCursorScreenPos();
-        var       size     = new Vector2(ImGui.GetContentRegionAvail().X, InstallerTheme.RowHeight);
+        var       size     = new Vector2(ImGui.GetContentRegionAvail().X, UITheme.RowHeight);
         var       max      = min + size;
         var       centerY  = MathF.Round(min.Y + (size.Y * 0.5f));
-        var       controlY = centerY - (InstallerTheme.ControlHeight * 0.5f);
+        var       controlY = centerY - (UITheme.ControlHeight * 0.5f);
         var       line1Y   = MathF.Round(centerY - ImGui.GetTextLineHeight() - (1.5f * scale));
         var       line2Y   = MathF.Round(centerY + (2.5f                             * scale));
 
         if (ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(min, max))
-            drawList.AddRectFilled(min, max, InstallerTheme.U32(InstallerTheme.RowHover), InstallerTheme.Rounding);
+            drawList.AddRectFilled(min, max, UITheme.U32(UITheme.RowHover), UITheme.Rounding);
 
         // 右侧：开关、更多、刷新
-        var x = max.X - (10f * scale) - InstallerWidgets.ToggleWidth;
+        var x = max.X - (10f * scale) - UIWidgets.ToggleWidth;
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
 
-        if (InstallerWidgets.Toggle
+        if (UIWidgets.Toggle
             (
                 "##enabled",
                 repo.IsEnabled,
@@ -457,11 +457,11 @@ internal sealed class RepoManagerView : IDisposable
             this.overviewDirty = true;
         }
 
-        x -= InstallerWidgets.IconButtonSize + (8f * scale);
+        x -= UIWidgets.IconButtonSize + (8f * scale);
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
         this.DrawRepoMenu(repo);
 
-        x -= InstallerWidgets.IconButtonSize + (4f * scale);
+        x -= UIWidgets.IconButtonSize + (4f * scale);
         ImGui.SetCursorScreenPos(new Vector2(x, controlY));
         var    isRefreshing = repo.State == PluginRepositoryState.InProgress;
         string refreshTooltip;
@@ -472,7 +472,7 @@ internal sealed class RepoManagerView : IDisposable
         else
             refreshTooltip = "刷新";
 
-        if (InstallerWidgets.IconButton
+        if (UIWidgets.IconButton
             (
                 "##refresh",
                 FontAwesomeIcon.Sync,
@@ -502,8 +502,8 @@ internal sealed class RepoManagerView : IDisposable
             if (statsRight - candidateWidth - (10f * scale) - textLeft >= 180f * scale)
             {
                 statsWidth = candidateWidth;
-                drawList.AddText(new Vector2(statsRight - totalWidth,     line1Y), InstallerTheme.U32(InstallerTheme.TextSecondary), total);
-                drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), InstallerTheme.U32(InstallerTheme.TextMuted),     installed);
+                drawList.AddText(new Vector2(statsRight - totalWidth,     line1Y), UITheme.U32(UITheme.TextSecondary), total);
+                drawList.AddText(new Vector2(statsRight - installedWidth, line2Y), UITheme.U32(UITheme.TextMuted),     installed);
             }
         }
 
@@ -516,16 +516,16 @@ internal sealed class RepoManagerView : IDisposable
     private void DrawRepoMenu(RepoManagementItem repo)
     {
         const string POPUP_ID = "##repo_menu";
-        if (InstallerWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作"))
+        if (UIWidgets.IconButton("##more", FontAwesomeIcon.EllipsisH, "更多操作"))
             ImGui.OpenPopup(POPUP_ID);
 
-        using var style = InstallerWidgets.PushMenuStyle();
+        using var style = UIWidgets.PushMenuStyle();
         using var popup = ImRaii.Popup(POPUP_ID);
         if (!popup)
             return;
 
         if (ImGui.MenuItem("复制链接"))
-            InstallerClipboard.Copy(repo.URL, "仓库链接");
+            UIClipboard.Copy(repo.URL, "仓库链接");
 
         if (ImGui.MenuItem("编辑名称与链接……"))
         {
@@ -556,7 +556,7 @@ internal sealed class RepoManagerView : IDisposable
 
         ImGui.Separator();
 
-        using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error))
+        using (ImRaii.PushColor(ImGuiCol.Text, UITheme.Error))
         {
             if (ImGui.MenuItem("删除仓库……"))
             {
@@ -595,11 +595,11 @@ internal sealed class RepoManagerView : IDisposable
         if (!modal)
             return;
 
-        var  width = 460f * InstallerTheme.Scale;
+        var  width = 460f * UITheme.Scale;
         bool submit;
 
-        using (InstallerWidgets.PushInputStyle())
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputStyle())
+        using (UIWidgets.PushInputColors())
         {
             ImGui.TextUnformatted("名称");
             ImGui.SetNextItemWidth(width);
@@ -616,14 +616,14 @@ internal sealed class RepoManagerView : IDisposable
 
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
         if (migrate)
-            ImGui.TextColored(InstallerTheme.Warning, $"保存后，此仓库的{repo.InstalledPluginCount}个已安装插件将改从新链接获取更新。");
+            ImGui.TextColored(UITheme.Warning, $"保存后，此仓库的{repo.InstalledPluginCount}个已安装插件将改从新链接获取更新。");
         if (!string.IsNullOrEmpty(this.editingError))
-            ImGui.TextColored(InstallerTheme.Error, this.editingError);
+            ImGui.TextColored(UITheme.Error, this.editingError);
         ImGui.PopTextWrapPos();
 
         var canSave = newURL.Length > 0;
         submit &= canSave;
-        submit |= InstallerWidgets.ModalFooter("保存", ButtonKind.Primary, out var cancelled, canSave);
+        submit |= UIWidgets.ModalFooter("保存", ButtonKind.Primary, out var cancelled, canSave);
 
         if (submit)
         {
@@ -656,15 +656,15 @@ internal sealed class RepoManagerView : IDisposable
         if (!modal)
             return;
 
-        var width = 380f * InstallerTheme.Scale;
+        var width = 380f * UITheme.Scale;
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
         ImGui.TextUnformatted($"即将从列表中删除“{repo.DisplayName}”。");
         if (repo.InstalledPluginCount > 0)
-            ImGui.TextColored(InstallerTheme.Warning, $"此仓库中已安装的{repo.InstalledPluginCount}个插件会保留，但不再接收更新。");
+            ImGui.TextColored(UITheme.Warning, $"此仓库中已安装的{repo.InstalledPluginCount}个插件会保留，但不再接收更新。");
         ImGui.PopTextWrapPos();
         ImGui.Dummy(new Vector2(width, 1f));
 
-        var confirmed = InstallerWidgets.ModalFooter("删除仓库", ButtonKind.Danger, out var cancelled);
+        var confirmed = UIWidgets.ModalFooter("删除仓库", ButtonKind.Danger, out var cancelled);
 
         if (confirmed)
         {

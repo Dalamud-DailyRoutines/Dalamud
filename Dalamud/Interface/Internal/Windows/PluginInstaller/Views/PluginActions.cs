@@ -3,7 +3,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.Types;
@@ -73,7 +73,7 @@ internal sealed class PluginActions
         else
             tooltip = FirstNonEmpty(row.ToggleDisabledReason, row.WarningText) ?? "当前无法切换此插件状态。";
 
-        if (InstallerWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
+        if (UIWidgets.Toggle("##toggle", row.IsToggleChecked, enabled, tooltip))
             this.Report(this.operations.SubmitSetEnabled(row.PluginKey, !row.IsToggleChecked));
     }
 
@@ -85,7 +85,7 @@ internal sealed class PluginActions
     /// <param name="label">按钮文本。</param>
     public void DrawUpdateButton(PluginRow row, bool isBusy, string label)
     {
-        if (InstallerWidgets.Button
+        if (UIWidgets.Button
             (
                 "##update",
                 label,
@@ -117,7 +117,7 @@ internal sealed class PluginActions
         else
             tooltip = FirstNonEmpty(row.WarningText) ?? "当前无法安装此插件。";
 
-        if (InstallerWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
+        if (UIWidgets.Button("##install", label, kind, enabled: row.CanInstall && !isBusy, tooltip: tooltip))
             this.Report(this.operations.SubmitInstall(row.RepoURL, row.InternalName, row.IsTesting));
     }
 
@@ -149,7 +149,7 @@ internal sealed class PluginActions
     /// <param name="isBusy">插件是否有进行中的操作。</param>
     public void DrawDeleteIconButton(PluginRow row, bool isBusy)
     {
-        if (InstallerWidgets.IconButton
+        if (UIWidgets.IconButton
             (
                 "##delete",
                 row.ScheduledForDeletion ?
@@ -159,8 +159,8 @@ internal sealed class PluginActions
                     BUSY_TOOLTIP :
                     GetDeleteLabel(row),
                 row.ScheduledForDeletion ?
-                    InstallerTheme.Warning :
-                    InstallerTheme.TextMuted,
+                    UITheme.Warning :
+                    UITheme.TextMuted,
                 !isBusy
             ))
         {
@@ -321,7 +321,7 @@ internal sealed class PluginActions
 
         var canDelete = row.CanDelete && !isBusy;
 
-        using (ImRaii.PushColor(ImGuiCol.Text, InstallerTheme.Error, canDelete && !row.ScheduledForDeletion))
+        using (ImRaii.PushColor(ImGuiCol.Text, UITheme.Error, canDelete && !row.ScheduledForDeletion))
         {
             if (ImGui.MenuItem
                 (

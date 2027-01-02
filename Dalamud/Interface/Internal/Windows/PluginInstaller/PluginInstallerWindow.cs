@@ -6,7 +6,7 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -42,9 +42,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     private readonly HashSet<string>                             busyLockKeys          = new(StringComparer.Ordinal);
     private readonly HashSet<string>                             retryingRepoURLs      = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RepoStatus>                            failedRepos           = [];
-    private readonly InstallerTransition                         windowWidth;
-    private readonly InstallerTransition                         detailFade = new(0.16f, 1f);
-    private readonly InstallerTransition                         pageFade   = new(0.16f, 1f);
+    private readonly UITransition                                windowWidth;
+    private readonly UITransition                                detailFade = new(0.16f, 1f);
+    private readonly UITransition                                pageFade   = new(0.16f, 1f);
     private readonly Action                                      closeDetail;
     private readonly Action                                      searchAllPlugins;
     private readonly Action                                      openRepositories;
@@ -109,7 +109,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                           configuration.PluginInstallerDetailWidth :
                           DEFAULT_DETAIL_WIDTH;
         lastLogicalWidth = baseWidth;
-        windowWidth      = new InstallerTransition(0.2f, baseWidth);
+        windowWidth      = new UITransition(0.2f, baseWidth);
 
         Size          = new Vector2(baseWidth, DEFAULT_WINDOW_HEIGHT);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -279,7 +279,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// <inheritdoc />
     public override void OnOpen()
     {
-        InstallerText.ClearCache();
+        UIText.ClearCache();
         backend.Repos.RefreshAllRepos(false);
         backend.Host.ScanDevPlugins(false);
 
@@ -426,10 +426,10 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         UpdateFailedRepos(result.Repos);
 
-        InstallerTheme.Refresh(configuration.PluginInstallerCompact);
+        UITheme.Refresh(configuration.PluginInstallerCompact);
 
         // 主题的浮层底色可能半透明，菜单与弹窗盖在列表上时须保证可读
-        using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, InstallerTheme.Popup);
+        using var popupBackground = ImRaii.PushColor(ImGuiCol.PopupBg, UITheme.Popup);
         DrawLayout(result);
         modalsView.Draw();
         profileModals.Draw();
@@ -682,7 +682,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// </summary>
     private void DrawLayout(PluginListResult result)
     {
-        var scale      = InstallerTheme.Scale;
+        var scale      = UITheme.Scale;
         var style      = ImGui.GetStyle();
         var drawList   = ImGui.GetWindowDrawList();
         var windowPos  = ImGui.GetWindowPos();
@@ -761,7 +761,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         (
             min,
             new Vector2(contentLeft, bodyBottom),
-            InstallerTheme.U32(InstallerTheme.Sunken),
+            UITheme.U32(UITheme.Sunken),
             rounding,
             trayHeight > 0f ?
                 ImDrawFlags.RoundCornersNone :
@@ -780,7 +780,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 {
                     Y = bodyBottom
                 },
-                InstallerTheme.U32(InstallerTheme.Raised),
+                UITheme.U32(UITheme.Raised),
                 rounding,
                 trayHeight > 0f ?
                     ImDrawFlags.RoundCornersNone :
@@ -797,7 +797,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     Y = bodyBottom
                 },
                 max,
-                InstallerTheme.U32(InstallerTheme.Control),
+                UITheme.U32(UITheme.Control),
                 rounding,
                 ImDrawFlags.RoundCornersBottom
             );
@@ -859,7 +859,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             true
         );
 
-        using (InstallerWidgets.PushAlpha(pageFade.Advance()))
+        using (UIWidgets.PushAlpha(pageFade.Advance()))
         using (var page = ImRaii.Child("##XlInstallerContent"u8, Vector2.Max(Vector2.One, pageSize), false, PANE_FLAGS))
         {
             if (page)
@@ -873,7 +873,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             var padding   = 14f * scale;
             var detailMin = new Vector2(detailLeft + padding, min.Y + gutter);
             ImGui.SetCursorScreenPos(detailMin);
-            using var alpha = InstallerWidgets.PushAlpha(detailAlpha);
+            using var alpha = UIWidgets.PushAlpha(detailAlpha);
             using var detail = ImRaii.Child
                 ("##XlInstallerDetail"u8, new Vector2(detailRight - padding + (6f * scale), bodyBottom - (4f * scale)) - detailMin, false, PANE_FLAGS);
             if (detail)
@@ -916,7 +916,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
             case PluginCategoryManager.CategoryKind.PluginChangelogs:
                 DrawPageTitle(null);
-                InstallerWidgets.SearchBox("##changelog_search", "搜索更新日志", ref searchText, ImGui.GetContentRegionAvail().X);
+                UIWidgets.SearchBox("##changelog_search", "搜索更新日志", ref searchText, ImGui.GetContentRegionAvail().X);
                 ImGuiHelpers.ScaledDummy(4f);
 
                 using (var scroll = ImRaii.Child("##XlInstallerChangelogScroll"u8, new Vector2(-1, -1), false))
@@ -981,7 +981,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
     /// </summary>
     private void DrawPageTitle(PluginListResult? result)
     {
-        var scale = InstallerTheme.Scale;
+        var scale = UITheme.Scale;
         var gap   = 4f * scale;
         var start = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
@@ -990,8 +990,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         if (result != null)
         {
             var isRefreshing = !backend.Repos.ReposReady;
-            Place(InstallerWidgets.IconButtonSize);
-            if (InstallerWidgets.IconButton
+            Place(UIWidgets.IconButtonSize);
+            if (UIWidgets.IconButton
                 (
                     "##refresh",
                     FontAwesomeIcon.Sync,
@@ -1007,9 +1007,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 case (PluginCategoryManager.GroupKind.Installed, PluginCategoryManager.CategoryKind.DevInstalled):
                 {
                     const string SCAN_LABEL = "扫描本地插件";
-                    Place(InstallerWidgets.GetButtonWidth(SCAN_LABEL));
+                    Place(UIWidgets.GetButtonWidth(SCAN_LABEL));
 
-                    if (InstallerWidgets.Button("##scan_dev", SCAN_LABEL))
+                    if (UIWidgets.Button("##scan_dev", SCAN_LABEL))
                         backend.Host.ScanDevPlugins(true);
 
                     break;
@@ -1017,9 +1017,9 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                 case (PluginCategoryManager.GroupKind.Available, PluginCategoryManager.CategoryKind.Hidden) when result.HasHiddenPlugins:
                 {
                     const string RESTORE_LABEL = "全部恢复";
-                    Place(InstallerWidgets.GetButtonWidth(RESTORE_LABEL));
+                    Place(UIWidgets.GetButtonWidth(RESTORE_LABEL));
 
-                    if (InstallerWidgets.Button("##clear_hidden", RESTORE_LABEL))
+                    if (UIWidgets.Button("##clear_hidden", RESTORE_LABEL))
                         backend.Preferences.ClearHiddenPlugins();
 
                     break;
@@ -1039,7 +1039,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                         null :
                         SidebarView.GetCount(result, currentGroupKind, currentCategoryKind);
         ImGui.SetCursorScreenPos(start);
-        InstallerWidgets.PageTitle(title, count?.ToString(), MathF.Max(1f, x - start.X));
+        UIWidgets.PageTitle(title, count?.ToString(), MathF.Max(1f, x - start.X));
         ImGuiHelpers.ScaledDummy(2f);
 
         return;
@@ -1063,8 +1063,8 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         if (backend.Operations.IsCheckingUpdatesAll)
         {
             const string CHECKING_LABEL = "正在检查更新";
-            place(InstallerWidgets.GetButtonWidth(CHECKING_LABEL));
-            InstallerWidgets.Button("##checking_updates", CHECKING_LABEL, enabled: false);
+            place(UIWidgets.GetButtonWidth(CHECKING_LABEL));
+            UIWidgets.Button("##checking_updates", CHECKING_LABEL, enabled: false);
             return;
         }
 
@@ -1072,21 +1072,21 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             return;
 
         var label = $"全部更新（{result.ReadyUpdatableCount}）";
-        place(InstallerWidgets.GetButtonWidth(label));
-        if (InstallerWidgets.Button("##update_all", label, ButtonKind.Primary))
+        place(UIWidgets.GetButtonWidth(label));
+        if (UIWidgets.Button("##update_all", label, ButtonKind.Primary))
             pluginActions.Report(backend.Operations.SubmitUpdateAll(configuration.UpdateDisabledPluginsOnManualUpdate));
     }
 
     private void DrawListToolbar()
     {
         const string FILTER_POPUP_ID = "##filter_popup";
-        var          scale           = InstallerTheme.Scale;
+        var          scale           = UITheme.Scale;
         var          gap             = 6f * scale;
         var          width           = ImGui.GetContentRegionAvail().X;
         var          sortWidth       = GetSortSelectorWidth();
-        var          searchWidth     = MathF.Max(80f * scale, width - sortWidth - (InstallerWidgets.IconButtonSize * 2f) - (gap * 3f));
+        var          searchWidth     = MathF.Max(80f * scale, width - sortWidth - (UIWidgets.IconButtonSize * 2f) - (gap * 3f));
 
-        if (InstallerWidgets.SearchBox("##plugin_search", "搜索插件", ref searchText, searchWidth))
+        if (UIWidgets.SearchBox("##plugin_search", "搜索插件", ref searchText, searchWidth))
         {
             narrowShowingDetail = false;
             listView.ResetScroll();
@@ -1097,7 +1097,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         ImGui.SameLine(0f, gap);
         var filterActive = HasActivePluginFilters();
-        if (InstallerWidgets.IconButton
+        if (UIWidgets.IconButton
             (
                 "##filter",
                 FontAwesomeIcon.Filter,
@@ -1112,7 +1112,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var popupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
         ImGui.SetNextWindowPos(popupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
 
-        using (InstallerWidgets.PushMenuStyle())
+        using (UIWidgets.PushMenuStyle())
         using (var popup = ImRaii.Popup(FILTER_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize))
         {
             if (popup)
@@ -1133,13 +1133,13 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                             FontAwesomeIcon.FolderOpen :
                             FontAwesomeIcon.LayerGroup;
 
-        if (InstallerWidgets.IconButton("##group_mode", groupIcon, groupTooltip, selected: groupActive, filled: true))
+        if (UIWidgets.IconButton("##group_mode", groupIcon, groupTooltip, selected: groupActive, filled: true))
             ImGui.OpenPopup(GROUP_POPUP_ID);
 
         var groupPopupPos = new Vector2(ImGui.GetItemRectMax().X,                  ImGui.GetItemRectMax().Y + (4f * scale));
         ImGui.SetNextWindowPos(groupPopupPos, ImGuiCond.Appearing, new Vector2(1f, 0f));
 
-        using (InstallerWidgets.PushMenuStyle())
+        using (UIWidgets.PushMenuStyle())
         using (var popup = ImRaii.Popup(GROUP_POPUP_ID, ImGuiWindowFlags.AlwaysAutoResize))
         {
             if (popup)
@@ -1216,7 +1216,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var textWidth = 0f;
         foreach (var option in SortOptions)
             textWidth = MathF.Max(textWidth, ImGui.CalcTextSize(option.Label).X);
-        return textWidth + InstallerTheme.ControlHeight + (14f * InstallerTheme.Scale);
+        return textWidth + UITheme.ControlHeight + (14f * UITheme.Scale);
     }
 
     private void DrawPluginSortSelector(float width)
@@ -1227,13 +1227,13 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                           SortOptions[sortIndex].Label :
                           SortOptions[0].Label;
         ImGui.SetNextItemWidth(width);
-        using var padding = InstallerWidgets.PushInputStyle();
-        using var colors  = InstallerWidgets.PushInputColors();
+        using var padding = UIWidgets.PushInputStyle();
+        using var colors  = UIWidgets.PushInputColors();
         using var combo   = ImRaii.Combo("##plugin_sort", current);
 
         if (!combo)
         {
-            InstallerWidgets.Tooltip("排序方式");
+            UIWidgets.Tooltip("排序方式");
             return;
         }
 
@@ -1257,7 +1257,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
         var includeTesting     = isDevPage                                                     || showTestingPlugins;
         var changed            = false;
 
-        using (InstallerWidgets.PushInputColors())
+        using (UIWidgets.PushInputColors())
         {
             using (ImRaii.Disabled(installedLocked))
             {
@@ -1284,7 +1284,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
             }
         }
 
-        if (HasActivePluginFilters() && InstallerWidgets.Button("##reset_filters", "重置筛选", ButtonKind.Ghost))
+        if (HasActivePluginFilters() && UIWidgets.Button("##reset_filters", "重置筛选", ButtonKind.Ghost))
         {
             showInstalledPlugins   = true;
             showUnsupportedPlugins = false;
@@ -1306,7 +1306,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         if (!backend.IsReady && (isStuck || result.Rows.Count > 0))
         {
-            var clicked = InstallerWidgets.Notice
+            var clicked = UIWidgets.Notice
             (
                 "##loading",
                 isStuck ?
@@ -1335,13 +1335,13 @@ internal partial class PluginInstallerWindow : Window, IDisposable
 
         if (result.SafeMode)
         {
-            InstallerWidgets.Notice("##safe_mode", NoticeTone.Warning, "安全模式：所有插件均未加载。请在“已安装”中删除问题插件，然后重启游戏。");
+            UIWidgets.Notice("##safe_mode", NoticeTone.Warning, "安全模式：所有插件均未加载。请在“已安装”中删除问题插件，然后重启游戏。");
             ImGuiHelpers.ScaledDummy(4f);
         }
 
         if (!string.IsNullOrEmpty(result.StaleDalamudNewVersion))
         {
-            InstallerWidgets.Notice
+            UIWidgets.Notice
             (
                 "##stale_dalamud",
                 NoticeTone.Warning,
@@ -1367,7 +1367,7 @@ internal partial class PluginInstallerWindow : Window, IDisposable
                     "，当前显示上次的数据。" :
                     "。";
 
-        var clicked = InstallerWidgets.Notice
+        var clicked = UIWidgets.Notice
         (
             "##failed_repos",
             NoticeTone.Error,

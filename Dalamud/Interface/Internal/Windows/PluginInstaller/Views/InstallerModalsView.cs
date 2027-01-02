@@ -3,7 +3,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Services;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 
 namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Views;
 
@@ -147,15 +147,15 @@ internal sealed class InstallerModalsView : IDisposable
 
         if (ImGui.BeginPopupModal(RESET_CONFIG_MODAL_TITLE, ref this.resetConfigModalOpen, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
-            var width = 360f * InstallerTheme.Scale;
+            var width = 360f * UITheme.Scale;
             ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
             ImGui.TextUnformatted($"此操作会删除“{this.resetConfigPluginName}”的全部数据和设置，且无法恢复。");
             if (this.resetConfigExplainTesting)
-                ImGui.TextColored(InstallerTheme.Warning, "若只需停用测试版，请在插件详情的“设置”页中关闭“接收测试版”。");
+                ImGui.TextColored(UITheme.Warning, "若只需停用测试版，请在插件详情的“设置”页中关闭“接收测试版”。");
             ImGui.PopTextWrapPos();
             ImGui.Dummy(new Vector2(width, 1f));
 
-            if (InstallerWidgets.ModalFooter("删除数据", ButtonKind.Danger, out var cancelled))
+            if (UIWidgets.ModalFooter("删除数据", ButtonKind.Danger, out var cancelled))
             {
                 var pluginKey = this.resetConfigPluginKey;
                 this.resetConfigPluginKey = null;

@@ -1,4 +1,4 @@
-namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+namespace Dalamud.Interface.Internal.DesignSystem;
 
 /// <summary>
 /// 按钮层级。

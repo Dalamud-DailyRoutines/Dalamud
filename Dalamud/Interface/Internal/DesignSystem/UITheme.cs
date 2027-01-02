@@ -3,13 +3,13 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
 
-namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+namespace Dalamud.Interface.Internal.DesignSystem;
 
 /// <summary>
 /// 插件安装器的设计令牌。所有颜色均由用户当前的 ImGui 主题与 <see cref="ImGuiColors"/> 推导，
 /// 因此自定义主题与浅色主题无需额外适配。
 /// </summary>
-internal static class InstallerTheme
+internal static class UITheme
 {
     /// <summary>
     /// Gets 主要文本颜色：名称、标题。

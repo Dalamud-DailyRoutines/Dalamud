@@ -1,7 +1,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 
-namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+namespace Dalamud.Interface.Internal.DesignSystem;
 
 /// <summary>
 /// 单个数值的缓动过渡。中途改变目标时从当前值继续，不会跳变；
@@ -9,7 +9,7 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
 /// </summary>
 /// <param name="seconds">过渡时长。</param>
 /// <param name="value">初始值。</param>
-internal sealed class InstallerTransition
+internal sealed class UITransition
 (
     float seconds,
     float value = 0f

@@ -1,7 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal.Windows.PluginInstaller.Backend.Models;
-using Dalamud.Interface.Internal.Windows.PluginInstaller.Design;
+using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
@@ -20,7 +20,7 @@ internal partial class PluginInstallerWindow
         if (entries.Count == 0)
         {
             var isSearching = !string.IsNullOrWhiteSpace(this.searchText);
-            InstallerWidgets.EmptyState
+            UIWidgets.EmptyState
             (
                 isSearching ?
                     FontAwesomeIcon.Search :
@@ -44,15 +44,15 @@ internal partial class PluginInstallerWindow
 
     private void DrawChangelogEntry(ChangelogEntry entry, bool drawDivider)
     {
-        var scale    = InstallerTheme.Scale;
+        var scale    = UITheme.Scale;
         var width    = ImGui.GetContentRegionAvail().X - (6f * scale);
         var drawList = ImGui.GetWindowDrawList();
         var start    = ImGui.GetCursorScreenPos();
         if (drawDivider)
-            drawList.AddRectFilled(start, start + new Vector2(width, 1f), InstallerTheme.U32(InstallerTheme.Divider));
+            drawList.AddRectFilled(start, start + new Vector2(width, 1f), UITheme.U32(UITheme.Divider));
 
-        start.Y += InstallerTheme.ByDensity(14f, 8f) * scale;
-        var iconSize = InstallerTheme.ByDensity(38f, 32f) * scale;
+        start.Y += UITheme.ByDensity(14f, 8f) * scale;
+        var iconSize = UITheme.ByDensity(38f, 32f) * scale;
         var textLeft = iconSize + (14f * scale);
         var iconMax  = start    + new Vector2(iconSize);
 
@@ -65,8 +65,8 @@ internal partial class PluginInstallerWindow
                 iconMax,
                 Vector2.Zero,
                 Vector2.One,
-                InstallerTheme.U32(Vector4.One),
-                MathF.Min(InstallerTheme.Rounding * 1.5f, iconSize * 0.25f)
+                UITheme.U32(Vector4.One),
+                MathF.Min(UITheme.Rounding * 1.5f, iconSize * 0.25f)
             );
         }
 
@@ -78,13 +78,13 @@ internal partial class PluginInstallerWindow
             var dateText  = localDate.LocRelativePastLong();
             dateWidth = ImGui.CalcTextSize(dateText).X;
             ImGui.SetCursorScreenPos(start + new Vector2(width - dateWidth, 0f));
-            ImGui.TextColored(InstallerTheme.TextMuted, dateText);
+            ImGui.TextColored(UITheme.TextMuted, dateText);
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(localDate.LocAbsolute());
             dateWidth += 12f * scale;
         }
 
-        var title = InstallerText.Fit(entry.Title, (width - textLeft - dateWidth) * 0.6f);
+        var title = UIText.Fit(entry.Title, (width - textLeft - dateWidth) * 0.6f);
         var x     = start.X + textLeft;
         drawList.AddText
         (
@@ -92,22 +92,22 @@ internal partial class PluginInstallerWindow
             {
                 X = x
             },
-            InstallerTheme.U32(InstallerTheme.Text),
+            UITheme.U32(UITheme.Text),
             title.Text ?? string.Empty
         );
         x += title.Width + (8f * scale);
-        var version = InstallerText.Fit(entry.Version, start.X + width - dateWidth - x);
+        var version = UIText.Fit(entry.Version, start.X + width - dateWidth - x);
         drawList.AddText
         (
             start with
             {
                 X = x
             },
-            InstallerTheme.U32(InstallerTheme.AccentText),
+            UITheme.U32(UITheme.AccentText),
             version.Text ?? string.Empty
         );
         x += version.Width + (10f * scale);
-        var author = InstallerText.Fit(entry.Author, start.X + width - dateWidth - x);
+        var author = UIText.Fit(entry.Author, start.X + width - dateWidth - x);
         if (author.Text != null)
             drawList.AddText
             (
@@ -115,16 +115,16 @@ internal partial class PluginInstallerWindow
                 {
                     X = x
                 },
-                InstallerTheme.U32(InstallerTheme.TextMuted),
+                UITheme.U32(UITheme.TextMuted),
                 author.Text
             );
 
         ImGui.SetCursorScreenPos(start                      + new Vector2(textLeft, ImGui.GetTextLineHeight() + (6f * scale)));
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width - textLeft);
-        ImGui.TextColored(InstallerTheme.TextSecondary, entry.Text?.Trim() ?? string.Empty);
+        ImGui.TextColored(UITheme.TextSecondary, entry.Text?.Trim() ?? string.Empty);
         ImGui.PopTextWrapPos();
 
-        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (InstallerTheme.ByDensity(14f, 8f) * scale);
+        var bottom = MathF.Max(ImGui.GetItemRectMax().Y, iconMax.Y) + (UITheme.ByDensity(14f, 8f) * scale);
         ImGui.SetCursorScreenPos
         (
             start with
