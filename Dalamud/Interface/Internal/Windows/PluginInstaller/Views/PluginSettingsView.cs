@@ -237,6 +237,29 @@ internal sealed class PluginSettingsView
             UIWidgets.Tooltip("测试版插件可能出现不稳定、崩溃或数据丢失，请自行承担风险。");
         }
 
+        ImGuiHelpers.ScaledDummy(12f);
+        UIWidgets.Divider();
+        ImGuiHelpers.ScaledDummy(10f);
+
+        DrawSectionTitle("界面偏好");
+        ImGuiHelpers.ScaledDummy(4f);
+
+        var openInstalled = this.configuration.PluginInstallerOpen == PluginInstallerOpenKind.InstalledPlugins;
+
+        if (UIWidgets.ToggleRow
+            (
+                "##installer_default_installed",
+                "默认打开“已安装”页",
+                openInstalled,
+                tooltip: "打开“插件安装器”时默认进入“已安装”页，而非“全部插件”页。"
+            ))
+        {
+            this.configuration.PluginInstallerOpen = openInstalled ?
+                                                         PluginInstallerOpenKind.AllPlugins :
+                                                         PluginInstallerOpenKind.InstalledPlugins;
+            this.configuration.QueueSave();
+        }
+
         ImGuiHelpers.ScaledDummy(8f);
     }
 

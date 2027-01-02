@@ -11,9 +11,19 @@ internal enum SettingsPageKind
     General,
 
     /// <summary>
-    /// 界面外观。
+    /// 外观。
     /// </summary>
-    LookAndFeel,
+    Appearance,
+
+    /// <summary>
+    /// 窗口与交互。
+    /// </summary>
+    WindowAndInteraction,
+
+    /// <summary>
+    /// 游戏界面。
+    /// </summary>
+    GameInterface,
 
     /// <summary>
     /// 音频。
@@ -21,17 +31,7 @@ internal enum SettingsPageKind
     Audio,
 
     /// <summary>
-    /// 基本情报。
+    /// 高级。
     /// </summary>
-    ServerInfoBar,
-
-    /// <summary>
-    /// 道具帮助。
-    /// </summary>
-    Tooltips,
-
-    /// <summary>
-    /// 其他。
-    /// </summary>
-    Experimental
+    Advanced
 }

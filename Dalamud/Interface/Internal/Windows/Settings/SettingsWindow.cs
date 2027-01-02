@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -15,10 +16,11 @@ namespace Dalamud.Interface.Internal.Windows.Settings;
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
-    private readonly DalamudConfiguration configuration;
-    private readonly SettingsPageBase[]   pages;
-    private readonly SettingsSidebarView  sidebarView;
-    private readonly UITransition         pageFade = new(0.16f, 1f);
+    private readonly DalamudConfiguration      configuration;
+    private readonly GameInterfaceSettingsPage gameInterfacePage;
+    private readonly SettingsPageBase[]        pages;
+    private readonly SettingsSidebarView       sidebarView;
+    private readonly UITransition              pageFade = new(0.16f, 1f);
 
     private SettingsPageKind activeKind  = SettingsPageKind.General;
     private SettingsPageKind shownKind   = SettingsPageKind.General;
@@ -44,14 +46,16 @@ internal sealed class SettingsWindow : Window
         };
         this.SizeCondition = ImGuiCond.FirstUseEver;
 
+        this.gameInterfacePage = new GameInterfaceSettingsPage(configuration);
+
         this.pages =
         [
             new GeneralSettingsPage(configuration),
-            new LookSettingsPage(configuration),
+            new AppearanceSettingsPage(configuration),
+            new WindowInteractionSettingsPage(configuration),
+            this.gameInterfacePage,
             new AudioSettingsPage(configuration, imageCache),
-            new DTRSettingsPage(configuration),
-            new TooltipsSettingsPage(configuration),
-            new ExperimentalSettingsPage(configuration)
+            new AdvancedSettingsPage(configuration)
         ];
 
         this.sidebarView = new SettingsSidebarView(configuration, this.pages, this.Navigate);
@@ -68,13 +72,24 @@ internal sealed class SettingsWindow : Window
         var target = kind switch
         {
             SettingsOpenKind.General       => SettingsPageKind.General,
-            SettingsOpenKind.LookAndFeel   => SettingsPageKind.LookAndFeel,
+            SettingsOpenKind.LookAndFeel   => SettingsPageKind.Appearance,
             SettingsOpenKind.Audio         => SettingsPageKind.Audio,
-            SettingsOpenKind.ServerInfoBar => SettingsPageKind.ServerInfoBar,
-            SettingsOpenKind.Tooltips      => SettingsPageKind.Tooltips,
-            SettingsOpenKind.Experimental  => SettingsPageKind.Experimental,
+            SettingsOpenKind.ServerInfoBar => SettingsPageKind.GameInterface,
+            SettingsOpenKind.Tooltips      => SettingsPageKind.GameInterface,
+            SettingsOpenKind.Experimental  => SettingsPageKind.Advanced,
             _                              => SettingsPageKind.General
         };
+
+        switch (kind)
+        {
+            case SettingsOpenKind.ServerInfoBar:
+                this.gameInterfacePage.OpenTab(GameInterfaceSettingsPage.SubTab.DTR);
+                break;
+
+            case SettingsOpenKind.Tooltips:
+                this.gameInterfacePage.OpenTab(GameInterfaceSettingsPage.SubTab.Tooltips);
+                break;
+        }
 
         var wasOpen = this.IsOpen;
         this.IsOpen = true;
@@ -317,12 +332,19 @@ internal sealed class SettingsWindow : Window
             }
 
             any = true;
-            this.DrawSearchGroupHeader(page);
+            var onNavigate = matches.Select(e => e.OnNavigate).FirstOrDefault(callback => callback != null);
+            this.DrawSearchGroupHeader(page, onNavigate);
+
+            var renderedGroups = new HashSet<string>(StringComparer.Ordinal);
 
             for (var i = 0; i < matches.Count; i++)
             {
+                var entry = matches[i];
+                if (entry.GroupKey != null && !renderedGroups.Add(entry.GroupKey))
+                    continue;
+
                 using var id = ImRaii.PushId($"sr_{page.Kind}_{i}");
-                matches[i].DrawAction();
+                entry.DrawAction();
                 ImGuiHelpers.ScaledDummy(2f);
             }
         }
@@ -334,7 +356,7 @@ internal sealed class SettingsWindow : Window
             this.searchInput = string.Empty;
     }
 
-    private void DrawSearchGroupHeader(SettingsPageBase page)
+    private void DrawSearchGroupHeader(SettingsPageBase page, Action? onNavigate)
     {
         const string JUMP_LABEL = "前往页面";
 
@@ -358,8 +380,12 @@ internal sealed class SettingsWindow : Window
                 X = start.X + availW - btnW
             }
         );
+
         if (UIWidgets.Button($"##jump_{page.Kind}", JUMP_LABEL, ButtonKind.Ghost))
+        {
             this.Navigate(page.Kind);
+            onNavigate?.Invoke();
+        }
 
         ImGui.SetCursorScreenPos(start);
         ImGui.Dummy(new Vector2(availW, UITheme.ControlHeight));

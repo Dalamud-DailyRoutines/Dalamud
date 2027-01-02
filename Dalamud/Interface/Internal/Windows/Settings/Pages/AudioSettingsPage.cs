@@ -36,7 +36,22 @@ internal sealed class AudioSettingsPage : SettingsPageBase
         this.imageCache    = imageCache;
         searchEntries =
         [
-            new SettingsSearchEntry("插件音量与静音", "调整各插件的音量或将其静音。", "音频", "audio sound volume mute", DrawAudioSummaryRow)
+            new SettingsSearchEntry
+            (
+                SOUND_EFFECTS_TITLE,
+                SOUND_EFFECTS_DESC,
+                UI_SOUND_SECTION,
+                "sound effect sfx 窗口音效",
+                this.DrawSoundEffectsRow
+            ),
+            new SettingsSearchEntry
+            (
+                PLUGIN_AUDIO_TITLE,
+                PLUGIN_AUDIO_DESC,
+                PLUGIN_VOLUME_SECTION,
+                "audio sound volume mute",
+                this.DrawAudioSummaryRow
+            )
         ];
     }
 
@@ -60,29 +75,16 @@ internal sealed class AudioSettingsPage : SettingsPageBase
     }
 
     /// <inheritdoc />
-    public override float DrawHeaderActions(Vector2 headerStart, float rightX)
-    {
-        const string ADD_LABEL = "添加插件";
-        var          btnWidth  = UIWidgets.GetButtonWidth(ADD_LABEL, FontAwesomeIcon.Plus);
-        var          nextRight = rightX - btnWidth;
-
-        ImGui.SetCursorScreenPos
-        (
-            headerStart with
-            {
-                X = nextRight
-            }
-        );
-
-        if (UIWidgets.Button("##add_audio_header", ADD_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus))
-            RequestOpenPicker();
-
-        return nextRight - (8f * UITheme.Scale);
-    }
-
-    /// <inheritdoc />
     public override void Draw()
     {
+        UIWidgets.SectionHeader(UI_SOUND_SECTION);
+        this.DrawSoundEffectsRow();
+
+        ImGuiHelpers.ScaledDummy(10f);
+        UIWidgets.Divider();
+        ImGuiHelpers.ScaledDummy(10f);
+
+        this.DrawPluginVolumeHeader();
         UIWidgets.Notice
         (
             "##audio_hint",
@@ -95,7 +97,7 @@ internal sealed class AudioSettingsPage : SettingsPageBase
 
         if (rows.Count == 0)
         {
-            if (UIWidgets.EmptyState(FontAwesomeIcon.VolumeMute, "暂无插件通过 Dalamud 播放音频", "可以手动添加需要调整音量的插件。", "添加插件"))
+            if (UIWidgets.EmptyState(FontAwesomeIcon.VolumeMute, "暂无插件通过 Dalamud 播放音频", "可以手动添加需要调整音量的插件。", ADD_PLUGIN_LABEL))
                 RequestOpenPicker();
             return;
         }
@@ -224,23 +226,65 @@ internal sealed class AudioSettingsPage : SettingsPageBase
         openPickerPending = true;
     }
 
-    private void DrawAudioSummaryRow()
+    private void DrawSoundEffectsRow()
     {
-        const string LABEL = "添加插件";
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##ui_sfx",
+                SOUND_EFFECTS_TITLE,
+                SOUND_EFFECTS_DESC,
+                this.configuration.EnablePluginUISoundEffects
+            ))
+            return;
 
+        this.configuration.EnablePluginUISoundEffects = !this.configuration.EnablePluginUISoundEffects;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawPluginVolumeHeader()
+    {
+        var start  = ImGui.GetCursorScreenPos();
+        var availW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var btnW   = UIWidgets.GetButtonWidth(ADD_PLUGIN_LABEL, FontAwesomeIcon.Plus);
+
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                Y = start.Y + ((UITheme.ControlHeight - ImGui.GetTextLineHeight()) * 0.5f)
+            }
+        );
+        ImGui.TextColored(UITheme.Text, PLUGIN_VOLUME_SECTION);
+
+        ImGui.SetCursorScreenPos
+        (
+            start with
+            {
+                X = start.X + availW - btnW
+            }
+        );
+
+        if (UIWidgets.Button("##add_audio_section", ADD_PLUGIN_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus))
+            RequestOpenPicker();
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(availW, UITheme.ControlHeight));
+        ImGuiHelpers.ScaledDummy(UITheme.ByDensity(6f, 4f));
+    }
+
+    private void DrawAudioSummaryRow() =>
         UIWidgets.SettingControlRow
         (
             "##audio_summary",
-            "插件音量与静音",
-            "手动添加插件并调整其音量覆盖或静音状态。",
-            UIWidgets.GetButtonWidth(LABEL, FontAwesomeIcon.Plus),
+            PLUGIN_AUDIO_TITLE,
+            PLUGIN_AUDIO_DESC,
+            UIWidgets.GetButtonWidth(ADD_PLUGIN_LABEL, FontAwesomeIcon.Plus),
             _ =>
             {
-                if (UIWidgets.Button("##add_audio_search", LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus))
+                if (UIWidgets.Button("##add_audio_search", ADD_PLUGIN_LABEL, ButtonKind.Primary, FontAwesomeIcon.Plus))
                     RequestOpenPicker();
             }
         );
-    }
 
     private List<Row> GetRows()
     {
@@ -433,6 +477,13 @@ internal sealed class AudioSettingsPage : SettingsPageBase
 
     private const float  LEVEL_DECAY_PER_SECOND = 1.5f;
     private const string PICKER_POPUP_ID        = "##XlAudioPluginPicker";
+    private const string UI_SOUND_SECTION       = "界面音效";
+    private const string PLUGIN_VOLUME_SECTION  = "插件音量";
+    private const string ADD_PLUGIN_LABEL       = "添加插件";
+    private const string SOUND_EFFECTS_TITLE    = "窗口音效";
+    private const string SOUND_EFFECTS_DESC     = "打开或关闭 Dalamud 界面时将会播放同打开或关闭游戏窗口时一致的系统音效。";
+    private const string PLUGIN_AUDIO_TITLE     = "插件音量与静音";
+    private const string PLUGIN_AUDIO_DESC      = "手动添加插件并调整其音量覆盖或静音状态。";
 
     #endregion
 }

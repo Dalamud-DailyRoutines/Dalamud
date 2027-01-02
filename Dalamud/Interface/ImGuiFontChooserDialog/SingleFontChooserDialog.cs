@@ -18,7 +18,7 @@ using TerraFX.Interop.DirectX;
 namespace Dalamud.Interface.ImGuiFontChooserDialog;
 
 /// <summary>
-/// A dialog for choosing a font and its size.
+///     A dialog for choosing a font and its size.
 /// </summary>
 public sealed class SingleFontChooserDialog : IDisposable
 {
@@ -58,24 +58,28 @@ public sealed class SingleFontChooserDialog : IDisposable
     private Vector2 popupPosition = new(float.NaN);
     private Vector2 popupSize     = new(float.NaN);
 
-    /// <summary>Initializes a new instance of the <see cref="SingleFontChooserDialog"/> class.</summary>
+    /// <summary>Initializes a new instance of the <see cref="SingleFontChooserDialog" /> class.</summary>
     /// <param name="uiBuilder">The relevant instance of UiBuilder.</param>
     /// <param name="isGlobalScaled">Whether the fonts in the atlas is global scaled.</param>
     /// <param name="debugAtlasName">Atlas name for debugging purposes.</param>
     /// <remarks>
-    /// <para>The passed <see cref="UiBuilder"/> is only used for creating a temporary font atlas. It will not
-    /// automatically register a hander for <see cref="UiBuilder.Draw"/>.</para>
-    /// <para>Consider using <see cref="CreateAuto"/> for automatic registration and unregistration of
-    /// <see cref="Draw"/> event handler in addition to automatic disposal of this class and the temporary font atlas
-    /// for this font chooser dialog.</para>
+    ///     <para>
+    ///         The passed <see cref="UiBuilder" /> is only used for creating a temporary font atlas. It will not
+    ///         automatically register a hander for <see cref="UiBuilder.Draw" />.
+    ///     </para>
+    ///     <para>
+    ///         Consider using <see cref="CreateAuto" /> for automatic registration and unregistration of
+    ///         <see cref="Draw" /> event handler in addition to automatic disposal of this class and the temporary font atlas
+    ///         for this font chooser dialog.
+    ///     </para>
     /// </remarks>
     public SingleFontChooserDialog(UiBuilder uiBuilder, bool isGlobalScaled = true, string? debugAtlasName = null)
         : this(uiBuilder.CreateFontAtlas(FontAtlasAutoRebuildMode.Async, isGlobalScaled, debugAtlasName))
     {
     }
 
-    /// <summary>Initializes a new instance of the <see cref="SingleFontChooserDialog"/> class.</summary>
-    /// <param name="factory">An instance of <see cref="FontAtlasFactory"/>.</param>
+    /// <summary>Initializes a new instance of the <see cref="SingleFontChooserDialog" /> class.</summary>
+    /// <param name="factory">An instance of <see cref="FontAtlasFactory" />.</param>
     /// <param name="debugAtlasName">The temporary atlas name.</param>
     internal SingleFontChooserDialog(FontAtlasFactory factory, string debugAtlasName)
         : this(factory.CreateFontAtlas(debugAtlasName, FontAtlasAutoRebuildMode.Async))
@@ -84,95 +88,107 @@ public sealed class SingleFontChooserDialog : IDisposable
 
     private SingleFontChooserDialog(IFontAtlas newAsyncAtlas)
     {
-        this.counter        = Interlocked.Increment(ref CounterStatic);
-        this.title          = "选择字体";
-        this.popupImGuiName = $"{this.title}##{nameof(SingleFontChooserDialog)}[{this.counter}]";
-        this.atlas          = newAsyncAtlas;
-        this.selectedFont = new SingleFontSpec
+        counter        = Interlocked.Increment(ref CounterStatic);
+        title          = "选择字体";
+        popupImGuiName = $"{title}##{nameof(SingleFontChooserDialog)}[{counter}]";
+        atlas          = newAsyncAtlas;
+        selectedFont = new SingleFontSpec
         {
             FontId = DalamudDefaultFontAndFamilyId.Instance
         };
-        this.advUIState = new AdvancedOptionsUIState(this.selectedFont);
-        Encoding.UTF8.GetBytes("字体预览 / Font preview.\n0123456789!\n遍角次亮采之门，门上插刀、直字拐弯、天上平板、船顶漏雨。", this.fontPreviewText);
+        advUIState = new AdvancedOptionsUIState(selectedFont);
+        Encoding.UTF8.GetBytes
+        (
+            "The quick brown fox jumps over the lazy dog.\n" +
+            "0123456789 !@#$%^&*()_+-=[]{}|;:'\",.<>?/\n"             +
+            "遍角次亮采之门，门上插刀、直字拐弯、天上平板、船顶漏雨。\n"                          +
+            "あのイーハトーヴォのすきとおった風、青いそら。\n"                               +
+            "다람쥐 헌 쳇바퀴에 타고파.",
+            fontPreviewText
+        );
     }
 
     /// <summary>Called when the selected font spec has changed.</summary>
     public event Action<SingleFontSpec>? SelectedFontSpecChanged;
 
     /// <summary>
-    /// Gets or sets the title of this font chooser dialog popup.
+    ///     Gets or sets the title of this font chooser dialog popup.
     /// </summary>
     public string Title
     {
-        get => this.title;
+        get => title;
         set
         {
-            this.title          = value;
-            this.popupImGuiName = $"{this.title}##{nameof(SingleFontChooserDialog)}[{this.counter}]";
+            title          = value;
+            popupImGuiName = $"{title}##{nameof(SingleFontChooserDialog)}[{counter}]";
         }
     }
 
     /// <summary>
-    /// Gets or sets the preview text. A text too long may be truncated on assignment.
+    ///     Gets or sets the preview text. A text too long may be truncated on assignment.
     /// </summary>
     public string PreviewText
     {
         get
         {
-            var n = this.fontPreviewText.AsSpan().IndexOf((byte)0);
+            var n = fontPreviewText.AsSpan().IndexOf((byte)0);
             return n < 0 ?
-                       Encoding.UTF8.GetString(this.fontPreviewText) :
-                       Encoding.UTF8.GetString(this.fontPreviewText, 0, n);
+                       Encoding.UTF8.GetString(fontPreviewText) :
+                       Encoding.UTF8.GetString(fontPreviewText, 0, n);
         }
-        set => Encoding.UTF8.GetBytes(value, this.fontPreviewText);
+        set => Encoding.UTF8.GetBytes(value, fontPreviewText);
     }
 
     /// <summary>
-    /// Gets the task that resolves upon choosing a font or cancellation.
+    ///     Gets the task that resolves upon choosing a font or cancellation.
     /// </summary>
-    public Task<SingleFontSpec> ResultTask => this.tcs.Task;
+    public Task<SingleFontSpec> ResultTask => tcs.Task;
 
     /// <summary>
-    /// Gets or sets the selected family and font.
+    ///     Gets or sets the selected family and font.
     /// </summary>
     public SingleFontSpec SelectedFont
     {
-        get => this.selectedFont;
+        get => selectedFont;
         set
         {
-            this.selectedFont = value;
+            selectedFont = value;
 
             var familyName = value.FontId.Family.ToString() ?? string.Empty;
             var fontName   = value.FontId.ToString()        ?? string.Empty;
 
-            if (this.fontFamilies?.IsCompletedSuccessfully is true)
-                this.UpdateSelectedFamilyAndFontIndices(this.fontFamilies.Result, familyName, fontName);
+            if (fontFamilies?.IsCompletedSuccessfully is true)
+                UpdateSelectedFamilyAndFontIndices(fontFamilies.Result, familyName, fontName);
 
-            this.fontSizeInput            =  FormatFontSize(value.SizePt);
-            this.advUIState               =  new AdvancedOptionsUIState(value);
-            this.useAdvancedOptions       |= Math.Abs(value.LineHeight - 1f) > 0.000001;
-            this.useAdvancedOptions       |= value.GlyphOffset               != default;
-            this.useAdvancedOptions       |= value.LetterSpacing             != 0f;
-            this.pendingScrollToSelection =  true;
+            fontSizeInput            =  FormatFontSize(value.SizePt);
+            advUIState               =  new AdvancedOptionsUIState(value);
+            useAdvancedOptions       |= Math.Abs(value.LineHeight - 1f) > 0.000001;
+            useAdvancedOptions       |= value.GlyphOffset               != default;
+            useAdvancedOptions       |= value.LetterSpacing             != 0f;
+            pendingScrollToSelection =  true;
 
-            this.SelectedFontSpecChanged?.Invoke(this.selectedFont);
+            SelectedFontSpecChanged?.Invoke(selectedFont);
         }
     }
 
     /// <summary>
-    /// Gets or sets the font family exclusion filter predicate.
+    ///     Gets or sets the font family exclusion filter predicate.
     /// </summary>
     public Predicate<IFontFamilyId>? FontFamilyExcludeFilter { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether to ignore the global scale on preview text input.
+    ///     Gets or sets a value indicating whether to ignore the global scale on preview text input.
     /// </summary>
     public bool IgnorePreviewGlobalScale { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether this popup should be modal, blocking everything behind from
-    /// being interacted.</summary>
-    /// <remarks>If <c>true</c>, then <see cref="ImGui.BeginPopupModal(ImU8String, ref bool, ImGuiWindowFlags)"/> will be
-    /// used. Otherwise, <see cref="ImGui.Begin(ImU8String, ref bool, ImGuiWindowFlags)"/> will be used.</remarks>
+    /// <summary>
+    ///     Gets or sets a value indicating whether this popup should be modal, blocking everything behind from
+    ///     being interacted.
+    /// </summary>
+    /// <remarks>
+    ///     If <c>true</c>, then <see cref="ImGui.BeginPopupModal(ImU8String, ref bool, ImGuiWindowFlags)" /> will be
+    ///     used. Otherwise, <see cref="ImGui.Begin(ImU8String, ref bool, ImGuiWindowFlags)" /> will be used.
+    /// </remarks>
     public bool IsModal { get; set; } = true;
 
     /// <summary>Gets or sets the window flags.</summary>
@@ -180,41 +196,42 @@ public sealed class SingleFontChooserDialog : IDisposable
 
     /// <summary>Gets or sets the popup window position.</summary>
     /// <remarks>
-    /// <para>Setting the position only works before the first call to <see cref="Draw"/>.</para>
-    /// <para>If any of the coordinates are <see cref="float.NaN"/>, default position will be used.</para>
-    /// <para>The position will be clamped into the work area of the selected monitor.</para>
+    ///     <para>Setting the position only works before the first call to <see cref="Draw" />.</para>
+    ///     <para>If any of the coordinates are <see cref="float.NaN" />, default position will be used.</para>
+    ///     <para>The position will be clamped into the work area of the selected monitor.</para>
     /// </remarks>
     public Vector2 PopupPosition
     {
-        get => this.popupPosition;
+        get => popupPosition;
         set
         {
-            this.popupPositionChanged = true;
-            this.popupPosition        = value;
+            popupPositionChanged = true;
+            popupPosition        = value;
         }
     }
 
     /// <summary>Gets or sets the popup window size.</summary>
     /// <remarks>
-    /// <para>Setting the size only works before the first call to <see cref="Draw"/>.</para>
-    /// <para>If any of the coordinates are <see cref="float.NaN"/>, default size will be used.</para>
-    /// <para>The size will be clamped into the work area of the selected monitor.</para>
+    ///     <para>Setting the size only works before the first call to <see cref="Draw" />.</para>
+    ///     <para>If any of the coordinates are <see cref="float.NaN" />, default size will be used.</para>
+    ///     <para>The size will be clamped into the work area of the selected monitor.</para>
     /// </remarks>
     public Vector2 PopupSize
     {
-        get => this.popupSize;
+        get => popupSize;
         set
         {
-            this.popupSizeChanged = true;
-            this.popupSize        = value;
+            popupSizeChanged = true;
+            popupSize        = value;
         }
     }
 
-    /// <summary>Creates a new instance of <see cref="SingleFontChooserDialog"/> that will automatically draw and
-    /// dispose itself as needed; calling <see cref="Draw"/> and <see cref="Dispose"/> are handled automatically.
+    /// <summary>
+    ///     Creates a new instance of <see cref="SingleFontChooserDialog" /> that will automatically draw and
+    ///     dispose itself as needed; calling <see cref="Draw" /> and <see cref="Dispose" /> are handled automatically.
     /// </summary>
-    /// <param name="uiBuilder">An instance of <see cref="UiBuilder"/>.</param>
-    /// <returns>The new instance of <see cref="SingleFontChooserDialog"/>.</returns>
+    /// <param name="uiBuilder">An instance of <see cref="UiBuilder" />.</param>
+    /// <returns>The new instance of <see cref="SingleFontChooserDialog" />.</returns>
     public static SingleFontChooserDialog CreateAuto(UiBuilder uiBuilder)
     {
         var fcd = new SingleFontChooserDialog(uiBuilder);
@@ -239,74 +256,78 @@ public sealed class SingleFontChooserDialog : IDisposable
         return new Vector2(740f, 580f) * ImGuiHelpers.GlobalScale;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Dispose()
     {
-        this.fontHandle?.Dispose();
-        this.atlas.Dispose();
+        fontHandle?.Dispose();
+        atlas.Dispose();
     }
 
     /// <summary>
-    /// Cancels this dialog.
+    ///     Cancels this dialog.
     /// </summary>
     public void Cancel()
     {
-        this.tcs.TrySetCanceled();
+        tcs.TrySetCanceled();
         ImGui.GetIO().WantCaptureKeyboard = false;
         ImGui.GetIO().WantTextInput       = false;
     }
 
-    /// <summary>Sets <see cref="PopupSize"/> and <see cref="PopupPosition"/> to be at the center of the current window
-    /// being drawn.</summary>
+    /// <summary>
+    ///     Sets <see cref="PopupSize" /> and <see cref="PopupPosition" /> to be at the center of the current window
+    ///     being drawn.
+    /// </summary>
     /// <param name="preferredPopupSize">The preferred popup size.</param>
     public void SetPopupPositionAndSizeToCurrentWindowCenter(Vector2 preferredPopupSize)
     {
         ThreadSafety.AssertMainThread();
-        this.PopupSize     = preferredPopupSize;
-        this.PopupPosition = ImGui.GetWindowPos() + ((ImGui.GetWindowSize() - preferredPopupSize) / 2);
+        PopupSize     = preferredPopupSize;
+        PopupPosition = ImGui.GetWindowPos() + ((ImGui.GetWindowSize() - preferredPopupSize) / 2);
     }
 
-    /// <summary>Sets <see cref="PopupSize"/> and <see cref="PopupPosition"/> to be at the center of the current window
-    /// being drawn.</summary>
+    /// <summary>
+    ///     Sets <see cref="PopupSize" /> and <see cref="PopupPosition" /> to be at the center of the current window
+    ///     being drawn.
+    /// </summary>
     public void SetPopupPositionAndSizeToCurrentWindowCenter() =>
-        this.SetPopupPositionAndSizeToCurrentWindowCenter(GetDefaultPopupSizeNonClamped());
+        SetPopupPositionAndSizeToCurrentWindowCenter(GetDefaultPopupSizeNonClamped());
 
     /// <summary>
-    /// Draws this dialog.
+    ///     Draws this dialog.
     /// </summary>
     public void Draw()
     {
         var scale     = ImGuiHelpers.GlobalScale;
-        var minWidth  = 540f * scale;
-        var minHeight = 420f * scale;
+        var minWidth  = 600f * scale;
+        var minHeight = 700f * scale;
 
         ImGui.GetIO().WantCaptureKeyboard = true;
         ImGui.GetIO().WantTextInput       = true;
 
         if (!ImGui.IsAnyItemActive() && ImGui.IsKeyPressed(ImGuiKey.Escape))
         {
-            this.Cancel();
+            Cancel();
             return;
         }
 
-        if (this.firstDraw && this.IsModal)
-            ImGui.OpenPopup(this.popupImGuiName);
+        if (firstDraw && IsModal)
+            ImGui.OpenPopup(popupImGuiName);
 
-        if (this.fontFamilies is null)
-            this.StartRefresh(isFirst: true);
+        if (fontFamilies is null)
+            StartRefresh(isFirst: true);
 
-        if (this.firstDraw || this.popupPositionChanged || this.popupSizeChanged)
+        if (firstDraw || popupPositionChanged || popupSizeChanged)
         {
-            var preferProvidedSize = !float.IsNaN(this.popupSize.X) && !float.IsNaN(this.popupSize.Y);
+            var preferProvidedSize = !float.IsNaN(popupSize.X) && !float.IsNaN(popupSize.Y);
             var size = preferProvidedSize ?
-                           this.popupSize :
+                           popupSize :
                            GetDefaultPopupSizeNonClamped();
             size.X = MathF.Max(size.X, minWidth);
             size.Y = MathF.Max(size.Y, minHeight);
 
-            var preferProvidedPos = !float.IsNaN(this.popupPosition.X) && !float.IsNaN(this.popupPosition.Y);
+            var preferProvidedPos = !float.IsNaN(popupPosition.X) && !float.IsNaN(popupPosition.Y);
             var monitorLocatorPos = preferProvidedPos ?
-                                        this.popupPosition + (size / 2f) :
+                                        popupPosition + (size / 2f) :
                                         ImGui.GetMousePos();
 
             var monitors          = ImGui.GetPlatformIO().Monitors;
@@ -331,12 +352,12 @@ public sealed class SingleFontChooserDialog : IDisposable
             var rb = lt + workSize - size;
 
             var pos = preferProvidedPos ?
-                          new Vector2(Math.Clamp(this.PopupPosition.X, lt.X, rb.X), Math.Clamp(this.PopupPosition.Y, lt.Y, rb.Y)) :
+                          new Vector2(Math.Clamp(PopupPosition.X, lt.X, rb.X), Math.Clamp(PopupPosition.Y, lt.Y, rb.Y)) :
                           (lt + rb) / 2f;
 
             ImGui.SetNextWindowSize(size, ImGuiCond.Always);
             ImGui.SetNextWindowPos(pos, ImGuiCond.Always);
-            this.popupPositionChanged = this.popupSizeChanged = false;
+            popupPositionChanged = popupSizeChanged = false;
         }
 
         ImGui.SetNextWindowSizeConstraints
@@ -352,36 +373,36 @@ public sealed class SingleFontChooserDialog : IDisposable
         using var winPad   = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(14f * scale, 12f * scale));
         using var winSpace = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing,   new Vector2(8f  * scale, 8f  * scale));
 
-        var windowFlags = this.WindowFlags | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        var windowFlags = WindowFlags | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
         var open        = true;
 
-        if (this.IsModal)
+        if (IsModal)
         {
-            if (!ImGui.BeginPopupModal(this.popupImGuiName, ref open, windowFlags) || !open)
+            if (!ImGui.BeginPopupModal(popupImGuiName, ref open, windowFlags) || !open)
             {
-                this.Cancel();
+                Cancel();
                 return;
             }
         }
-        else if (!ImGui.Begin(this.popupImGuiName, ref open, windowFlags) || !open)
+        else if (!ImGui.Begin(popupImGuiName, ref open, windowFlags) || !open)
         {
             ImGui.End();
-            this.Cancel();
+            Cancel();
             return;
         }
 
-        this.DrawDialogBody();
+        DrawDialogBody();
 
-        this.popupPosition = ImGui.GetWindowPos();
-        this.popupSize     = ImGui.GetWindowSize();
+        popupPosition = ImGui.GetWindowPos();
+        popupSize     = ImGui.GetWindowSize();
 
-        if (this.IsModal)
+        if (IsModal)
             ImGui.EndPopup();
         else
             ImGui.End();
 
-        this.firstDraw                = false;
-        this.pendingScrollToSelection = false;
+        firstDraw                = false;
+        pendingScrollToSelection = false;
     }
 
     private static float GetDistanceFromMonitor(Vector2 point, ImGuiPlatformMonitor monitor)
@@ -417,6 +438,8 @@ public sealed class SingleFontChooserDialog : IDisposable
     (
         string     id,
         string     label,
+        Vector2    labelPos,
+        float      inputY,
         ref string buf,
         float      value,
         float      width,
@@ -426,17 +449,19 @@ public sealed class SingleFontChooserDialog : IDisposable
     )
     {
         using var scope = ImRaii.PushId(id);
-        var       scale = UITheme.Scale;
 
-        ImGui.BeginGroup();
-        ImGui.TextColored(UITheme.TextMuted, label);
-        ImGuiHelpers.ScaledDummy(2f);
+        var drawList = ImGui.GetWindowDrawList();
+        var fitted   = UIText.Fit(label, width);
+        drawList.AddText(labelPos, UITheme.U32(UITheme.TextMuted), fitted.Text ?? string.Empty);
 
         var isInvalid = value < min || value > max || !float.TryParse(buf, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-        var start     = ImGui.GetCursorScreenPos();
-        var height    = UITheme.ControlHeight;
-        var drawList  = ImGui.GetWindowDrawList();
+        var start = labelPos with
+        {
+            Y = inputY
+        };
+        var height = UITheme.ControlHeight;
 
+        ImGui.SetCursorScreenPos(start);
         drawList.AddRectFilled(start, start + new Vector2(width, height), UITheme.U32(UITheme.Control), UITheme.Rounding);
 
         var  changedByKey = false;
@@ -511,9 +536,6 @@ public sealed class SingleFontChooserDialog : IDisposable
             );
         }
 
-        ImGui.EndGroup();
-        _ = scale;
-
         if (!changedByInput && !changedByKey)
             return null;
 
@@ -535,8 +557,8 @@ public sealed class SingleFontChooserDialog : IDisposable
 
         var footerH = UITheme.ControlHeight;
         var advRowH = UITheme.ControlHeight;
-        var advPanelH = this.useAdvancedOptions ?
-                            ImGui.GetTextLineHeight() + (2f * scale) + UITheme.ControlHeight + (20f * scale) :
+        var advPanelH = useAdvancedOptions ?
+                            GetAdvancedPanelHeight() :
                             0f;
         var previewH = Math.Clamp(avail.Y * 0.27f, 108f * scale, 180f * scale);
         var reserved = footerH   +
@@ -544,7 +566,7 @@ public sealed class SingleFontChooserDialog : IDisposable
                        advPanelH +
                        previewH  +
                        (rowGap *
-                        (this.useAdvancedOptions ?
+                        (useAdvancedOptions ?
                              4f :
                              3f));
         var browserH = MathF.Max(140f * scale, avail.Y - reserved);
@@ -553,30 +575,30 @@ public sealed class SingleFontChooserDialog : IDisposable
         var col2W = MathF.Floor((avail.X - (colGap * 2f)) * 0.34f);
         var col3W = MathF.Max(80f                         * scale, avail.X - col1W - col2W - (colGap * 2f));
 
-        var familyChanged = DrawBrowserCard("##family_card", "字体", col1W, browserH, this.DrawFamilyColumnContent);
+        var familyChanged = DrawBrowserCard("##family_card", "字体", col1W, browserH, DrawFamilyColumnContent);
         ImGui.SameLine(0f, colGap);
-        var styleChanged = DrawBrowserCard("##style_card", "样式", col2W, browserH, () => this.DrawFontColumnContent(familyChanged));
+        var styleChanged = DrawBrowserCard("##style_card", "样式", col2W, browserH, () => DrawFontColumnContent(familyChanged));
         ImGui.SameLine(0f, colGap);
-        var sizeChanged = DrawBrowserCard("##size_card", "大小 (pt)", col3W, browserH, this.DrawSizeColumnContent);
+        var sizeChanged = DrawBrowserCard("##size_card", "大小 (pt)", col3W, browserH, DrawSizeColumnContent);
 
         if (familyChanged || styleChanged || sizeChanged)
         {
-            this.fontHandle?.Dispose();
-            this.fontHandle = null;
+            fontHandle?.Dispose();
+            fontHandle = null;
         }
 
-        if (UIWidgets.ToggleRow("##adv_toggle", "高级排版参数", this.useAdvancedOptions))
-            this.useAdvancedOptions = !this.useAdvancedOptions;
+        if (UIWidgets.ToggleRow("##adv_toggle", "高级排版参数", useAdvancedOptions))
+            useAdvancedOptions = !useAdvancedOptions;
 
-        if (this.useAdvancedOptions && this.DrawAdvancedPanel(avail.X, advPanelH))
+        if (useAdvancedOptions && DrawAdvancedPanel(avail.X, advPanelH))
         {
-            this.fontHandle?.Dispose();
-            this.fontHandle = null;
+            fontHandle?.Dispose();
+            fontHandle = null;
         }
 
-        this.EnsureFontHandle();
-        this.DrawPreviewCard(avail.X, previewH);
-        this.DrawFooter(avail.X);
+        EnsureFontHandle();
+        DrawPreviewCard(avail.X, previewH);
+        DrawFooter(avail.X);
     }
 
     private static bool DrawBrowserCard(string id, string title, float width, float height, Func<bool> drawContent)
@@ -614,30 +636,28 @@ public sealed class SingleFontChooserDialog : IDisposable
 
     private bool DrawFamilyColumnContent()
     {
-        if (this.fontFamilies?.IsCompleted is not true)
+        if (fontFamilies?.IsCompleted is not true)
         {
             ImGui.TextColored(UITheme.TextMuted, "正在加载字体列表…");
             return false;
         }
 
-        if (!this.fontFamilies.IsCompletedSuccessfully)
+        if (!fontFamilies.IsCompletedSuccessfully)
         {
-            UIWidgets.Notice("##family_err", NoticeTone.Error, $"加载字体列表失败：{this.fontFamilies.Exception?.GetBaseException().Message}");
+            UIWidgets.Notice("##family_err", NoticeTone.Error, $"加载字体列表失败：{fontFamilies.Exception?.GetBaseException().Message}");
             return false;
         }
 
-        var families = this.fontFamilies.Result;
+        var families = fontFamilies.Result;
         var innerW   = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        UIWidgets.SearchBox("##family_search", "筛选字体…", ref this.familyFilter, innerW);
+        UIWidgets.SearchBox("##family_search", "筛选字体…", ref familyFilter, innerW);
         ImGuiHelpers.ScaledDummy(2f);
 
         var filteredIndices = new List<int>(families.Count);
 
         for (var i = 0; i < families.Count; i++)
-        {
-            if (TestName(families[i], this.familyFilter.Trim()))
+            if (TestName(families[i], familyFilter.Trim()))
                 filteredIndices.Add(i);
-        }
 
         var changed   = false;
         var rowHeight = UITheme.ControlHeight;
@@ -653,9 +673,9 @@ public sealed class SingleFontChooserDialog : IDisposable
                 return false;
             }
 
-            if (this.pendingScrollToSelection && this.selectedFamilyIndex >= 0)
+            if (pendingScrollToSelection && selectedFamilyIndex >= 0)
             {
-                var pos = filteredIndices.IndexOf(this.selectedFamilyIndex);
+                var pos = filteredIndices.IndexOf(selectedFamilyIndex);
                 if (pos >= 0)
                     ImGui.SetScrollY(MathF.Max(0f, (pos * rowHeight) - ((ImGui.GetContentRegionAvail().Y - rowHeight) * 0.5f)));
             }
@@ -669,12 +689,12 @@ public sealed class SingleFontChooserDialog : IDisposable
                 {
                     var realIndex = filteredIndices[row];
                     var label     = ExtractName(families[realIndex]);
-                    var selected  = realIndex == this.selectedFamilyIndex;
+                    var selected  = realIndex == selectedFamilyIndex;
 
                     if (DrawSelectRow($"##fam_{realIndex}", label, selected, rowHeight, drawList))
                     {
-                        this.selectedFamilyIndex = realIndex;
-                        changed                  = true;
+                        selectedFamilyIndex = realIndex;
+                        changed             = true;
                     }
                 }
             }
@@ -682,18 +702,18 @@ public sealed class SingleFontChooserDialog : IDisposable
             clipper.Destroy();
         }
 
-        if (changed && this.selectedFamilyIndex >= 0 && this.selectedFamilyIndex < families.Count)
+        if (changed && selectedFamilyIndex >= 0 && selectedFamilyIndex < families.Count)
         {
-            var family = families[this.selectedFamilyIndex];
-            this.selectedFontIndex = family.FindBestMatch
+            var family = families[selectedFamilyIndex];
+            selectedFontIndex = family.FindBestMatch
             (
-                this.selectedFontWeight,
-                this.selectedFontStretch,
-                this.selectedFontStyle
+                selectedFontWeight,
+                selectedFontStretch,
+                selectedFontStyle
             );
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
-                FontId = family.Fonts[this.selectedFontIndex]
+                FontId = family.Fonts[selectedFontIndex]
             };
         }
 
@@ -702,31 +722,29 @@ public sealed class SingleFontChooserDialog : IDisposable
 
     private bool DrawFontColumnContent(bool familyChanged)
     {
-        if (this.fontFamilies?.IsCompleted is not true)
+        if (fontFamilies?.IsCompleted is not true)
         {
             ImGui.TextColored(UITheme.TextMuted, "正在加载…");
             return familyChanged;
         }
 
-        if (!this.fontFamilies.IsCompletedSuccessfully)
+        if (!fontFamilies.IsCompletedSuccessfully)
             return familyChanged;
 
-        var families = this.fontFamilies.Result;
-        var family = this.selectedFamilyIndex >= 0 && this.selectedFamilyIndex < families.Count ?
-                         families[this.selectedFamilyIndex] :
+        var families = fontFamilies.Result;
+        var family = selectedFamilyIndex >= 0 && selectedFamilyIndex < families.Count ?
+                         families[selectedFamilyIndex] :
                          null;
         var fonts  = family?.Fonts ?? EmptyIFontList;
         var innerW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        UIWidgets.SearchBox("##font_search", "筛选样式…", ref this.fontFilter, innerW);
+        UIWidgets.SearchBox("##font_search", "筛选样式…", ref fontFilter, innerW);
         ImGuiHelpers.ScaledDummy(2f);
 
         var filteredIndices = new List<int>(fonts.Count);
 
         for (var i = 0; i < fonts.Count; i++)
-        {
-            if (TestName(fonts[i], this.fontFilter.Trim()))
+            if (TestName(fonts[i], fontFilter.Trim()))
                 filteredIndices.Add(i);
-        }
 
         var changed   = familyChanged;
         var rowHeight = UITheme.ControlHeight;
@@ -742,9 +760,9 @@ public sealed class SingleFontChooserDialog : IDisposable
                 return changed;
             }
 
-            if ((familyChanged || this.pendingScrollToSelection) && this.selectedFontIndex >= 0)
+            if ((familyChanged || pendingScrollToSelection) && selectedFontIndex >= 0)
             {
-                var pos = filteredIndices.IndexOf(this.selectedFontIndex);
+                var pos = filteredIndices.IndexOf(selectedFontIndex);
                 if (pos >= 0)
                     ImGui.SetScrollY(MathF.Max(0f, (pos * rowHeight) - ((ImGui.GetContentRegionAvail().Y - rowHeight) * 0.5f)));
             }
@@ -758,12 +776,12 @@ public sealed class SingleFontChooserDialog : IDisposable
                 {
                     var realIndex = filteredIndices[row];
                     var label     = ExtractName(fonts[realIndex]);
-                    var selected  = realIndex == this.selectedFontIndex;
+                    var selected  = realIndex == selectedFontIndex;
 
                     if (DrawSelectRow($"##style_{realIndex}", label, selected, rowHeight, drawList))
                     {
-                        this.selectedFontIndex = realIndex;
-                        changed                = true;
+                        selectedFontIndex = realIndex;
+                        changed           = true;
                     }
                 }
             }
@@ -771,12 +789,12 @@ public sealed class SingleFontChooserDialog : IDisposable
             clipper.Destroy();
         }
 
-        if (changed && family is not null && this.selectedFontIndex >= 0 && this.selectedFontIndex < family.Fonts.Count)
+        if (changed && family is not null && selectedFontIndex >= 0 && selectedFontIndex < family.Fonts.Count)
         {
-            var font = family.Fonts[this.selectedFontIndex];
-            this.selectedFontWeight  = font.Weight;
-            this.selectedFontStretch = font.Stretch;
-            this.selectedFontStyle   = font.Style;
+            var font = family.Fonts[selectedFontIndex];
+            selectedFontWeight  = font.Weight;
+            selectedFontStretch = font.Stretch;
+            selectedFontStyle   = font.Style;
             var fontNo = 0;
 
             if (family is DalamudAssetFontAndFamilyId { Asset: DalamudAsset.NotoSansCjkRegular or DalamudAsset.NotoSansCjkMedium })
@@ -792,7 +810,7 @@ public sealed class SingleFontChooserDialog : IDisposable
                 };
             }
 
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
                 FontId = font,
                 FontNo = fontNo
@@ -810,7 +828,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         var start     = ImGui.GetCursorScreenPos();
         var height    = UITheme.ControlHeight;
         var drawList  = ImGui.GetWindowDrawList();
-        var isParsed  = float.TryParse(this.fontSizeInput.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize);
+        var isParsed  = float.TryParse(fontSizeInput.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSize);
         var isInvalid = !isParsed || parsedSize is < MIN_FONT_SIZE_PT or > MAX_FONT_SIZE_PT;
 
         drawList.AddRectFilled(start, start + new Vector2(innerW, height), UITheme.U32(UITheme.Control), UITheme.Rounding);
@@ -827,7 +845,7 @@ public sealed class SingleFontChooserDialog : IDisposable
             inputChanged = ImGui.InputText
             (
                 "##font_size_input",
-                ref this.fontSizeInput,
+                ref fontSizeInput,
                 16,
                 ImGuiInputTextFlags.AutoSelectAll   |
                 ImGuiInputTextFlags.CallbackHistory |
@@ -837,23 +855,23 @@ public sealed class SingleFontChooserDialog : IDisposable
                     switch (data.EventKey)
                     {
                         case ImGuiKey.DownArrow:
-                            this.selectedFont = this.selectedFont with
+                            selectedFont = selectedFont with
                             {
-                                SizePt = MathF.Min(MAX_FONT_SIZE_PT, MathF.Floor(this.selectedFont.SizePt) + 1f)
+                                SizePt = MathF.Min(MAX_FONT_SIZE_PT, MathF.Floor(selectedFont.SizePt) + 1f)
                             };
                             changed = true;
                             break;
                         case ImGuiKey.UpArrow:
-                            this.selectedFont = this.selectedFont with
+                            selectedFont = selectedFont with
                             {
-                                SizePt = MathF.Max(MIN_FONT_SIZE_PT, MathF.Ceiling(this.selectedFont.SizePt) - 1f)
+                                SizePt = MathF.Max(MIN_FONT_SIZE_PT, MathF.Ceiling(selectedFont.SizePt) - 1f)
                             };
                             changed = true;
                             break;
                     }
 
                     if (changed)
-                        ImGuiHelpers.SetTextFromCallback(ref data, FormatFontSize(this.selectedFont.SizePt));
+                        ImGuiHelpers.SetTextFromCallback(ref data, FormatFontSize(selectedFont.SizePt));
 
                     return 0;
                 }
@@ -894,13 +912,13 @@ public sealed class SingleFontChooserDialog : IDisposable
         }
 
         if (inputChanged &&
-            float.TryParse(this.fontSizeInput.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var typedSize))
+            float.TryParse(fontSizeInput.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var typedSize))
         {
             var clamped = Math.Clamp(typedSize, MIN_FONT_SIZE_PT, MAX_FONT_SIZE_PT);
 
-            if (Math.Abs(clamped - this.selectedFont.SizePt) > 0.001f)
+            if (Math.Abs(clamped - selectedFont.SizePt) > 0.001f)
             {
-                this.selectedFont = this.selectedFont with
+                selectedFont = selectedFont with
                 {
                     SizePt = clamped
                 };
@@ -915,9 +933,9 @@ public sealed class SingleFontChooserDialog : IDisposable
 
         if (list)
         {
-            if (this.pendingScrollToSelection)
+            if (pendingScrollToSelection)
             {
-                var selectedIdx = Array.FindIndex(FontSizeList, s => Math.Abs(s.Value - this.selectedFont.SizePt) < 0.01f);
+                var selectedIdx = Array.FindIndex(FontSizeList, s => Math.Abs(s.Value - selectedFont.SizePt) < 0.01f);
                 if (selectedIdx >= 0)
                     ImGui.SetScrollY(MathF.Max(0f, (selectedIdx * rowHeight) - ((ImGui.GetContentRegionAvail().Y - rowHeight) * 0.5f)));
             }
@@ -926,16 +944,16 @@ public sealed class SingleFontChooserDialog : IDisposable
 
             for (var i = 0; i < FontSizeList.Length; i++)
             {
-                var selected = Math.Abs(FontSizeList[i].Value - this.selectedFont.SizePt) < 0.01f;
+                var selected = Math.Abs(FontSizeList[i].Value - selectedFont.SizePt) < 0.01f;
 
                 if (DrawSelectRow($"##sz_{i}", FontSizeList[i].Name, selected, rowHeight, listDraw))
                 {
-                    this.selectedFont = this.selectedFont with
+                    selectedFont = selectedFont with
                     {
                         SizePt = FontSizeList[i].Value
                     };
-                    this.fontSizeInput = FormatFontSize(FontSizeList[i].Value);
-                    changed            = true;
+                    fontSizeInput = FormatFontSize(FontSizeList[i].Value);
+                    changed       = true;
                 }
             }
         }
@@ -976,92 +994,97 @@ public sealed class SingleFontChooserDialog : IDisposable
         return clicked;
     }
 
+    private static float GetAdvancedPanelHeight()
+    {
+        var scale = UITheme.Scale;
+        return (20f * scale) + ImGui.GetTextLineHeight() + (6f * scale) + UITheme.ControlHeight;
+    }
+
     private bool DrawAdvancedPanel(float width, float height)
     {
         var scale    = UITheme.Scale;
         var padX     = 12f * scale;
         var padY     = 10f * scale;
         var gap      = 10f * scale;
+        var labelGap = 6f  * scale;
         var start    = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
 
         drawList.AddRectFilled(start, start + new Vector2(width, height), UITheme.U32(UITheme.Raised), UITheme.Rounding);
 
         var resetW  = UIWidgets.GetButtonWidth("重置参数");
-        var innerW  = MathF.Max(1f,           width  - (padX * 2f));
-        var fieldsW = MathF.Max(160f * scale, innerW - resetW - gap);
-        var fieldW  = MathF.Max(40f  * scale, (fieldsW - (gap * 3f)) / 4f);
+        var innerW  = MathF.Max(1f, width  - (padX * 2f));
+        var fieldsW = MathF.Max(1f, innerW - resetW - gap);
+        var fieldW  = MathF.Max(1f, (fieldsW - (gap * 3f)) / 4f);
+        var labelY  = start.Y + padY;
+        var inputY  = labelY  + ImGui.GetTextLineHeight() + labelGap;
+        var fieldX  = start.X + padX;
         var changed = false;
 
-        ImGui.SetCursorScreenPos(start + new Vector2(padX, padY));
-
-        if (DrawAdvancedNumberInput("##off_x", "水平偏移", ref this.advUIState.OffsetXText, this.selectedFont.GlyphOffset.X, fieldW) is { } ox)
+        if (DrawAdvancedNumberInput("##off_x", "水平偏移", new Vector2(fieldX, labelY), inputY, ref advUIState.OffsetXText, selectedFont.GlyphOffset.X, fieldW) is
+            { } ox)
         {
             changed = true;
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
-                GlyphOffset = this.selectedFont.GlyphOffset with
+                GlyphOffset = selectedFont.GlyphOffset with
                 {
                     X = ox
                 }
             };
         }
 
-        ImGui.SameLine(0f, gap);
+        fieldX += fieldW + gap;
 
-        if (DrawAdvancedNumberInput("##off_y", "垂直偏移", ref this.advUIState.OffsetYText, this.selectedFont.GlyphOffset.Y, fieldW) is { } oy)
+        if (DrawAdvancedNumberInput("##off_y", "垂直偏移", new Vector2(fieldX, labelY), inputY, ref advUIState.OffsetYText, selectedFont.GlyphOffset.Y, fieldW) is
+            { } oy)
         {
             changed = true;
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
-                GlyphOffset = this.selectedFont.GlyphOffset with
+                GlyphOffset = selectedFont.GlyphOffset with
                 {
                     Y = oy
                 }
             };
         }
 
-        ImGui.SameLine(0f, gap);
+        fieldX += fieldW + gap;
 
-        if (DrawAdvancedNumberInput("##spacing", "字距", ref this.advUIState.LetterSpacingText, this.selectedFont.LetterSpacing, fieldW) is { } ls)
+        if (DrawAdvancedNumberInput("##spacing", "字距", new Vector2(fieldX, labelY), inputY, ref advUIState.LetterSpacingText, selectedFont.LetterSpacing, fieldW) is
+            { } ls)
         {
             changed = true;
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
                 LetterSpacing = ls
             };
         }
 
-        ImGui.SameLine(0f, gap);
+        fieldX += fieldW + gap;
 
-        if (DrawAdvancedNumberInput("##line_h", "行高", ref this.advUIState.LineHeightText, this.selectedFont.LineHeight, fieldW, 0.05f, 0.1f, 3f) is { } lh)
+        if (DrawAdvancedNumberInput
+                ("##line_h", "行高", new Vector2(fieldX, labelY), inputY, ref advUIState.LineHeightText, selectedFont.LineHeight, fieldW, 0.05f, 0.1f, 3f) is { } lh)
         {
             changed = true;
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
                 LineHeight = lh
             };
         }
 
-        ImGui.SetCursorScreenPos
-        (
-            new Vector2
-            (
-                start.X + width - padX - resetW,
-                start.Y         + padY + ImGui.GetTextLineHeight() + (2f * scale)
-            )
-        );
+        ImGui.SetCursorScreenPos(new Vector2(start.X + width - padX - resetW, inputY));
 
         if (UIWidgets.Button("##reset_adv", "重置参数", ButtonKind.Ghost))
         {
-            this.selectedFont = this.selectedFont with
+            selectedFont = selectedFont with
             {
                 LineHeight = 1f,
                 GlyphOffset = default,
                 LetterSpacing = 0f
             };
-            this.advUIState = new AdvancedOptionsUIState(this.selectedFont);
-            changed         = true;
+            advUIState = new AdvancedOptionsUIState(selectedFont);
+            changed    = true;
         }
 
         ImGui.SetCursorScreenPos(start);
@@ -1071,23 +1094,21 @@ public sealed class SingleFontChooserDialog : IDisposable
 
     private void EnsureFontHandle()
     {
-        if (this.fontHandle is not null)
+        if (fontHandle is not null)
             return;
 
-        if (this.IgnorePreviewGlobalScale)
+        if (IgnorePreviewGlobalScale)
         {
-            this.fontHandle = this.selectedFont.CreateFontHandle
+            fontHandle = selectedFont.CreateFontHandle
             (
-                this.atlas,
+                atlas,
                 tk => tk.OnPreBuild(e => e.SetFontScaleMode(e.Font, FontScaleMode.UndoGlobalScale))
             );
         }
         else
-        {
-            this.fontHandle = this.selectedFont.CreateFontHandle(this.atlas);
-        }
+            fontHandle = selectedFont.CreateFontHandle(atlas);
 
-        this.SelectedFontSpecChanged?.InvokeSafely(this.selectedFont);
+        SelectedFontSpecChanged?.InvokeSafely(selectedFont);
     }
 
     private void DrawPreviewCard(float width, float height)
@@ -1103,7 +1124,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         var headerH = ImGui.GetTextLineHeight() + (6f * scale);
         drawList.AddText(start                  + new Vector2(padX, padY), UITheme.U32(UITheme.TextSecondary), "预览");
 
-        var summary    = $"{ExtractName(this.selectedFont.FontId)} · {FormatFontSize(this.selectedFont.SizePt)} pt";
+        var summary    = $"{ExtractName(selectedFont.FontId)} · {FormatFontSize(selectedFont.SizePt)} pt";
         var summaryMax = MathF.Max(1f, width - (padX * 2f) - ImGui.CalcTextSize("预览").X - (12f * scale));
         var fitted     = UIText.Fit(summary, summaryMax);
         drawList.AddText
@@ -1117,29 +1138,21 @@ public sealed class SingleFontChooserDialog : IDisposable
         var bodySize = new Vector2(MathF.Max(1f, width - (padX * 2f)), MathF.Max(1f, height - (padY * 2f) - headerH));
         ImGui.SetCursorScreenPos(bodyPos);
 
-        if (this.fontHandle is null)
-        {
+        if (fontHandle is null)
             ImGui.TextColored(UITheme.TextMuted, "请选择字体。");
-        }
-        else if (this.fontHandle.LoadException is { } loadException)
-        {
+        else if (fontHandle.LoadException is { } loadException)
             UIWidgets.Notice("##preview_err", NoticeTone.Error, $"预览加载失败：{loadException.Message}");
-        }
-        else if (!this.fontHandle.Available)
-        {
+        else if (!fontHandle.Available)
             ImGui.TextColored(UITheme.TextMuted, "正在加载字体预览…");
-        }
         else
         {
-            using (this.fontHandle.Push())
+            using (fontHandle.Push())
             using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
             using (ImRaii.PushColor(ImGuiCol.FrameBgHovered, Vector4.Zero))
             using (ImRaii.PushColor(ImGuiCol.FrameBgActive, Vector4.Zero))
             using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f))
             using (ImRaii.PushStyle(ImGuiStyleVar.FramePadding, Vector2.Zero))
-            {
-                ImGui.InputTextMultiline("##fontPreviewText"u8, this.fontPreviewText, bodySize);
-            }
+                ImGui.InputTextMultiline("##fontPreviewText"u8, fontPreviewText, bodySize);
         }
 
         ImGui.SetCursorScreenPos(start);
@@ -1150,16 +1163,16 @@ public sealed class SingleFontChooserDialog : IDisposable
     {
         var scale    = UITheme.Scale;
         var gap      = 8f * scale;
-        var isLoaded = this.fontFamilies?.IsCompleted is true;
+        var isLoaded = fontFamilies?.IsCompleted is true;
         var start    = ImGui.GetCursorScreenPos();
 
         if (UIWidgets.Button("##refresh_fonts", "刷新列表", ButtonKind.Secondary, FontAwesomeIcon.Sync, isLoaded))
-            this.StartRefresh(isFirst: false);
+            StartRefresh(isFirst: false);
 
         var cancelW  = MathF.Max(80f * scale, UIWidgets.GetButtonWidth("取消"));
         var confirmW = MathF.Max(80f * scale, UIWidgets.GetButtonWidth("确认"));
-        var canConfirm = this.fontHandle?.Available is true &&
-                         this.FontFamilyExcludeFilter?.Invoke(this.selectedFont.FontId.Family) is not true;
+        var canConfirm = fontHandle?.Available is true &&
+                         FontFamilyExcludeFilter?.Invoke(selectedFont.FontId.Family) is not true;
 
         ImGui.SetCursorScreenPos
         (
@@ -1170,24 +1183,24 @@ public sealed class SingleFontChooserDialog : IDisposable
         );
 
         if (UIWidgets.Button("##cancel", "取消", width: cancelW))
-            this.Cancel();
+            Cancel();
 
         ImGui.SameLine(0f, gap);
 
         if (UIWidgets.Button("##confirm", "确认", ButtonKind.Primary, enabled: canConfirm, width: confirmW))
-            this.tcs.TrySetResult(this.selectedFont);
+            tcs.TrySetResult(selectedFont);
     }
 
     private void StartRefresh(bool isFirst)
     {
-        this.fontFamilies = this.fontFamilies?.ContinueWith(_ => RefreshBody()) ?? Task.Run(RefreshBody);
-        this.fontFamilies.ContinueWith(_ => this.pendingScrollToSelection = true);
+        fontFamilies = fontFamilies?.ContinueWith(_ => RefreshBody()) ?? Task.Run(RefreshBody);
+        fontFamilies.ContinueWith(_ => pendingScrollToSelection = true);
         return;
 
         List<IFontFamilyId> RefreshBody()
         {
-            var familyName = this.selectedFont.FontId.Family.ToString() ?? string.Empty;
-            var fontName   = this.selectedFont.FontId.ToString()        ?? string.Empty;
+            var familyName = selectedFont.FontId.Family.ToString() ?? string.Empty;
+            var fontName   = selectedFont.FontId.ToString()        ?? string.Empty;
 
             List<IFontFamilyId> newFonts =
             [
@@ -1207,10 +1220,10 @@ public sealed class SingleFontChooserDialog : IDisposable
             );
             newFonts.AddRange(systemFonts);
 
-            if (this.FontFamilyExcludeFilter is not null)
-                newFonts.RemoveAll(this.FontFamilyExcludeFilter);
+            if (FontFamilyExcludeFilter is not null)
+                newFonts.RemoveAll(FontFamilyExcludeFilter);
 
-            this.UpdateSelectedFamilyAndFontIndices(newFonts, familyName, fontName);
+            UpdateSelectedFamilyAndFontIndices(newFonts, familyName, fontName);
             return newFonts;
         }
     }
@@ -1222,32 +1235,30 @@ public sealed class SingleFontChooserDialog : IDisposable
         string              fontName
     )
     {
-        this.selectedFamilyIndex = fonts.FindIndex(x => x.ToString() == familyName);
+        selectedFamilyIndex = fonts.FindIndex(x => x.ToString() == familyName);
 
-        if (this.selectedFamilyIndex == -1)
+        if (selectedFamilyIndex == -1)
         {
-            this.selectedFontIndex = -1;
+            selectedFontIndex = -1;
             return;
         }
 
-        this.selectedFontIndex = -1;
-        var family = fonts[this.selectedFamilyIndex];
+        selectedFontIndex = -1;
+        var family = fonts[selectedFamilyIndex];
 
         for (var i = 0; i < family.Fonts.Count; i++)
-        {
             if (family.Fonts[i].ToString() == fontName)
             {
-                this.selectedFontIndex = i;
+                selectedFontIndex = i;
                 break;
             }
-        }
 
-        if (this.selectedFontIndex == -1)
-            this.selectedFontIndex = 0;
+        if (selectedFontIndex == -1)
+            selectedFontIndex = 0;
 
-        this.selectedFont = this.selectedFont with
+        selectedFont = selectedFont with
         {
-            FontId = fonts[this.selectedFamilyIndex].Fonts[this.selectedFontIndex]
+            FontId = fonts[selectedFamilyIndex].Fonts[selectedFontIndex]
         };
     }
 

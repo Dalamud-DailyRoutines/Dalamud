@@ -1,16 +1,15 @@
 using System.Collections.Generic;
 using System.Linq;
-using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Text;
+using Dalamud.Interface.ImGuiNotification.Internal;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Utility;
-using Dalamud.Utility;
 
 namespace Dalamud.Interface.Internal.Windows.Settings.Pages;
 
 /// <summary>
-///     常规设置页面。
+/// 常规设置页面，包含消息与通知、副本提醒与启动集成配置。
 /// </summary>
 internal sealed class GeneralSettingsPage : SettingsPageBase
 {
@@ -20,202 +19,201 @@ internal sealed class GeneralSettingsPage : SettingsPageBase
     private readonly SettingsSearchEntry[] searchEntries;
 
     /// <summary>
-    ///     Initializes a new instance of the <see cref="GeneralSettingsPage" /> class.
+    /// Initializes a new instance of the <see cref="GeneralSettingsPage"/> class.
     /// </summary>
     /// <param name="configuration">Dalamud 配置实例。</param>
     public GeneralSettingsPage(DalamudConfiguration configuration)
     {
-        this.configuration = configuration;
-        chatTypes          = Enum.GetValues<XivChatType>();
-        chatTypeLabels     = [.. chatTypes.Select(x => x.ToString())];
+        this.configuration  = configuration;
+        this.chatTypes      = Enum.GetValues<XivChatType>();
+        this.chatTypeLabels = [.. this.chatTypes.Select(x => x.ToString())];
 
-        searchEntries =
+        this.searchEntries =
         [
             new SettingsSearchEntry
             (
-                "Dalamud 聊天频道",
-                "Dalamud 及插件输出的常规消息会发送到的聊天频道。",
-                "消息与通知",
+                CHAT_TYPE_TITLE,
+                CHAT_TYPE_DESC,
+                MESSAGES_SECTION,
                 "chat channel xivchattype",
-                DrawChatTypeRow
+                this.DrawChatTypeRow
             ),
             new SettingsSearchEntry
             (
-                "进入副本时发送聊天栏消息",
-                "进入副本时，发送一条聊天消息说明当前进入的副本。",
-                "消息与通知",
-                "duty finder chat message",
-                DrawDutyChatRow
+                NOTIFICATION_POS_TITLE,
+                NOTIFICATION_POS_DESC,
+                MESSAGES_SECTION,
+                "notification toast position 通知位置",
+                DrawNotificationPositionRow
             ),
             new SettingsSearchEntry
             (
-                "发送登录欢迎消息",
-                "登录时，发送 Dalamud 登录欢迎消息。",
-                "消息与通知",
+                WELCOME_MSG_TITLE,
+                WELCOME_MSG_DESC,
+                MESSAGES_SECTION,
                 "welcome login",
-                DrawWelcomeRow
+                this.DrawWelcomeRow
             ),
             new SettingsSearchEntry
             (
-                "欢迎消息包含已加载插件",
-                "登录时发送的 Dalamud 登录欢迎消息中将会同时输出所有已加载插件的名称。",
-                "消息与通知",
+                WELCOME_PLUGINS_TITLE,
+                WELCOME_PLUGINS_DESC,
+                MESSAGES_SECTION,
                 "welcome plugins loaded",
-                DrawWelcomePluginsRow
+                this.DrawWelcomePluginsRow
             ),
             new SettingsSearchEntry
             (
-                "游戏加载前等待插件",
-                "首次加载全部插件完成前，暂时阻止游戏继续加载。",
-                "系统集成与数据",
-                "startup resume load",
-                DrawResumeGameRow
+                DUTY_CHAT_TITLE,
+                DUTY_CHAT_DESC,
+                DUTY_REMINDER_SECTION,
+                "duty finder chat message",
+                this.DrawDutyChatRow
             ),
             new SettingsSearchEntry
             (
-                "任务准备出发时闪烁游戏任务栏图标",
-                "副本任务准备出发时，高亮闪烁游戏在任务栏的图标以提醒。",
-                "系统集成与数据",
+                DUTY_FLASH_TITLE,
+                DUTY_FLASH_DESC,
+                DUTY_REMINDER_SECTION,
                 "duty finder taskbar flash",
-                DrawDutyFlashRow
+                this.DrawDutyFlashRow
             ),
             new SettingsSearchEntry
             (
-                "在“系统”菜单中添加 Dalamud 相关条目",
-                "在“系统”菜单中添加“Dalamud 插件”与“Dalamud 设置”条目，以快捷打开“插件安装器”与“Dalamud 设置”界面。",
-                "系统集成与数据",
+                RESUME_GAME_TITLE,
+                RESUME_GAME_DESC,
+                STARTUP_INTEGRATION_SECTION,
+                "startup resume load 游戏加载前",
+                this.DrawResumeGameRow
+            ),
+            new SettingsSearchEntry
+            (
+                SYSTEM_MENU_TITLE,
+                SYSTEM_MENU_DESC,
+                STARTUP_INTEGRATION_SECTION,
                 "system menu button",
-                DrawSystemMenuRow
+                this.DrawSystemMenuRow
             ),
             new SettingsSearchEntry
             (
-                "匿名上传市场数据",
-                "浏览“市场布告板”时匿名上传市场数据至“Universalis”网站。\n※这些数据无法关联到上传者。",
-                "系统集成与数据",
+                TITLE_MENU_TITLE,
+                TITLE_MENU_DESC,
+                STARTUP_INTEGRATION_SECTION,
+                "title screen menu tsm 标题界面",
+                this.DrawTitleScreenMenuRow
+            ),
+            new SettingsSearchEntry
+            (
+                SEASONAL_EVENTS_TITLE,
+                SEASONAL_EVENTS_DESC,
+                STARTUP_INTEGRATION_SECTION,
+                "seasonal event april 季节活动",
+                this.DrawSeasonalEventsRow
+            ),
+            new SettingsSearchEntry
+            (
+                MARKET_BOARD_TITLE,
+                MARKET_BOARD_DESC,
+                STARTUP_INTEGRATION_SECTION,
                 "universalis market board",
-                DrawMarketBoardRow
+                this.DrawMarketBoardRow
             )
         ];
     }
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public override SettingsPageKind Kind => SettingsPageKind.General;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public override string Title => "常规";
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public override FontAwesomeIcon Icon => FontAwesomeIcon.SlidersH;
 
-    /// <inheritdoc />
-    public override IReadOnlyList<SettingsSearchEntry> SearchEntries => searchEntries;
+    /// <inheritdoc/>
+    public override IReadOnlyList<SettingsSearchEntry> SearchEntries => this.searchEntries;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public override void Draw()
     {
-        UIWidgets.SectionHeader("消息与通知");
-        DrawChatTypeRow();
-        DrawDutyChatRow();
-        DrawWelcomeRow();
-        DrawWelcomePluginsRow();
-        
+        UIWidgets.SectionHeader(MESSAGES_SECTION);
+        this.DrawChatTypeRow();
+        DrawNotificationPositionRow();
+        this.DrawWelcomeRow();
+        this.DrawWelcomePluginsRow();
 
         ImGuiHelpers.ScaledDummy(10f);
         UIWidgets.Divider();
         ImGuiHelpers.ScaledDummy(10f);
 
-        UIWidgets.SectionHeader("系统集成与数据");
-        DrawResumeGameRow();
-        DrawSystemMenuRow();
-        DrawDutyFlashRow();
-        DrawMarketBoardRow();
+        UIWidgets.SectionHeader(DUTY_REMINDER_SECTION);
+        this.DrawDutyChatRow();
+        this.DrawDutyFlashRow();
 
         ImGuiHelpers.ScaledDummy(10f);
         UIWidgets.Divider();
-        ImGuiHelpers.ScaledDummy(8f);
+        ImGuiHelpers.ScaledDummy(10f);
 
-        ImGui.TextColored(UITheme.TextMuted, $"Dalamud 与插件总内存占用：{Util.FormatBytes(GC.GetTotalMemory(false))}");
+        UIWidgets.SectionHeader(STARTUP_INTEGRATION_SECTION);
+        this.DrawResumeGameRow();
+        this.DrawSystemMenuRow();
+        this.DrawTitleScreenMenuRow();
+        this.DrawSeasonalEventsRow();
+        this.DrawMarketBoardRow();
         ImGuiHelpers.ScaledDummy(6f);
+    }
+
+    private static void DrawNotificationPositionRow()
+    {
+        const string LABEL = "调整位置";
+
+        UIWidgets.SettingControlRow
+        (
+            "##notif_pos",
+            NOTIFICATION_POS_TITLE,
+            NOTIFICATION_POS_DESC,
+            UIWidgets.GetButtonWidth(LABEL),
+            width =>
+            {
+                if (UIWidgets.Button("##open_notif_pos", LABEL, width: width))
+                    Service<NotificationManager>.Get().StartPositionChooser();
+            }
+        );
     }
 
     private void DrawChatTypeRow()
     {
-        var currentValue = configuration.GeneralChatType;
-        var currentIndex = Array.IndexOf(chatTypes, currentValue);
+        var currentValue = this.configuration.GeneralChatType;
+        var currentIndex = Array.IndexOf(this.chatTypes, currentValue);
 
         if (currentIndex < 0)
         {
             currentValue = XivChatType.Debug;
-            currentIndex = Array.IndexOf(chatTypes, currentValue);
+            currentIndex = Array.IndexOf(this.chatTypes, currentValue);
         }
 
         UIWidgets.SettingControlRow
         (
             "##chat_type",
-            "Dalamud 聊天频道",
-            "Dalamud 及插件输出的常规消息会发送到的聊天频道。",
+            CHAT_TYPE_TITLE,
+            CHAT_TYPE_DESC,
             200f * UITheme.Scale,
             width =>
             {
                 var nextIndex = currentIndex;
-                if (!UIWidgets.Combo("##chat_type_combo", ref nextIndex, chatTypeLabels, width))
+                if (!UIWidgets.Combo("##chat_type_combo", ref nextIndex, this.chatTypeLabels, width))
                     return;
 
-                configuration.GeneralChatType = chatTypes[nextIndex];
-                configuration.QueueSave();
+                this.configuration.GeneralChatType = this.chatTypes[nextIndex];
+                this.configuration.QueueSave();
             }
         );
 
-        if (configuration.GeneralChatType != XivChatType.None)
+        if (this.configuration.GeneralChatType != XivChatType.None)
             return;
 
         ImGuiHelpers.ScaledDummy(2f);
         UIWidgets.Notice("##chat_type_warn", NoticeTone.Warning, "请勿选择“None”，否则无法接收 Dalamud 常规消息。");
-    }
-
-    private void DrawResumeGameRow()
-    {
-        if (!UIWidgets.SettingToggleRow
-            (
-                "##resume_after_load",
-                "等待插件加载",
-                "首次加载全部插件完成前，暂时阻止游戏继续加载。",
-                configuration.IsResumeGameAfterPluginLoad
-            ))
-            return;
-
-        configuration.IsResumeGameAfterPluginLoad = !configuration.IsResumeGameAfterPluginLoad;
-        configuration.QueueSave();
-    }
-
-    private void DrawDutyFlashRow()
-    {
-        if (!UIWidgets.SettingToggleRow
-            (
-                "##duty_flash",
-                "任务准备出发时闪烁游戏任务栏图标",
-                "副本任务准备出发时，高亮闪烁游戏在任务栏的图标以提醒。",
-                configuration.DutyFinderTaskbarFlash
-            ))
-            return;
-
-        configuration.DutyFinderTaskbarFlash = !configuration.DutyFinderTaskbarFlash;
-        configuration.QueueSave();
-    }
-
-    private void DrawDutyChatRow()
-    {
-        if (!UIWidgets.SettingToggleRow
-            (
-                "##duty_chat",
-                "进入副本时发送聊天栏消息",
-                "进入副本时，发送一条聊天消息说明当前进入的副本。",
-                configuration.DutyFinderChatMessage
-            ))
-            return;
-
-        configuration.DutyFinderChatMessage = !configuration.DutyFinderChatMessage;
-        configuration.QueueSave();
     }
 
     private void DrawWelcomeRow()
@@ -223,14 +221,14 @@ internal sealed class GeneralSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##welcome_msg",
-                "发送登录欢迎消息",
-                "登录时，发送 Dalamud 登录欢迎消息。",
-                configuration.PrintDalamudWelcomeMsg
+                WELCOME_MSG_TITLE,
+                WELCOME_MSG_DESC,
+                this.configuration.PrintDalamudWelcomeMsg
             ))
             return;
 
-        configuration.PrintDalamudWelcomeMsg = !configuration.PrintDalamudWelcomeMsg;
-        configuration.QueueSave();
+        this.configuration.PrintDalamudWelcomeMsg = !this.configuration.PrintDalamudWelcomeMsg;
+        this.configuration.QueueSave();
     }
 
     private void DrawWelcomePluginsRow()
@@ -238,14 +236,59 @@ internal sealed class GeneralSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##welcome_plugins",
-                "欢迎消息包含已加载插件",
-                "登录时发送的 Dalamud 登录欢迎消息中将会同时输出所有已加载插件的名称。",
-                configuration.PrintPluginsWelcomeMsg
+                WELCOME_PLUGINS_TITLE,
+                WELCOME_PLUGINS_DESC,
+                this.configuration.PrintPluginsWelcomeMsg
             ))
             return;
 
-        configuration.PrintPluginsWelcomeMsg = !configuration.PrintPluginsWelcomeMsg;
-        configuration.QueueSave();
+        this.configuration.PrintPluginsWelcomeMsg = !this.configuration.PrintPluginsWelcomeMsg;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawDutyChatRow()
+    {
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##duty_chat",
+                DUTY_CHAT_TITLE,
+                DUTY_CHAT_DESC,
+                this.configuration.DutyFinderChatMessage
+            ))
+            return;
+
+        this.configuration.DutyFinderChatMessage = !this.configuration.DutyFinderChatMessage;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawDutyFlashRow()
+    {
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##duty_flash",
+                DUTY_FLASH_TITLE,
+                DUTY_FLASH_DESC,
+                this.configuration.DutyFinderTaskbarFlash
+            ))
+            return;
+
+        this.configuration.DutyFinderTaskbarFlash = !this.configuration.DutyFinderTaskbarFlash;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawResumeGameRow()
+    {
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##resume_after_load",
+                RESUME_GAME_TITLE,
+                RESUME_GAME_DESC,
+                this.configuration.IsResumeGameAfterPluginLoad
+            ))
+            return;
+
+        this.configuration.IsResumeGameAfterPluginLoad = !this.configuration.IsResumeGameAfterPluginLoad;
+        this.configuration.QueueSave();
     }
 
     private void DrawSystemMenuRow()
@@ -253,14 +296,44 @@ internal sealed class GeneralSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##system_menu",
-                "在“系统”菜单中添加 Dalamud 相关条目",
-                "在“系统”菜单中添加“Dalamud 插件”与“Dalamud 设置”条目，以快捷打开“插件安装器”与“Dalamud 设置”界面。",
-                configuration.DoButtonsSystemMenu
+                SYSTEM_MENU_TITLE,
+                SYSTEM_MENU_DESC,
+                this.configuration.DoButtonsSystemMenu
             ))
             return;
 
-        configuration.DoButtonsSystemMenu = !configuration.DoButtonsSystemMenu;
-        configuration.QueueSave();
+        this.configuration.DoButtonsSystemMenu = !this.configuration.DoButtonsSystemMenu;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawTitleScreenMenuRow()
+    {
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##show_tsm",
+                TITLE_MENU_TITLE,
+                TITLE_MENU_DESC,
+                this.configuration.ShowTsm
+            ))
+            return;
+
+        this.configuration.ShowTsm = !this.configuration.ShowTsm;
+        this.configuration.QueueSave();
+    }
+
+    private void DrawSeasonalEventsRow()
+    {
+        if (!UIWidgets.SettingToggleRow
+            (
+                "##seasonal_events",
+                SEASONAL_EVENTS_TITLE,
+                SEASONAL_EVENTS_DESC,
+                this.configuration.AllowSeasonalEvents
+            ))
+            return;
+
+        this.configuration.AllowSeasonalEvents = !this.configuration.AllowSeasonalEvents;
+        this.configuration.QueueSave();
     }
 
     private void DrawMarketBoardRow()
@@ -268,13 +341,44 @@ internal sealed class GeneralSettingsPage : SettingsPageBase
         if (!UIWidgets.SettingToggleRow
             (
                 "##mb_collect",
-                "匿名上传市场数据",
-                "浏览“市场布告板”时匿名上传市场数据至“Universalis”网站。\n※这些数据无法关联到上传者。",
-                configuration.IsMbCollect
+                MARKET_BOARD_TITLE,
+                MARKET_BOARD_DESC,
+                this.configuration.IsMbCollect
             ))
             return;
 
-        configuration.IsMbCollect = !configuration.IsMbCollect;
-        configuration.QueueSave();
+        this.configuration.IsMbCollect = !this.configuration.IsMbCollect;
+        this.configuration.QueueSave();
     }
+
+    #region 常量
+
+    private const string MESSAGES_SECTION            = "消息与通知";
+    private const string DUTY_REMINDER_SECTION       = "副本提醒";
+    private const string STARTUP_INTEGRATION_SECTION = "启动与集成";
+
+    private const string CHAT_TYPE_TITLE        = "Dalamud 聊天频道";
+    private const string CHAT_TYPE_DESC         = "Dalamud 及插件输出的常规消息会发送到的聊天频道。";
+    private const string NOTIFICATION_POS_TITLE = "通知位置";
+    private const string NOTIFICATION_POS_DESC  = "调整 Dalamud 通知窗口在屏幕上的出现位置。";
+    private const string WELCOME_MSG_TITLE      = "发送登录欢迎消息";
+    private const string WELCOME_MSG_DESC       = "登录时，发送 Dalamud 登录欢迎消息。";
+    private const string WELCOME_PLUGINS_TITLE  = "欢迎消息包含已加载插件";
+    private const string WELCOME_PLUGINS_DESC   = "登录时发送的 Dalamud 登录欢迎消息中将会同时输出所有已加载插件的名称。";
+    private const string DUTY_CHAT_TITLE        = "进入副本时发送聊天栏消息";
+    private const string DUTY_CHAT_DESC         = "进入副本时，发送一条聊天消息说明当前进入的副本。";
+    private const string DUTY_FLASH_TITLE       = "任务准备出发时闪烁游戏任务栏图标";
+    private const string DUTY_FLASH_DESC        = "副本任务准备出发时，高亮闪烁游戏在任务栏的图标以提醒。";
+    private const string RESUME_GAME_TITLE      = "等待插件加载";
+    private const string RESUME_GAME_DESC       = "首次加载全部插件完成前，暂时阻止游戏继续加载。";
+    private const string SYSTEM_MENU_TITLE      = "在“系统”菜单中添加 Dalamud 相关条目";
+    private const string SYSTEM_MENU_DESC       = "在“系统”菜单中添加“Dalamud 插件”与“Dalamud 设置”条目，以快捷打开“插件安装器”与“Dalamud 设置”界面。";
+    private const string TITLE_MENU_TITLE       = "在标题界面显示菜单";
+    private const string TITLE_MENU_DESC        = "允许在标题界面访问部分 Dalamud 与插件功能；关闭后会同时隐藏版本号。";
+    private const string SEASONAL_EVENTS_TITLE  = "显示季节活动";
+    private const string SEASONAL_EVENTS_DESC   = "Dalamud 与部分插件会在部分节日（如愚人节）期间展示特殊外观或执行特殊逻辑。";
+    private const string MARKET_BOARD_TITLE     = "匿名上传市场数据";
+    private const string MARKET_BOARD_DESC      = "浏览“市场布告板”时匿名上传市场数据至“Universalis”网站。\n※这些数据无法关联到上传者。";
+
+    #endregion
 }
